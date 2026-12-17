@@ -1,4 +1,4 @@
-{% from "_parts.html" import court, pr_row, facet_list, mask_switch, mentions_button, icon %}
+{% from "_parts.html" import lane_mark, pr_row, facet_list, mask_switch, mentions_button, icon %}
 <div class="shell" data-sessions="{{ sessions_version }}">
   <nav class="rail" id="filters" aria-label="Filters">
     <ul class="plain">
@@ -30,7 +30,9 @@
   <main class="lanes">
     <div class="controls">
       <p class="summary">
-        {% if filters.narrowing %}{{ board.shown }} of {{ board.total }} pull requests. <a href="{{ link(role=None, repo=None, label=None, epic=None, author=None, type=None, q=None, pinned=None, session=None) }}">Clear filters</a>
+        {# Open pull requests: those in Recently finished are counted in their lane, and said here only when the filters
+           let some through, which a count of the open ones alone would not account for. #}
+        {% if filters.narrowing %}{{ board.shown }} of {{ board.total }} pull requests{% if board.finished_shown %}, and {{ board.finished_shown }} recently finished{% endif %}. <a href="{{ link(role=None, repo=None, label=None, epic=None, author=None, type=None, q=None, pinned=None, session=None) }}">Clear filters</a>
         {% else %}{{ board.total }} pull requests{% endif %}
         {% if board.session_summary %}<a class="claude-summary" href="{{ link(session='1') }}">Claude: {{ board.session_summary }}</a>{% endif %}
         <a class="to-filters" href="#filters">Filters</a>
@@ -45,7 +47,7 @@
         </div>
         {# Pictures, not words, as Sync now is. Expanding opens every lane and group, but leaves the folds of long-quiet
            rows shut, since they are folded to keep out of the way. Collapsing shuts the lot. The page's script does it. #}
-        {% if board.shown %}
+        {% if board.shown or board.finished_shown %}
         <div class="fold-all" role="group" aria-label="Expand or collapse the lanes">
           <button type="button" data-fold-all="open" aria-label="Expand all" title="Expand all: open every lane and group">{{ icon("expand-all") }}</button>
           <button type="button" data-fold-all="closed" aria-label="Collapse all" title="Collapse all: close every lane and group">{{ icon("collapse-all") }}</button>
@@ -56,7 +58,7 @@
 
     {% if not board.last_sync %}
     <p class="empty-state">Nothing has been fetched yet. Choose Sync now, the two arrows at the top, to load your pull requests from GitHub.</p>
-    {% elif board.shown == 0 %}
+    {% elif board.shown == 0 and board.finished_shown == 0 %}
     <p class="empty-state">No pull requests match these filters. <a href="/">Show everything</a></p>
     {% endif %}
 
@@ -79,13 +81,13 @@
     {% if not lane.count %}
     <section class="lane lane-{{ lane.key }} lane-empty" aria-labelledby="lane-{{ lane.key }}">
       <header class="lane-head">
-        <h2 id="lane-{{ lane.key }}">{{ court(lane.key) }}{{ lane.title }} <span class="count">0</span></h2>
+        <h2 id="lane-{{ lane.key }}">{{ lane_mark(lane.key) }}{{ lane.title }} <span class="count">0</span></h2>
       </header>
     </section>
     {% else %}
     <details class="lane lane-{{ lane.key }}" open data-key="lane:{{ lane.key }}">
       <summary class="lane-head">
-        <h2 id="lane-{{ lane.key }}">{{ court(lane.key) }}{{ lane.title }} <span class="count">{{ lane.count }}</span></h2>
+        <h2 id="lane-{{ lane.key }}">{{ lane_mark(lane.key) }}{{ lane.title }} <span class="count">{{ lane.count }}</span></h2>
         <span class="hint">{{ lane.hint }}</span>
       </summary>
       {{ lane_rows(lane, lane.groups, "") }}

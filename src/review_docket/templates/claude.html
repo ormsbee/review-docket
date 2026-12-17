@@ -18,6 +18,10 @@
     <p class="ref">{{ view.ref }}</p>
     <h1>{{ view.title }}</h1>
   </header>
+  {% if view.finished %}
+  {# In Recently finished: its sessions are there to look back at, and there is nothing to start one on. #}
+  <p>No Claude session for this pull request. It has {{ view.finished }}, so none can be started or connected here.</p>
+  {% else %}
   <p>No Claude session for this pull request yet.</p>
 
   <section aria-labelledby="start-heading">
@@ -48,6 +52,7 @@
     <p id="local-empty" class="fine" hidden>No Claude Code sessions on this machine yet.</p>
     <ol id="local-sessions" class="plain local-sessions" aria-label="Your Claude Code sessions"></ol>
   </section>
+  {% endif %}
 </main>
 {% if detail.launch.enabled %}{{ blank_dialog(view.id, detail.launch, blank_name) }}{% endif %}
 {% endblock %}

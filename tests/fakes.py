@@ -145,6 +145,8 @@ class FakeGitHub:
         self.review_requests: list[tuple[str, str]] = []   # (pull request, user) asked for by the app
         self.rest_calls: list[tuple[str, str, dict | None]] = []
         self.refuse: str | None = None               # a message to refuse every mutation with
+        # Whether an issue's closing pull requests include those merged or closed, as the epic query asks GitHub not to.
+        self.epics_list_closed = False
 
     def __enter__(self):
         return self
@@ -261,7 +263,8 @@ class FakeGitHub:
                 {"id": pr["id"], "number": pr["number"], "updatedAt": pr["updatedAt"],
                  "repository": {key: pr["repository"][key] for key in ("nameWithOwner", "isPrivate")}}
                 for pr in self.prs.values()
-                if pr["prState"] == "OPEN" and any(i["id"] == issue_id for i in pr["closingIssuesReferences"]["nodes"])
+                if (pr["prState"] == "OPEN" or self.epics_list_closed)
+                and any(i["id"] == issue_id for i in pr["closingIssuesReferences"]["nodes"])
             ]
             nodes.append({
                 **issue,

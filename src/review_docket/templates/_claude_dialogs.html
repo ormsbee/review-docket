@@ -11,6 +11,7 @@
 </dialog>
 {{ blank_dialog(pr_id, launch, blank_name) }}
 {% endif %}
+{% if not picker.finished %}
 <dialog id="connect-dialog" class="dialog dialog-wide" aria-labelledby="connect-dialog-title">
   <h2 id="connect-dialog-title">Connect a session you have</h2>
   <p class="fine">Your Claude Code sessions on this machine, the most recently worked in first. A search looks through all of them as you type. Connect one and this panel carries it on in a terminal.</p>
@@ -24,3 +25,4 @@
   <p class="dialog-error" role="alert" hidden></p>
   <form method="dialog" class="dialog-acts"><button type="submit" class="quiet">Cancel</button></form>
 </dialog>
+{% endif %}

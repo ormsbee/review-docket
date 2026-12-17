@@ -9,6 +9,23 @@
 <span class="court court-{{ lane }}" role="img" aria-label="{{ lane_titles[lane] }}"></span>
 {%- endmacro %}
 
+{# What a lane's heading starts with: its marker, or for Recently finished, which is no lane the rules or you can put a
+   row in, a check in a circle. #}
+{% macro lane_mark(lane) -%}
+{%- if lane == "finished" -%}
+<span class="finished-icon" role="img" aria-label="Recently finished">{{ icon("finished") }}</span>
+{%- else -%}
+{{ court(lane) }}
+{%- endif -%}
+{%- endmacro %}
+
+{# What stands where a lane marker would on a row in Recently finished: GitHub's picture of a merged or closed pull
+   request, in its color. It opens nothing, since nothing moves a finished row to a lane; the pointer on it says who
+   finished it, and when. #}
+{% macro finished_mark(row) -%}
+<span class="finished-mark is-{{ row.finished }}" role="img" aria-label="{{ row.finished | capitalize }}" title="{{ row.ended_words }}">{{ icon("pr-" ~ row.finished) }}</span>
+{%- endmacro %}
+
 {# A row's lane marker, as the button that moves it to another lane: it opens the list of lanes, hung from
    its left. The lane it is in is marked and not offered. A snooze is left to the snooze button. A lane you
    chose can be handed back to the rules, by name: "Back to Your turn". That lane is not offered as one to choose,
@@ -147,6 +164,12 @@
 <circle cx="8" cy="8" r="6.25"/><circle cx="8" cy="8" r="1.25" fill="currentColor"/>
 {%- elif name == "issue-closed" -%}
 <circle cx="8" cy="8" r="6.25"/><path d="M5.5 8.25 7.25 10 10.5 6.25"/>
+{#- A check in a circle, on the heading of Recently finished: work that is done. -#}
+{%- elif name == "finished" -%}
+<circle cx="8" cy="8" r="6.25"/><path d="M5.25 8.25 7.1 10 10.75 6.25"/>
+{#- A check on its own, on Clear: done with it. -#}
+{%- elif name == "check" -%}
+<path d="M3 8.5 6.5 12 13 4.5"/>
 {%- endif -%}
 {%- if struck -%}
 </g><path d="M2 2l12 12"/>
@@ -185,10 +208,27 @@
 <form method="dialog"><button type="submit" class="dialog-close" aria-label="Close" title="Close (Esc)">{{ icon("close") }}</button></form>
 {%- endmacro %}
 
-{% macro pin_button(pr_id, pinned) -%}
+{# A pin keeps a row at the top of its lane. In Recently finished, a pin set there keeps the row on the list past its
+   time; `finished` says the row is one of those, for the words. #}
+{% macro pin_button(pr_id, pinned, finished=False) -%}
+{%- if finished -%}
+{%- set words = "Unpin: it leaves the list once its time here is up" if pinned else "Pin: keep it on the list until you unpin or clear it" -%}
+{%- else -%}
+{%- set words = "Unpin" if pinned else "Pin to the top of its lane" -%}
+{%- endif -%}
 <form method="post" action="/pr/{{ pr_id }}/pin" data-async>
   <input type="hidden" name="pinned" value="{{ '0' if pinned else '1' }}">
-  <button type="submit" class="pin" aria-label="Pin" aria-pressed="{{ 'true' if pinned else 'false' }}" title="{{ 'Unpin' if pinned else 'Pin to the top of its lane' }}">{{ icon("pin") }}</button>
+  <button type="submit" class="pin" aria-label="Pin" aria-pressed="{{ 'true' if pinned else 'false' }}" title="{{ words }}">{{ icon("pin") }}</button>
+</form>
+{%- endmacro %}
+
+{# Take a row in Recently finished off the list now, and end the terminal of each of its Claude sessions that no other
+   pull request on the list has: the sessions themselves are kept, to be resumed. It is final: no Undo, and it does
+   not come back, whatever happens on it after. It stands where the snooze button does on every other row, so `s`,
+   which presses that, never presses this. #}
+{% macro clear_button(pr_id) -%}
+<form method="post" action="/pr/{{ pr_id }}/clear" data-async>
+  <button type="submit" class="clear" aria-label="Clear" title="Clear: take it off the list now, and end its Claude terminal">{{ icon("check") }}</button>
 </form>
 {%- endmacro %}
 
@@ -206,8 +246,9 @@
 {% if session %}
 {% set where = " Opens it in a terminal beside the list." if session.can_open and not session.in_terminal else " Shows it beside the list as Claude works." if session.kind in ("preparing", "running") else " Shows it beside the list." %}
 {{ terminal_link(session, "claude claude-" ~ session.kind ~ (" in-terminal" if session.in_terminal else ""), session.label, session.sentence ~ where, row.id) }}
-{% elif launch.enabled %}
-{# The button opens a short list of the ways to start a review: what to give it on top of its profile, if there is
+{% elif launch.enabled and not row.finished %}
+{# Nothing is started on a row in Recently finished: its sessions are there to look back at.
+   The button opens a short list of the ways to start a review: what to give it on top of its profile, if there is
    anything to give, then the usual profile, then the others. It is one form, so that what is ticked goes with
    whichever profile is chosen. #}
 <details class="review-menu">
@@ -327,12 +368,15 @@
 </form>
 {%- endmacro %}
 
+{# A row of the list. One in Recently finished has GitHub's merged or closed picture for its lane marker, and a tag
+   after its title to say the same; when it leaves the list in place of the checks; and Clear where Zz would be. #}
 {% macro pr_row(row, link, launch) %}
-<article class="row{% if row.pinned %} is-pinned{% endif %}{% if row.snoozed %} is-snoozed{% endif %}" data-id="{{ row.id }}"{% if row.url %} data-url="{{ row.url }}"{% endif %}{% if row.tab_session %} data-tab-session="{{ row.tab_session }}"{% endif %}>
-  {{ move_menu(row) }}
+<article class="row{% if row.pinned %} is-pinned{% endif %}{% if row.snoozed %} is-snoozed{% endif %}{% if row.finished %} is-finished{% endif %}" data-id="{{ row.id }}"{% if row.url %} data-url="{{ row.url }}"{% endif %}{% if row.tab_session %} data-tab-session="{{ row.tab_session }}"{% endif %}>
+  {% if row.finished %}{{ finished_mark(row) }}{% else %}{{ move_menu(row) }}{% endif %}
   <div class="what">
     <p class="headline">
       <a class="title{% if row.hidden %} is-masked{% endif %}" href="/pr/{{ row.id }}" data-detail>{{ row.title }}</a>
+      {% if row.finished %}<span class="tag tag-{{ row.finished }}">{{ row.finished }}</span>{% endif %}
       {# A lane you chose, which holds against the rules until someone next acts on it. #}
       {% if row.status.overridden %}{% set rules_lane = row.status.rules_lane %}<span class="tag tag-moved" title="You chose this lane. {% if rules_lane and rules_lane != row.lane %}The rules would put it in {{ lane_titles[rules_lane] }}.{% else %}The rules put it here too.{% endif %}">moved by you</span>{% endif %}
       {# What the checks are doing has a column of its own on the row, so it is not said again here. #}
@@ -350,16 +394,18 @@
     </p>
   </div>
   <div class="meta">
-    {% if row.ci %}<span class="ci ci-{{ row.ci }}"{% if row.ci == "disabled" %} title="{{ checks_disabled_words }}"{% endif %}>checks {{ row.ci }}</span>{% endif %}
+    {% if row.ci and not row.finished %}<span class="ci ci-{{ row.ci }}"{% if row.ci == "disabled" %} title="{{ checks_disabled_words }}"{% endif %}>checks {{ row.ci }}</span>{% endif %}
     {# How long it has waited, which Your turn is ordered by, and how long since anyone acted, which the
-       other lanes are: "2d | 4h". The same in words for the pointer, and for a screen reader. #}
+       other lanes are: "2d | 4h". The same in words for the pointer, and for a screen reader. A finished row has only
+       the second, which it is ordered by, then when it leaves the list: the time, for the pointer. #}
     {% set short, said = row.times %}
     <span class="age" title="{{ said }}"><span aria-hidden="true">{{ short }}</span><span class="visually-hidden">{{ said }}</span></span>
+    {% if row.finished %}<span class="{{ 'kept' if row.pinned else 'leaves' }}" title="{{ row.leaves[1] }}">{{ row.leaves[0] }}</span>{% endif %}
   </div>
   <div class="claude-cell">{{ session_control(row, launch) }}</div>
   <div class="acts">
-    {{ snooze_button(row.id, row.snoozed) }}
-    {{ pin_button(row.id, row.pinned) }}
+    {% if row.finished %}{{ clear_button(row.id) }}{% else %}{{ snooze_button(row.id, row.snoozed) }}{% endif %}
+    {{ pin_button(row.id, row.pinned, row.finished) }}
     {# In the desktop window GitHub is one of the row's tabs, and this link is put away. A browser has no tabs to offer. #}
     {% if row.url %}<a class="out" href="{{ row.url }}" target="_blank" rel="noopener" data-beside>GitHub</a>{% endif %}
   </div>

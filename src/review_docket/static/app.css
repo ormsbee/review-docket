@@ -337,6 +337,18 @@ details.lane:not([open]) > summary.lane-head .hint { display: none; }
 .lane-empty .lane-head h2 { font-size: 1.05rem; font-weight: 600; color: var(--ink-3); }
 .lane-empty .hint { display: none; }
 
+/* Recently finished, at the foot of the list, is set apart from the lanes that hold work still to do: more room above
+   it, a dashed rule under its heading, and quieter words. Its heading has a check in a circle where a lane marker
+   would be. */
+.lane-finished { margin-top: 2.9rem; }
+.lane-finished > .lane-head { border-bottom: 1px dashed var(--ink-3); }
+.lane-finished .lane-head h2 { color: var(--ink-2); }
+.lane-finished.lane-empty > .lane-head { border-bottom-color: var(--rule); }
+.lane-finished.lane-empty .lane-head h2 { color: var(--ink-3); }
+.lane-finished .row:not(.is-cursor) .title { font-weight: 560; }
+.finished-icon { display: inline-flex; color: var(--ink-3); }
+.finished-icon .icon { width: 1.15rem; height: 1.15rem; }
+
 .group > summary {
   cursor: pointer;
   padding: 0.55rem 0 0.3rem;
@@ -359,6 +371,13 @@ details.lane:not([open]) > summary.lane-head .hint { display: none; }
 }
 .row.is-cursor { background: var(--iris-wash); box-shadow: -0.5rem 0 0 var(--iris-wash), 0.5rem 0 0 var(--iris-wash); }
 .row > .move-menu { margin-top: 0.28rem; }        /* the lane marker, level with the title beside it */
+/* What stands in its place on a row in Recently finished: GitHub's picture of a merged or closed pull request, in its
+   color, as History and the list of mentions show them. It opens nothing; the pointer on it says who finished it. */
+.finished-mark { display: inline-flex; margin-top: 0.22rem; cursor: help; }
+.finished-mark .icon { width: 1.05rem; height: 1.05rem; }
+.finished-mark.is-merged { color: var(--purple); }
+.finished-mark.is-closed { color: var(--red); }
+.standing-lane .finished-mark { margin-top: 0; }
 
 .headline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.5rem; }
 .title { font-size: 1.07rem; font-weight: 620; text-decoration: none; overflow-wrap: anywhere; }
@@ -396,6 +415,8 @@ details.lane:not([open]) > summary.lane-head .hint { display: none; }
   color: var(--ink-2); white-space: nowrap;
 }
 .tag-bad { color: var(--red); border-color: color-mix(in srgb, var(--red) 45%, transparent); }
+.tag-merged { color: var(--purple); border-color: color-mix(in srgb, var(--purple) 45%, transparent); }
+.tag-closed { color: var(--red); border-color: color-mix(in srgb, var(--red) 45%, transparent); }
 .tag-unsure { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 45%, transparent); border-style: dashed; }
 /* A lane or reason that came from Claude's reading rather than from the rules. Marked, never coloured:
    the reader should know where a judgment came from without it competing with "your turn". */
@@ -411,17 +432,23 @@ details.lane:not([open]) > summary.lane-head .hint { display: none; }
 /* None run, by GitHub's design, in a security advisory's private fork: neither a pass nor a failure, so neither
    colour, and the pointer says why. */
 .ci-disabled { cursor: help; }
+/* When a row in Recently finished leaves the list, under how long since anyone acted on it; or that your pin keeps it,
+   in the pin's own color. The pointer gives the time. */
+.leaves, .kept { font-size: 0.86rem; cursor: help; }
+.kept { color: var(--iris); }
 
 /* The buttons keep to the right of their column, and the column to one width, so that the
    pins of every row stand in a line. */
 .acts { display: flex; align-items: center; justify-content: flex-end; gap: 0.35rem; min-width: 4.3rem; }
 /* Pin and snooze are pictures, not words: a pushpin, and the Zz of something asleep. Each is a
    switch. Off, it is an outline that keeps out of the way; on, it takes the one saturated colour. */
-.pin, .snooze {
+/* Clear, a check, stands where the Zz would on a row in Recently finished, and looks as the Zz does. It is no switch:
+   pressed, the row is gone. */
+.pin, .snooze, .clear {
   display: inline-flex; align-items: center; justify-content: center;
   color: var(--ink-3); border-color: transparent; background: none; padding: 0.22rem 0.32rem;
 }
-.pin:hover, .snooze:hover { color: var(--ink); border-color: var(--rule); }
+.pin:hover, .snooze:hover, .clear:hover { color: var(--ink); border-color: var(--rule); }
 .pin[aria-pressed="true"], .snooze[aria-pressed="true"] { color: var(--iris); border-color: var(--iris); }
 .pin[aria-pressed="true"] .icon-body { fill: currentColor; }
 .snooze[aria-pressed="true"] .icon { stroke-width: 1.9; }

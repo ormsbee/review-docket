@@ -1302,7 +1302,8 @@
     } else if (event.key === "p" && current) {
       current.querySelector("form[data-async] button.pin")?.click();
     } else if (event.key === "s" && current) {
-      // Snooze the row, or wake it if it is snoozed: the one button every row has for both.
+      // Snooze the row, or wake it if it is snoozed: the one button every row has for both. A row in Recently
+      // finished has none, and so nothing happens: Clear, where its Zz would be, is for good, and only a click does it.
       current.querySelector("form[data-async] button.snooze")?.click();
     } else if (event.key === "c" && current) {
       // Show the row's Claude panel. In the desktop window, with the session it showed you last, or with
@@ -1325,7 +1326,8 @@
         showDetails(current.dataset.id, current.querySelector("a.title"));
       }
     } else if (event.key === "m" && current) {
-      // Move the row to another lane: its lane marker's list, with the keyboard in it. Tab goes down it.
+      // Move the row to another lane: its lane marker's list, with the keyboard in it. Tab goes down it. A row in
+      // Recently finished has no list, and nothing happens: nothing moves it.
       const menu = current.querySelector(".move-menu");
       if (menu) {
         event.preventDefault();

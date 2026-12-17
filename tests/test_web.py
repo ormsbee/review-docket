@@ -170,7 +170,10 @@ def test_pinning_writes_to_the_right_store(site):
     local = sorted(str(p.relative_to(config.local_state_dir)) for p in config.local_state_dir.rglob("*.json"))
     assert shared == ["prs/openedx/openedx-core/2.json"]
     assert local == ["prs/openedx/openedx-core-ghsa-1234-abcd/1.json"]
-    assert json.loads((config.state_dir / shared[0]).read_text()) == {"lane": None, "lane_set_at": None, "pinned": True}
+    written = json.loads((config.state_dir / shared[0]).read_text())
+    # When it was pinned too: a pin set once a pull request has finished keeps it in Recently finished.
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", written.pop("pinned_at"))
+    assert written == {"lane": None, "lane_set_at": None, "pinned": True}
 
     assert 'aria-pressed="true"' in client.get("/?author=bob").text
     assert "2 of 4 pull requests" in client.get("/?pinned=1").text  # the masked one is pinned as well

@@ -555,7 +555,8 @@ def test_history_looks_after_every_job_and_is_shown_in_a_dialog_off_the_top_bar(
 
     part = client.get("/history?partial=1").text
     assert "Today, Wednesday, January 2" in part and "<strong>Merged</strong> by @bob" in part
-    assert f'href="https://github.com/{CORE}/pull/2"' in part and "data-out" in part
+    # Merged an hour ago, it is in Recently finished, which is on the list: there it is shown, as the open ones are.
+    assert 'href="/pr/PR2" data-show-in-list' in part and "data-out" not in part
     # Without the page's script it is a page of its own.
     assert "<h1 class=\"page-title\">History</h1>" in client.get("/history").text
     assert client.get("/history?partial=1&day=nonsense&ended=nonsense").status_code == 200

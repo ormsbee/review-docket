@@ -294,6 +294,13 @@ def test_a_snooze_lasts_a_week_unless_told_otherwise(tmp_path):
         parse_config({"status": {"snooze_days": -3}}, base_dir=tmp_path)
 
 
+def test_a_finished_pull_request_stays_a_day_unless_told_otherwise(tmp_path):
+    assert parse_config({}, base_dir=tmp_path).status.finished_days == 1
+    assert parse_config({"status": {"finished_days": 3}}, base_dir=tmp_path).status.finished_days == 3
+    with pytest.raises(ConfigError, match="finished_days must be at least 1"):
+        parse_config({"status": {"finished_days": 0}}, base_dir=tmp_path)
+
+
 def test_the_desktop_window_keeps_a_dozen_panes_unless_told_otherwise(tmp_path):
     assert parse_config({}, base_dir=tmp_path).desktop.keep_open == 20
     assert parse_config({"desktop": {"keep_open": 4}}, base_dir=tmp_path).desktop.keep_open == 4

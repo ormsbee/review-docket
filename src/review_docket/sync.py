@@ -11,6 +11,11 @@ or merge it in the desktop window's GitHub panel: see Syncer.refresh.
 Mentions of you go the same way, apart: one search finds the issues and pull
 requests that mention you or your teams, and only those that changed are read
 again to find the mentions in them.
+
+A pull request that merges or closes while it is on your list goes to Recently
+finished for a while (see finished.py), and the searches, which ask only for open
+pull requests, no longer find it. So each sync asks after those itself, cheaply,
+and fetches again only the ones that changed, to see what people do on them after.
 """
 
 from __future__ import annotations
@@ -22,7 +27,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from itertools import pairwise
 
-from . import mentions, queries
+from . import finished, mentions, queries
 from .config import Config
 from .db import get_meta, set_meta, upsert, utc_now
 from .github import GitHubClient, GitHubError
@@ -129,15 +134,19 @@ class Syncer:
 
         found = self._discover()
         dropped = self._apply_policy(found)
+        listed = self._open_on_list()          # as the last sync left it: what merges now finished on your list
         stale = [pr_id for pr_id in self._tracked_ids() if pr_id not in found and pr_id not in dropped]
+        lane = [pr_id for pr_id in self._recently_finished() if pr_id not in found and pr_id not in stale]
 
         to_fetch = [item.id for item in found.values() if full or self._needs_detail(item)]
         self.stats.unchanged = len(found) - len(to_fetch)
         self.log(
             f"{len(found)} tracked pull requests; fetching details for {len(to_fetch)}"
             + (f", rechecking {len(stale)} that dropped out" if stale else "")
+            + (f", looking in on {len(lane)} recently finished" if lane else "")
         )
         fetched = self._fetch_details(to_fetch + stale, found)
+        fetched += self._fetch_finished(lane, full=full)
         self.stats.fetched = len(fetched)
 
         self._mark_tracked(found, stale + sorted(dropped))
@@ -145,6 +154,7 @@ class Syncer:
         self._resolve_mentions(fetched)
         self._link_branches(full=full)
         self._sync_mentions_of_you()
+        self._note_finished(listed - dropped)
 
         set_meta(self.conn, "last_sync", self.now)
         self.conn.commit()
@@ -166,12 +176,15 @@ class Syncer:
         little while after it is made. This asks GitHub for the pull request itself.
 
         Why it is on your list comes from those searches, so here it is worked out from what was known and
-        what the pull request says now (see _reasons_now). The next sync settles anything this cannot.
+        what the pull request says now (see _reasons_now). The next sync settles anything this cannot. One that
+        merged or closed while on your list can be fetched again too, as one in Recently finished is: to see
+        a comment made on it since, or that it has been reopened.
         """
         conn = self.conn
-        before = conn.execute("SELECT * FROM pull_requests WHERE id = ? AND tracked = 1", (pr_id,)).fetchone()
-        if before is None:
+        before = conn.execute("SELECT * FROM pull_requests WHERE id = ?", (pr_id,)).fetchone()
+        if before is None or not (before["tracked"] or pr_id in self._recently_finished(only=[pr_id])):
             return False
+        listed = self._open_on_list() & {pr_id}
         self.viewer = get_meta(conn, "viewer") or ""
         if not self.viewer:
             self.viewer = self.gh.query(queries.VIEWER).data["viewer"]["login"]
@@ -194,6 +207,7 @@ class Syncer:
             self._store_pr(pr, item.reasons)
             self._mark_tracked({pr_id: item} if item.reasons else {}, [] if item.reasons else [pr_id])
             self._resolve_mentions([pr_id])
+        self._note_finished(listed)
         conn.commit()
         after = conn.execute("SELECT * FROM pull_requests WHERE id = ?", (pr_id,)).fetchone()
         return _shown(before) != _shown(after)
@@ -391,6 +405,71 @@ class Syncer:
         if row is None or row["detail_updated_at"] is None or item.updated_at is None:
             return True
         return row["detail_updated_at"] != item.updated_at
+
+    # ---------------------------------------------------- recently finished
+
+    def _open_on_list(self) -> set[str]:
+        """The open pull requests on your list, as the cache has them: those a merge or close now finishes on it.
+        One you have just stopped watching by hand, and nothing else keeps there, has left it already."""
+        followed = {f"{repo}#{number}" for repo, number in self.store.followed()}
+        return {
+            row["id"]
+            for row in self.conn.execute(
+                "SELECT id, repo, number, tracked_because FROM pull_requests WHERE tracked = 1 AND state = 'OPEN'"
+            )
+            if json.loads(row["tracked_because"] or "[]") != ["followed"]
+            or f"{row['repo']}#{row['number']}".lower() in followed
+        }
+
+    def _recently_finished(self, only: list[str] | None = None) -> list[str]:
+        """The pull requests in Recently finished now, or of those in `only`, the ones that are: see finished.py."""
+        now = datetime.fromisoformat(self.now.replace("Z", "+00:00"))
+        return sorted(finished.standing(self.conn, self.config, self.store, now, only=only))
+
+    def _fetch_finished(self, ids: list[str], *, full: bool = False) -> list[str]:
+        """Fetch again the pull requests in Recently finished that have changed: a comment, say, which keeps one there
+        longer, or a reopening, which takes it away. The searches ask only for open pull requests, so each is asked
+        after by name, in batches, and only those whose last change is news are fetched in full."""
+        if not ids:
+            return []
+        marks = ", ".join("?" for _ in ids)
+        rows = {
+            row["id"]: row
+            for row in self.conn.execute(
+                f"SELECT id, repo, number, tracked_because, detail_updated_at FROM pull_requests WHERE id IN ({marks})", ids
+            )
+        }
+        wanted: dict[str, Found] = {}
+        for batch in _chunks([rows[pr_id] for pr_id in ids if pr_id in rows], LOOKUP_BATCH):
+            result = self.gh.query(queries.issue_or_pr_lookup([(*row["repo"].split("/", 1), row["number"]) for row in batch]))
+            self._note_errors(result.errors, "recently finished pull requests")
+            for index, row in enumerate(batch):
+                node = (result.data.get(f"r{index}") or {}).get("issueOrPullRequest") or {}
+                if node.get("__typename") != "PullRequest" or node.get("id") != row["id"]:
+                    continue
+                if full or node.get("updatedAt") is None or node["updatedAt"] != row["detail_updated_at"]:
+                    wanted[row["id"]] = Found(
+                        id=row["id"], repo=row["repo"], number=row["number"], is_private=node["repository"]["isPrivate"],
+                        updated_at=node.get("updatedAt"), reasons=set(json.loads(row["tracked_because"] or "[]")),
+                    )
+        return self._fetch_details(list(wanted), wanted)
+
+    def _note_finished(self, listed: set[str]) -> None:
+        """Note which of `listed`, the open pull requests that were on your list, have merged or closed: each goes to
+        Recently finished. One in a repository excluded since is not on your list to finish on it. And any noted
+        before that is open again has its note taken away: should it finish again, it goes there only if it is on your
+        list as it does."""
+        conn = self.conn
+        ids = sorted(listed)
+        for batch in _chunks(ids, 500):
+            marks = ", ".join("?" for _ in batch)
+            for row in conn.execute(
+                f"SELECT id, repo FROM pull_requests WHERE id IN ({marks}) AND state IN ('MERGED', 'CLOSED') "
+                "AND finished_on_list_at IS NULL", batch,
+            ).fetchall():
+                if not self.config.track.is_excluded(row["repo"]):
+                    conn.execute("UPDATE pull_requests SET finished_on_list_at = ? WHERE id = ?", (self.now, row["id"]))
+        conn.execute("UPDATE pull_requests SET finished_on_list_at = NULL WHERE state = 'OPEN' AND finished_on_list_at IS NOT NULL")
 
     # -------------------------------------------------------------- details
 

@@ -1,5 +1,5 @@
-"""The user's own choices about pull requests: pins, lane changes, snoozes, pull requests tracked by hand, and
-reviews you stepped back from to watch instead.
+"""The user's own choices about pull requests: pins, lane changes, snoozes, pull requests tracked by hand, reviews
+you stepped back from to watch instead, and finished pull requests cleared off the list.
 
 There are two stores, and which one a choice goes to depends only on whether
 the pull request is sensitive:
@@ -41,6 +41,12 @@ class PrState:
     # When you took yourself off its reviewers from here, to watch it instead: see status.stepped_back.
     stepped_back_at: str | None = None
     snoozed_at: str | None = None    # when you set it aside, in its lane, until someone next acts on it
+    # When you cleared it off Recently finished by hand. It does not come back, whatever happens on it after; only
+    # finishing again, after it has been reopened, can put it back there.
+    cleared_at: str | None = None
+    # When you pinned it. A pin set once it has finished keeps it in Recently finished; an older one does not, and a
+    # pin written before this was kept says nothing of when, so it counts as older.
+    pinned_at: str | None = None
 
     @property
     def is_empty(self) -> bool:
@@ -74,9 +80,10 @@ class StateStore:
                 found.append((repo, int(number)))
         return sorted(found)
 
-    def set_pinned(self, repo: str, number: int, *, sensitive: bool, pinned: bool) -> PrState:
+    def set_pinned(self, repo: str, number: int, *, sensitive: bool, pinned: bool, at: str | None = None) -> PrState:
+        """Pin a pull request at `at`, or unpin it. A pin made with no time says nothing of when, as an old one does."""
         current = self.get(repo, number, sensitive=sensitive)
-        return self._write(repo, number, sensitive, replace(current, pinned=pinned))
+        return self._write(repo, number, sensitive, replace(current, pinned=pinned, pinned_at=at if pinned else None))
 
     def set_lane(self, repo: str, number: int, *, sensitive: bool, lane: str | None, at: str) -> PrState:
         current = self.get(repo, number, sensitive=sensitive)
@@ -86,6 +93,11 @@ class StateStore:
         """Snooze a pull request at `at`, or wake it (None). Any lane you chose for it stays as it was."""
         current = self.get(repo, number, sensitive=sensitive)
         return self._write(repo, number, sensitive, replace(current, snoozed_at=at))
+
+    def set_cleared(self, repo: str, number: int, *, sensitive: bool, at: str) -> PrState:
+        """Clear a finished pull request off Recently finished at `at`. There is no taking that back."""
+        current = self.get(repo, number, sensitive=sensitive)
+        return self._write(repo, number, sensitive, replace(current, cleared_at=at))
 
     def set_followed(self, repo: str, number: int, *, sensitive: bool, followed: bool) -> PrState:
         current = self.get(repo, number, sensitive=sensitive)
@@ -135,6 +147,10 @@ class StateStore:
             del written["stepped_back_at"]   # and only of one you stepped back from reviewing
         if state.snoozed_at is None:
             del written["snoozed_at"]        # and only of one you snoozed
+        if state.pinned_at is None:
+            del written["pinned_at"]         # and when you pinned it only if you did, and it was noted
+        if state.cleared_at is None:
+            del written["cleared_at"]        # and only of one you cleared off Recently finished
         temporary.write_text(json.dumps(written, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         os.replace(temporary, path)
         return state
@@ -158,9 +174,12 @@ def _read(path: Path) -> PrState:
     at = raw.get("lane_set_at") if isinstance(raw.get("lane_set_at"), str) else None
     stepped_back_at = raw.get("stepped_back_at") if isinstance(raw.get("stepped_back_at"), str) else None
     snoozed_at = raw.get("snoozed_at") if isinstance(raw.get("snoozed_at"), str) else None
+    pinned = raw.get("pinned") is True
+    pinned_at = raw.get("pinned_at") if pinned and isinstance(raw.get("pinned_at"), str) else None
+    cleared_at = raw.get("cleared_at") if isinstance(raw.get("cleared_at"), str) else None
     if lane == OLD_SNOOZED_LANE:
         lane, at, snoozed_at = None, None, snoozed_at or at
     return PrState(
-        pinned=raw.get("pinned") is True, lane=lane, lane_set_at=at, followed=raw.get("followed") is True,
-        stepped_back_at=stepped_back_at, snoozed_at=snoozed_at,
+        pinned=pinned, pinned_at=pinned_at, lane=lane, lane_set_at=at, followed=raw.get("followed") is True,
+        stepped_back_at=stepped_back_at, snoozed_at=snoozed_at, cleared_at=cleared_at,
     )

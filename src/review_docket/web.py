@@ -29,7 +29,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import claude, db, queries, synclog
+from . import claude, db, finished, queries, synclog
 from .ai import PassStats, ReadingPass
 from .config import Config
 from .github import GitHubClient, GitHubError, find_token
@@ -38,7 +38,7 @@ from .mentions import build_mentions, count_new
 from .notes import NotesChanged, read_notes, write_notes
 from .sessions import BLANK, PullRequest, SessionError, SessionManager, describe
 from .state import StateStore
-from .status import LANE_TITLES, LANES
+from .status import FINISHED, LANE_TITLES, LANES
 from .sync import Syncer, SyncStats
 from .terminal import TerminalManager, holders_dir
 from .usage import UsageKeeper, build_view
@@ -122,7 +122,8 @@ class SyncManager:
         self.changes = 0
         # What the job that ended last was: a sync, a reading, or one pull request fetched again.
         self.last_job: str | None = None
-        # Called when each job is done, before the pages hear of it: History looks at what the job changed.
+        # Called when each job is done, before the pages hear of it: History looks at what the job changed. It says
+        # whether it changed something the pages show itself, as when a row's time in Recently finished is up.
         self.after_job = None
 
     def start(self, *, full: bool = False, again: bool = False, cause: str | None = None) -> bool:
@@ -160,8 +161,8 @@ class SyncManager:
             self._log("refresh", "github", started, clock, traffic, error=str(error) or error.__class__.__name__)
             raise
         self._log("refresh", "github", started, clock, traffic, updated=int(bool(changed)))
-        if self.after_job is not None:
-            self.after_job()
+        if self.after_job is not None and self.after_job():
+            changed = True
         with self._lock:
             self.generation += 1
             if changed:
@@ -198,8 +199,8 @@ class SyncManager:
                     changed = self._do_sync(job[1], job[2])
                 else:
                     changed = self._do_read(job[1], job[2], job[3])
-                if self.after_job is not None:
-                    self.after_job()
+                if self.after_job is not None and self.after_job():
+                    changed = True
             finally:
                 with self._lock:
                     self.generation += 1
@@ -405,11 +406,64 @@ def create_app(
     usage = usage or UsageKeeper(config, clock=clock)
     sessions.on_usage = usage.note
 
-    def after_job() -> None:
-        recorder.record_quietly()
-        usage.check_soon()
+    def now() -> datetime:
+        return clock() if clock else datetime.now(timezone.utc)
 
-    manager.after_job = after_job if background_sync else recorder.record_quietly
+    def stamp() -> str:
+        """Now, as the cache and your choices write a time."""
+        return now().astimezone(timezone.utc).strftime(db.TIME_FORMAT)
+
+    # The pull requests in Recently finished at the last look, to tell when one has left it with nothing else changing.
+    finished_seen: set[str] | None = None
+
+    def settle_finished() -> bool:
+        """End the Claude terminals of the pull requests that have left Recently finished, their time there up or
+        cleared by you, and say whether any has left it since the last look, for the pages to redraw.
+
+        A terminal is ended only once no pull request on your list, open or in Recently finished, has its session: a
+        session can be on several. The session itself is kept, with its transcript, for Claude Code to resume.
+        """
+        nonlocal finished_seen
+        at = now()
+        live = terminals.live()
+        # The pull requests whose sessions have a terminal running, and which of those sessions they are.
+        holding: dict[str, set[str]] = {}
+        for pr_id, listed in (sessions.store.by_pr() if live else {}).items():
+            running = {session.id for session in listed} & live
+            if running:
+                holding[pr_id] = running
+        conn = open_db()
+        try:
+            lane = set(finished.standing(conn, config, store, at))
+            left = finished.left(conn, config, store, at, holding) if holding else set()
+            if left:
+                marks = ", ".join("?" for _ in holding)
+                still_open = {
+                    row[0] for row in conn.execute(
+                        f"SELECT id FROM pull_requests WHERE tracked = 1 AND state = 'OPEN' AND id IN ({marks})", list(holding),
+                    )
+                }
+                kept = {session_id for pr_id in (lane | still_open) & holding.keys() for session_id in holding[pr_id]}
+                ending = {session_id for pr_id in left for session_id in holding[pr_id]} - kept
+                for session_id in sorted(ending):
+                    terminals.close(session_id)
+        finally:
+            conn.close()
+        gone = bool(finished_seen is not None and finished_seen - lane)
+        finished_seen = lane
+        return gone
+
+    def after_job() -> bool:
+        recorder.record_quietly()
+        try:
+            gone = settle_finished()
+        except Exception:  # noqa: BLE001 - it is looked at again after the next job; the job itself stands
+            gone = False
+        if background_sync:
+            usage.check_soon()
+        return gone
+
+    manager.after_job = after_job
     # How old the list may get before the top bar says so, and whether it syncs by itself at all.
     stale_after = synclog.stale_after(config.server.sync_minutes, background_sync)
     scheduled = background_sync and config.server.sync_minutes > 0
@@ -562,24 +616,38 @@ def create_app(
         Masked rows link here and not to GitHub directly, so that the address shown
         when the pointer rests on the link does not name a sensitive repository.
         """
-        conn = open_db()
-        try:
-            row = conn.execute("SELECT url FROM pull_requests WHERE id = ? AND tracked = 1", (pr_id,)).fetchone()
-        finally:
-            conn.close()
+        row = on_list(pr_id, "url")
         url = safe_url(row["url"]) if row else None
         if url is None:
             return PlainTextResponse("That pull request is not tracked.", status_code=404)
         return RedirectResponse(url, status_code=302)
 
-    def pr_identity(pr_id: str):
+    def in_lane(conn, pr_id: str) -> bool:
+        """Whether a pull request is in Recently finished now: see finished.py."""
+        return pr_id in finished.standing(conn, config, store, now(), only=[pr_id])
+
+    def on_list(pr_id: str, columns: str = "repo, number, is_sensitive"):
+        """A pull request on your list, with the columns named, and its state: one tracked, or one in Recently
+        finished, which has merged or closed and is there to look back at. None for any other."""
         conn = open_db()
         try:
-            return conn.execute(
-                "SELECT repo, number, is_sensitive FROM pull_requests WHERE id = ? AND tracked = 1", (pr_id,)
-            ).fetchone()
+            row = conn.execute(f"SELECT {columns}, tracked, state FROM pull_requests WHERE id = ?", (pr_id,)).fetchone()
+            return row if row is not None and (row["tracked"] or in_lane(conn, pr_id)) else None
         finally:
             conn.close()
+
+    def pr_identity(pr_id: str):
+        """A pull request on your list, to show or keep something of yours about it: see on_list."""
+        return on_list(pr_id)
+
+    def finished_refusal(pr_id: str, words: str) -> Response | None:
+        """The answer to a change that nothing in Recently finished takes, for a pull request there: None otherwise."""
+        conn = open_db()
+        try:
+            here = in_lane(conn, pr_id)
+        finally:
+            conn.close()
+        return PlainTextResponse(words, status_code=409) if here else None
 
     @app.post("/pr/{pr_id}/pin")
     async def pin(request: Request, pr_id: str):
@@ -587,7 +655,12 @@ def create_app(
         row = pr_identity(pr_id)
         if row is None:
             return PlainTextResponse("That pull request is not tracked.", status_code=404)
-        store.set_pinned(row["repo"], row["number"], sensitive=bool(row["is_sensitive"]), pinned=form.get("pinned") == "1")
+        store.set_pinned(
+            row["repo"], row["number"], sensitive=bool(row["is_sensitive"]), pinned=form.get("pinned") == "1", at=stamp(),
+        )
+        if row["state"] != "OPEN":
+            # In Recently finished, a pin set there keeps it; unpinned once its time is up, it leaves the list now.
+            await run_in_threadpool(settle_finished)
         return _done(request)
 
     @app.post("/pr/{pr_id}/lane")
@@ -597,13 +670,20 @@ def create_app(
         if lane == "snoozed":
             # From a page drawn when Snoozed was a lane of its own: it means a snooze.
             return await snooze(request, pr_id)
+        if lane == FINISHED:
+            return PlainTextResponse(
+                "Nothing can be moved to Recently finished: a pull request goes there when it merges or closes.",
+                status_code=409,
+            )
         if lane is not None and lane not in LANES:
             return PlainTextResponse("There is no such lane.", status_code=400)
+        refused = finished_refusal(pr_id, "It has finished, so it stays in Recently finished: it cannot be moved to a lane.")
+        if refused is not None:
+            return refused
         row = pr_identity(pr_id)
         if row is None:
             return PlainTextResponse("That pull request is not tracked.", status_code=404)
-        at = clock().strftime("%Y-%m-%dT%H:%M:%SZ") if clock else db.utc_now()
-        store.set_lane(row["repo"], row["number"], sensitive=bool(row["is_sensitive"]), lane=lane, at=at)
+        store.set_lane(row["repo"], row["number"], sensitive=bool(row["is_sensitive"]), lane=lane, at=stamp())
         await run_in_threadpool(recorder.record_quietly)
         return _done(request)
 
@@ -611,12 +691,31 @@ def create_app(
     async def snooze(request: Request, pr_id: str):
         """Snooze a pull request, or wake it with `snoozed=0`. It stays in its lane, at the foot of it while snoozed."""
         form = await _form(request)
+        refused = finished_refusal(pr_id, "Nothing in Recently finished is snoozed. Clear it to take it off the list.")
+        if refused is not None:
+            return refused
         row = pr_identity(pr_id)
         if row is None:
             return PlainTextResponse("That pull request is not tracked.", status_code=404)
-        at = clock().strftime("%Y-%m-%dT%H:%M:%SZ") if clock else db.utc_now()
         waking = form.get("snoozed") == "0"
-        store.set_snoozed(row["repo"], row["number"], sensitive=bool(row["is_sensitive"]), at=None if waking else at)
+        store.set_snoozed(row["repo"], row["number"], sensitive=bool(row["is_sensitive"]), at=None if waking else stamp())
+        return _done(request)
+
+    @app.post("/pr/{pr_id}/clear")
+    async def clear(request: Request, pr_id: str):
+        """Clear a pull request off Recently finished, now and for good: it does not come back, whatever happens on it
+        after. Its Claude terminals are ended, each that no other pull request on your list has; the sessions are
+        kept, to be resumed. A pin set there does not keep it."""
+        conn = open_db()
+        try:
+            row = conn.execute("SELECT repo, number, is_sensitive FROM pull_requests WHERE id = ?", (pr_id,)).fetchone()
+            here = row is not None and in_lane(conn, pr_id)
+        finally:
+            conn.close()
+        if not here:
+            return PlainTextResponse("Only a pull request in Recently finished can be cleared.", status_code=404)
+        store.set_cleared(row["repo"], row["number"], sensitive=bool(row["is_sensitive"]), at=stamp())
+        await run_in_threadpool(settle_finished)
         return _done(request)
 
     def tracked_pull(pr_id: str) -> PullRequest | None:
@@ -640,6 +739,9 @@ def create_app(
     @app.post("/pr/{pr_id}/session")
     async def start_session(request: Request, pr_id: str):
         form = await _form(request)
+        refused = finished_refusal(pr_id, "It has finished, so no Claude session can be started or connected on it here.")
+        if refused is not None:
+            return refused
         pull = tracked_pull(pr_id)
         if pull is None:
             return PlainTextResponse("That pull request is not tracked.", status_code=404)
@@ -659,6 +761,9 @@ def create_app(
     async def start_blank(request: Request, pr_id: str):
         """Start a blank session for a pull request: Claude Code in a terminal, with the pull request checked out."""
         form = await _form(request)
+        refused = finished_refusal(pr_id, "It has finished, so no Claude session can be started or connected on it here.")
+        if refused is not None:
+            return refused
         pull = tracked_pull(pr_id)
         if pull is None:
             return PlainTextResponse("That pull request is not tracked.", status_code=404)
@@ -684,7 +789,9 @@ def create_app(
         its address on GitHub, which the window needs to tell a link to it from any other. The
         window shows it nowhere, so it is given even while the pull request is masked; its
         GitHub panel goes there in any case. And what the session its row shows is doing, as
-        the row says it, for the mark on its Claude tab; null with no session.
+        the row says it, for the mark on its Claude tab; null with no session. For one in Recently
+        finished, `finished` says how it ended, its reason who did it and when, and its times when
+        it leaves the list.
         """
         data = load_detail(request, pr_id)
         if data is None:
@@ -693,8 +800,10 @@ def create_app(
         short, said = view.times
         review = view.tab_session
         session = view.session
+        # One in Recently finished is on the list too, and the window opens it again next time.
         return JSONResponse({
             "tracked": True, "lane": view.lane, "lane_title": LANE_TITLES[view.lane], "reason": view.status.reason,
+            "finished": view.finished or None,
             "times": short, "said": said, "review": review, "github": safe_url(data.row["url"]) or "",
             # Why it is on your list, when you only watch it: the strip shows binoculars, as the row does.
             "watching": view.watching,
@@ -724,13 +833,17 @@ def create_app(
         try:
             marks = ", ".join("?" for _ in others)
             rows = conn.execute(
-                f"SELECT id, repo, number, title, is_sensitive FROM pull_requests WHERE tracked = 1 AND id IN ({marks}) "
+                f"SELECT id, repo, number, title, is_sensitive, tracked FROM pull_requests WHERE id IN ({marks}) "
                 "ORDER BY repo, number", others,
             ).fetchall() if others else []
+            if any(not row["tracked"] for row in rows):
+                lane = finished.standing(conn, config, store, now, only=[row["id"] for row in rows])
+                rows = [row for row in rows if row["tracked"] or row["id"] in lane]     # on your list, open or not
             sensitive = set() if show_sensitive else {row[0] for row in conn.execute("SELECT id FROM pull_requests WHERE is_sensitive = 1")}
-            own = conn.execute("SELECT is_sensitive FROM pull_requests WHERE id = ?", (pr_id,)).fetchone()
+            own = conn.execute("SELECT is_sensitive, state FROM pull_requests WHERE id = ?", (pr_id,)).fetchone()
         finally:
             conn.close()
+        ended = own is not None and own["state"] != "OPEN"     # merged or closed: on the list, it is in Recently finished
         shared = []
         for row in rows:
             masked = bool(row["is_sensitive"]) and not show_sensitive
@@ -770,7 +883,9 @@ def create_app(
             "current": chosen,
             "names": names,
             "worked": worked,
-            "can_start": config.sessions.notes_dir is not None,     # a review or a blank session, as well as connecting one
+            # A review or a blank session, as well as connecting one. Not on one in Recently finished.
+            "can_start": config.sessions.notes_dir is not None and not ended,
+            "finished": ended,
             # Whether what the session on show says of itself is hidden: it, or this pull request, is sensitive.
             "masked": not show_sensitive and (bool(own and own[0]) or bool(record and record.is_sensitive)),
             "shared": shared,
@@ -911,6 +1026,9 @@ def create_app(
         session_id = (form.get("session") or "").strip().lower()
         if not SESSION_ID.fullmatch(session_id):
             return PlainTextResponse("That is not a Claude Code session.", status_code=400)
+        refused = finished_refusal(pr_id, "It has finished, so no Claude session can be started or connected on it here.")
+        if refused is not None:
+            return refused
         pull = tracked_pull(pr_id)
         if pull is None:
             return PlainTextResponse("That pull request is not tracked.", status_code=404)
@@ -1008,13 +1126,7 @@ def create_app(
         listed_for = [pr_id for pr_id, listed in sessions.store.by_pr().items() if any(each.id == session.id for each in listed)]
         asked = request.query_params.get("pr", "")
         pr_id = asked if asked in listed_for else session.pr_id if session.pr_id in listed_for or not listed_for else listed_for[0]
-        conn = open_db()
-        try:
-            row = conn.execute(
-                "SELECT repo, number, title, is_sensitive FROM pull_requests WHERE id = ? AND tracked = 1", (pr_id,)
-            ).fetchone()
-        finally:
-            conn.close()
+        row = on_list(pr_id, "repo, number, title, is_sensitive")
         sensitive = session.is_sensitive or bool(row is not None and row["is_sensitive"])
         masked = sensitive and not wants_sensitive(request)
         ref = f"{row['repo']}#{row['number']}" if row is not None else f"{session.repo}#{session.number}"
@@ -1412,7 +1524,8 @@ def create_app(
             day = None
         conn = open_db()
         try:
-            listed = listed_ids(conn)
+            # Those in Recently finished are on the list too: their entries show them there, as the open ones' do.
+            listed = listed_ids(conn) | set(finished.standing(conn, config, store, now()))
         finally:
             conn.close()
         data = build_history(
@@ -1496,7 +1609,7 @@ def create_app(
         The desktop window asks, a moment after its GitHub panel sent GitHub a change to a pull request: a
         review, a merge, a comment. It names the pull request as its page on GitHub does, by repository and
         number, and has its other pages redraw if something changed. One not on your list is not fetched:
-        the next sync puts it there, if what you did makes it belong there.
+        the next sync puts it there, if what you did makes it belong there. One in Recently finished is on it.
         """
         form = await _form(request)
         repo, number = form.get("repo", "")[:300], form.get("number", "")
@@ -1505,9 +1618,11 @@ def create_app(
         conn = open_db()
         try:
             row = conn.execute(
-                "SELECT id FROM pull_requests WHERE repo = ? COLLATE NOCASE AND number = ? AND tracked = 1",
-                (repo, int(number)),
+                "SELECT id, tracked FROM pull_requests WHERE repo = ? COLLATE NOCASE AND number = ?", (repo, int(number)),
             ).fetchone()
+            # One in Recently finished is on your list still, and is fetched again to see what people do on it there.
+            if row is not None and not row["tracked"] and not in_lane(conn, row["id"]):
+                row = None
         finally:
             conn.close()
         if row is None:
@@ -1531,6 +1646,9 @@ def create_app(
     def read_one(request: Request, pr_id: str):
         if not config.ai.enabled:
             return PlainTextResponse("Turn on [ai] in config.toml to have Claude read conversations.", status_code=409)
+        refused = finished_refusal(pr_id, "It has finished, and Claude reads only open pull requests.")
+        if refused is not None:
+            return refused
         row = pr_identity(pr_id)
         if row is None:
             return PlainTextResponse("That pull request is not tracked.", status_code=404)

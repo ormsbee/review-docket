@@ -21,7 +21,7 @@ from .config import Config, ConfigError, find_config_path, load_config, write_st
 from .github import GitHubClient, GitHubError, find_token
 from .sessions import MATCHED, WORKED, SessionError, SessionManager, SessionStore, describe
 from .state import StateStore
-from .status import LANE_TITLES, LANES
+from .status import FINISHED, LANE_TITLES, LANES
 from .sync import Syncer
 from .views import GROUPINGS, ROLES, Filters, PrView, build_board, build_detail, short_age
 
@@ -73,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
 
     listing = commands.add_parser("list", help="list tracked pull requests by lane")
     listing.add_argument("--group-by", choices=GROUPINGS, default="none", help="group within each lane")
-    listing.add_argument("--lane", choices=LANES, help="only this lane")
+    listing.add_argument("--lane", choices=(*LANES, FINISHED), help="only this lane")
     listing.add_argument("--role", choices=ROLES)
     listing.add_argument("--repo", help="only this repository (owner/name)")
     listing.add_argument("--label", help="only pull requests with this label")
@@ -648,7 +648,11 @@ def serve_in_background(config: Config, port: int, background_sync: bool) -> Bac
     return BackgroundServer(server, thread)
 
 
-def run_list(conn: sqlite3.Connection, config: Config, store: StateStore, args: argparse.Namespace) -> int:
+def run_list(
+    conn: sqlite3.Connection, config: Config, store: StateStore, args: argparse.Namespace, now: datetime | None = None,
+) -> int:
+    """Print the list, lane by lane, as the page has it at `now` (by default, the moment it runs)."""
+    now = now or datetime.now(timezone.utc)
     filters = Filters(
         group_by=args.group_by,
         role=args.role,
@@ -656,12 +660,14 @@ def run_list(conn: sqlite3.Connection, config: Config, store: StateStore, args: 
         label=args.label,
         author=args.author.lstrip("@") if args.author else None,
     )
-    board = build_board(conn, config, store, filters, show_sensitive=args.show_sensitive)
+    board = build_board(conn, config, store, filters, show_sensitive=args.show_sensitive, now=now)
     if not board.last_sync:
         print("Nothing synced yet. Run `review-docket sync` first.")
         return 1
 
-    print(f"{board.shown} of {board.total} pull requests, synced {synclog.ago(board.last_sync, datetime.now(timezone.utc))}.")
+    ended = f", and {board.finished_shown} recently finished" if board.finished_shown else ""
+    synced = synclog.ago(board.last_sync, now)
+    print(f"{board.shown} of {board.total} pull requests{ended}, synced {synced}.")
     for lane in board.lanes:
         if args.lane and lane.key != args.lane:
             continue
@@ -682,7 +688,11 @@ def run_list(conn: sqlite3.Connection, config: Config, store: StateStore, args: 
 
 def _row_text(row: PrView, indent: str) -> str:
     title = row.title if len(row.title) <= TITLE_WIDTH else row.title[: TITLE_WIDTH - 1] + "…"
-    flags = [*(["pinned"] if row.pinned else []), *row.status.notes]
+    if row.finished:
+        # In Recently finished: how it ended is its sentence, and when it leaves the list stands for the flags.
+        flags = [row.finished, row.leaves[0]]
+    else:
+        flags = [*(["pinned"] if row.pinned else []), *row.status.notes]
     if row.status.confidence == "low":
         flags.append("unsure")
     if row.status.read:
@@ -715,6 +725,8 @@ def run_show(conn: sqlite3.Connection, config: Config, store: StateStore, args: 
     if view.url:
         print(view.url)
     print(f"\n{LANE_TITLES[view.lane]}{' (moved by you)' if status.overridden else ''}: {status.reason}")
+    if view.finished:
+        print(f"  {view.leaves[1]}")
     for item in status.evidence:
         print(f"  - {item.text}" + (f"  {item.url}" if item.url and not view.hidden else ""))
     if status.notes:

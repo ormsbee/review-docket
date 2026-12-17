@@ -8,6 +8,13 @@
   </header>
 
   <section class="standing" aria-label="Where it stands">
+    {# A pull request in Recently finished: how it ended in place of a lane, and when it leaves the list. No reading,
+       since Claude reads nothing that has finished. #}
+    {% if view.finished %}
+    <p class="standing-lane"><span class="finished-mark is-{{ view.finished }}" role="img" aria-label="{{ view.finished | capitalize }}" title="{{ view.ended_words }}">{{ icon("pr-" ~ view.finished) }}</span>{{ detail.lanes[view.lane] }}</p>
+    <p class="standing-reason">{{ status.reason }}</p>
+    <p class="fine">{{ view.leaves[1] }}</p>
+    {% else %}
     <p class="standing-lane">{{ court(view.lane) }}{{ detail.lanes[view.lane] }}{% if status.overridden %} <span class="tag">moved by you</span>{% elif status.read == "moved" %} <span class="tag tag-read">Claude's reading</span>{% endif %}{% if status.snoozed %} <span class="tag">snoozed by you</span>{% endif %}{% if status.confidence == "low" %} <span class="tag tag-unsure">unsure</span>{% endif %}</p>
     {% if view.blockers %}<p class="blockers" aria-label="Blocked on"><span class="blockers-label">Waiting on</span>{% for name in view.blockers %}<strong class="blocker">{{ name }}</strong>{% endfor %}</p>{% endif %}
     <p class="standing-reason">{% if view.watching %}<span class="watching" role="img" aria-label="Watching" title="Watching. {{ view.watching }}">{{ icon("binoculars") }}</span>{% endif %}{{ status.reason }}</p>
@@ -49,6 +56,7 @@
     </div>
     {% endif %}
     {% if status.notes %}<p class="standing-notes">{% for note in status.notes %}<span class="tag{% if note in ('checks failing', 'merge conflicts') %} tag-bad{% endif %}">{{ note }}</span>{% endfor %}</p>{% endif %}
+    {% endif %}
   </section>
 
   <dl class="facts">

@@ -44,7 +44,9 @@
       <button type="button" class="choice choice-more" data-open-dialog="review-dialog">+ New review…</button>
       <button type="button" class="choice" data-open-dialog="blank-dialog">+ Blank session…</button>
       {% endif %}
+      {% if not picker.finished %}{# in Recently finished: its sessions are there to look back at, and no more join them #}
       <button type="button" class="choice{% if not picker.can_start %} choice-more{% endif %}" data-open-dialog="connect-dialog">⇄ Connect a session you have…</button>
+      {% endif %}
     </div>
   </details>
   {% if current and picker.shared %}

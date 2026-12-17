@@ -1971,6 +1971,34 @@ def test_last_times_github_panel_starts_on_github_when_the_server_says_where_it_
 
 
 @needs_qt
+def test_last_times_pull_request_in_recently_finished_is_there_again_and_the_strip_says_how_it_ended(
+    qt, tmp_path, listening, monkeypatch,
+):
+    from review_docket.desktop import DocketWindow
+
+    # Merged since, it is still on the list, in Recently finished: the server says so, as it says how it ended.
+    last_time(tmp_path, row="PR1", tab="claude")
+    ended = {
+        **standing(), "lane": "finished", "lane_title": "Recently finished", "finished": "merged",
+        "reason": "Merged by @bob 2 hours ago.",
+        "said": "Last updated 2 hours ago. It leaves the list in 22 hours, at 2:14 PM tomorrow, unless you pin it.",
+    }
+    window = DocketWindow(f"http://127.0.0.1:{listening(ended)}", tmp_path)
+    guard = offline(window)
+    try:
+        window.show()
+        qt.processEvents()
+        answered = reopened(window, monkeypatch)
+        assert wait_for(lambda: answered)
+        assert window.row == "PR1" and window.review["PR1"] == SESSION and window.current == CLAUDE
+        assert wait_for(lambda: window.reason.text() == "Merged by @bob 2 hours ago.")
+        assert window.times.text() == ended["said"]
+    finally:
+        window.release()
+        del guard
+
+
+@needs_qt
 def test_the_window_opens_with_the_list_alone_when_last_times_pull_request_has_left_the_list(qt, tmp_path, listening, monkeypatch):
     from review_docket.desktop import DocketWindow
 

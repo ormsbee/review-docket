@@ -11,6 +11,10 @@ Every tracked pull request lands in one lane:
 
 A pull request you snoozed stays in its lane, set aside until someone next acts on it or the snooze runs out.
 
+One that merges or closes while on your list goes to Recently finished for a while, with its Claude sessions and
+notes. No rule puts it there, and nothing moves it out to another lane, so that lane is not one of LANES: see
+finished.py.
+
 The rules read GitHub's record of who did what, and when. They cannot read
 meaning: a comment that says "still working on this" looks the same as one that
 says "ready for another look". Each status carries a confidence, and the cases
@@ -23,13 +27,14 @@ import fnmatch
 import json
 import re
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 
 from .config import StatusConfig
 
 LANES = ("your_turn", "ready", "their_turn", "blocked", "not_started", "stalled")
+FINISHED = "finished"         # Recently finished, after the lanes the rules choose between: see finished.py
 LANE_TITLES = {
     "your_turn": "Your turn",
     "ready": "Ready to merge",
@@ -37,6 +42,7 @@ LANE_TITLES = {
     "blocked": "Blocked",
     "not_started": "Not started",
     "stalled": "Stalled",
+    FINISHED: "Recently finished",
 }
 LANE_HINTS = {
     "your_turn": "Someone is waiting on you.",
@@ -157,13 +163,22 @@ def stepped_back(facts: PrFacts, viewer: str, at: str | None) -> bool:
 # ---------------------------------------------------------------- loading
 
 
-def load_facts(conn: sqlite3.Connection) -> dict[str, PrFacts]:
-    """Load the facts for every tracked, open pull request."""
-    rows = conn.execute("SELECT * FROM pull_requests WHERE tracked = 1 AND state = 'OPEN'").fetchall()
+def load_facts(conn: sqlite3.Connection, only: Collection[str] | None = None) -> dict[str, PrFacts]:
+    """Load the facts for every tracked, open pull request; or, with `only`, for those pull requests, whatever their
+    state and whether or not they are tracked."""
+    where, ids = "", []
+    if only is None:
+        rows = conn.execute("SELECT * FROM pull_requests WHERE tracked = 1 AND state = 'OPEN'").fetchall()
+    else:
+        ids = list(dict.fromkeys(only))
+        if not ids:
+            return {}
+        where = f" WHERE pr_id IN ({', '.join('?' for _ in ids)})"
+        rows = conn.execute(f"SELECT * FROM pull_requests WHERE id IN ({', '.join('?' for _ in ids)})", ids).fetchall()
     wanted = {row["id"] for row in rows}
 
     events: dict[str, list[Event]] = {}
-    for row in conn.execute("SELECT * FROM pr_events ORDER BY created_at, id"):
+    for row in conn.execute(f"SELECT * FROM pr_events{where} ORDER BY created_at, id", ids):
         if row["pr_id"] in wanted:
             events.setdefault(row["pr_id"], []).append(
                 Event(
@@ -178,7 +193,7 @@ def load_facts(conn: sqlite3.Connection) -> dict[str, PrFacts]:
                 )
             )
     threads: dict[str, list[Thread]] = {}
-    for row in conn.execute("SELECT * FROM pr_threads"):
+    for row in conn.execute(f"SELECT * FROM pr_threads{where}", ids):
         if row["pr_id"] in wanted:
             threads.setdefault(row["pr_id"], []).append(
                 Thread(

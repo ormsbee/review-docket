@@ -85,3 +85,32 @@ def test_a_damaged_file_reads_as_no_choices(store):
     path.write_text("{not json")
     assert store.get(CORE, 7, sensitive=False) == PrState()
     assert store.all() == {}
+
+
+def test_a_pin_notes_when_it_was_set_and_an_old_one_says_nothing_of_when(store):
+    store.set_pinned(CORE, 7, sensitive=False, pinned=True, at="2026-12-10T00:00:00Z")
+    assert store.get(CORE, 7, sensitive=False) == PrState(pinned=True, pinned_at="2026-12-10T00:00:00Z")
+    # Unpinned, the time goes with it.
+    store.set_pinned(CORE, 7, sensitive=False, pinned=False)
+    assert store.get(CORE, 7, sensitive=False) == PrState() and files(store.shared_dir) == []
+    # A file written before pins were dated reads as a pin from some time before.
+    path = store.shared_dir / "prs/openedx/openedx-core/8.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('{"lane": null, "lane_set_at": null, "pinned": true}')
+    assert store.get(CORE, 8, sensitive=False) == PrState(pinned=True)
+    # A file says when you pinned it only of one you did, and when it was noted.
+    store.set_pinned(CORE, 9, sensitive=False, pinned=True)
+    assert "pinned_at" not in (store.shared_dir / "prs/openedx/openedx-core/9.json").read_text()
+
+
+def test_clearing_a_finished_pull_request_is_kept_with_its_other_choices(store):
+    store.set_pinned(ADVISORY, 1, sensitive=True, pinned=True, at="2026-12-10T00:00:00Z")
+    store.set_cleared(ADVISORY, 1, sensitive=True, at="2026-12-11T00:00:00Z")
+    assert store.get(ADVISORY, 1, sensitive=True) == PrState(
+        pinned=True, pinned_at="2026-12-10T00:00:00Z", cleared_at="2026-12-11T00:00:00Z"
+    )
+    # Like every choice about a sensitive pull request, on this machine only.
+    assert files(store.shared_dir) == []
+    # A file says when you cleared it only of one you did.
+    store.set_pinned(CORE, 7, sensitive=False, pinned=True)
+    assert "cleared_at" not in (store.shared_dir / "prs/openedx/openedx-core/7.json").read_text()

@@ -11,7 +11,7 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"      # how every time in the cache is written, in UTC
 
 SCHEMA = """
@@ -67,6 +67,10 @@ CREATE TABLE IF NOT EXISTS pull_requests (
     tracked_because     TEXT NOT NULL DEFAULT '[]',
     detail_updated_at   TEXT,              -- the pull request's updated_at when details were fetched
     synced_at           TEXT,
+    -- When a sync found it merged or closed while it was on your list, which puts it in Recently finished for a
+    -- while (see finished.py). NULL for any other, one that left your list some other way or was never on it, and
+    -- again once it is open.
+    finished_on_list_at TEXT,
     UNIQUE (repo, number)
 );
 CREATE INDEX IF NOT EXISTS pull_requests_tracked ON pull_requests (tracked, state);
@@ -307,6 +311,9 @@ def migrate(conn: sqlite3.Connection) -> None:
         _add_column(conn, "pull_requests", "viewer_pending_body", "TEXT")
     # Version 6 adds mention_threads and mentions, which the schema above creates.
     # Version 7 adds sync_log, which the schema above creates.
+    if version < 8:
+        # Version 8 notes which pull requests merged or closed while on your list. None has, as far as it knows.
+        _add_column(conn, "pull_requests", "finished_on_list_at", "TEXT")
     conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     conn.commit()
 

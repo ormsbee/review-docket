@@ -522,3 +522,13 @@ def test_the_log_under_the_lists_age_never_scrolls():
     """It lists no more than fit (synclog.SHOWN), so it has no height of its own to scroll within."""
     rule = STYLES.split("\n.sync-log {")[1].split("}")[0]
     assert "max-height" not in rule and "overflow" not in rule
+
+
+def test_s_and_m_do_nothing_on_a_row_in_recently_finished():
+    # Such a row has no Zz and no lane marker's list, which is all either key looks for. Clear, where its Zz would be,
+    # is for good, so no key presses it.
+    snooze = SCRIPT.split('} else if (event.key === "s" && current) {')[1].split("} else if")[0]
+    assert 'current.querySelector("form[data-async] button.snooze")?.click();' in snooze and snooze.count("querySelector") == 1
+    move = SCRIPT.split('} else if (event.key === "m" && current) {')[1].split("} else if")[0]
+    assert 'const menu = current.querySelector(".move-menu");' in move and "if (menu) {" in move
+    assert "button.clear" not in SCRIPT and '"/clear"' not in SCRIPT

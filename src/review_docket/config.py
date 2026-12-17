@@ -66,6 +66,9 @@ class SensitiveConfig:
 class StatusConfig:
     stalled_after_days: int = 28   # quiet this long, in any lane, and a row moves to Stalled
     snooze_days: int = 7           # a snooze ends by itself after this long; 0 means only when someone acts
+    # A pull request that merges or closes while on your list stays in Recently finished this long after the last
+    # thing a person did on it, its finish among them.
+    finished_days: int = 1
     blocked_labels: tuple[str, ...] = ("*blocked*",)
     bots: tuple[str, ...] = ()
 
@@ -420,7 +423,10 @@ def parse_config(raw: dict, base_dir: Path, *, environ: Mapping[str, str] | None
         "status",
         # fold_after_days is from when quiet rows were folded away in their lane. They stall now, so it does nothing,
         # but a configuration that still has it is not wrong.
-        {"stalled_after_days": int, "fold_after_days": int, "snooze_days": int, "blocked_labels": list, "bots": list},
+        {
+            "stalled_after_days": int, "fold_after_days": int, "snooze_days": int, "finished_days": int,
+            "blocked_labels": list, "bots": list,
+        },
     )
     status.pop("fold_after_days", None)
     server = _section(raw, "server", {"port": int, "sync_minutes": int})
@@ -428,6 +434,8 @@ def parse_config(raw: dict, base_dir: Path, *, environ: Mapping[str, str] | None
         raise ConfigError("[status] stalled_after_days must be at least 1")
     if status.get("snooze_days", 0) < 0:
         raise ConfigError("[status] snooze_days must be 0 (no time limit) or more")
+    if status.get("finished_days", 1) < 1:
+        raise ConfigError("[status] finished_days must be at least 1")
     if not 1 <= server.get("port", 8642) <= 65535:
         raise ConfigError("[server] port must be between 1 and 65535")
     if server.get("sync_minutes", 0) < 0:

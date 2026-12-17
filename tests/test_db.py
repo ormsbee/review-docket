@@ -48,6 +48,24 @@ def test_an_older_cache_is_upgraded_and_marked_for_a_full_refetch(tmp_path):
     assert upgraded.execute("SELECT COUNT(*) FROM pr_events").fetchone()[0] == 0
 
 
+def test_a_cache_from_before_recently_finished_has_nothing_in_it(tmp_path):
+    path = tmp_path / "cache.db"
+    conn = db.connect(path)
+    conn.execute(
+        "INSERT INTO pull_requests (id, repo, number, state, tracked_because, detail_updated_at) "
+        "VALUES ('PR1', 'o/r', 1, 'MERGED', '[\"review_requested\"]', '2026-12-01T00:00:00Z')"
+    )
+    conn.execute("ALTER TABLE pull_requests DROP COLUMN finished_on_list_at")
+    conn.execute("PRAGMA user_version = 7")
+    conn.commit()
+    conn.close()
+
+    upgraded = db.connect(path)
+    row = upgraded.execute("SELECT finished_on_list_at, detail_updated_at FROM pull_requests").fetchone()
+    # Nothing is guessed at from why a merged pull request was once tracked, and nothing is fetched again for it.
+    assert (row["finished_on_list_at"], row["detail_updated_at"]) == (None, "2026-12-01T00:00:00Z")
+
+
 def test_a_cache_from_a_newer_version_is_refused(tmp_path):
     path = tmp_path / "cache.db"
     conn = db.connect(path)

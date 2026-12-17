@@ -108,8 +108,13 @@ def demo_figures(*, claimed: bool) -> dict:
 
 
 def seed(config, now: datetime | None = None) -> None:
-    """Fill the demo's cache with a sync of made-up pull requests, one or more in each lane."""
+    """Fill the demo's cache with a sync of made-up pull requests, one or more in each lane.
+
+    Recently finished takes two: a sync while three of them are open on the list, and another once two have merged and
+    one has closed. The one that merged three days ago is pinned since, which keeps it there.
+    """
     from review_docket import db
+    from review_docket.state import StateStore
     from review_docket.sync import Syncer
 
     from .fakes import FakeGitHub, pr_node
@@ -182,11 +187,35 @@ def seed(config, now: datetime | None = None) -> None:
                 isDraft=True, createdAt=ago(2), updatedAt=ago(hours=8)),
         "author:@me",
     )
+    github.add_pr(
+        pr_node("D8", PLATFORM, 1998, title="fix: show the right due date on the progress page", author={"login": "alice"},
+                createdAt=ago(4), updatedAt=ago(1), reviewRequests={"nodes": [{"requestedReviewer": me}]}),
+        "review-requested:@me",
+    )
+    github.add_pr(
+        pr_node("D9", PLATFORM, 1990, title="refactor: drop the old XBlock runtime shim", author={"login": "frank"},
+                createdAt=ago(8), updatedAt=ago(2), reviewRequests={"nodes": [{"requestedReviewer": me}]}),
+        "review-requested:@me",
+    )
+    github.add_pr(
+        pr_node("D10", CORE, 97, title="feat: add a course import API", author={"login": "erin"},
+                createdAt=ago(10), updatedAt=ago(4), reviewRequests={"nodes": [{"requestedReviewer": me}]}),
+        "review-requested:@me",
+    )
     conn = db.connect(config.cache_db_path)
     try:
+        Syncer(config, conn, github).run()
+        for pr_id, kind, who, when in (("D8", "MERGED", "alice", ago(hours=2)), ("D9", "CLOSED", "frank", ago(hours=9)),
+                                       ("D10", "MERGED", "dana", ago(3))):
+            pr = github.prs[pr_id]
+            ended = {"__typename": "MergedEvent" if kind == "MERGED" else "ClosedEvent", "id": f"{pr_id}-ended",
+                     "actor": {"__typename": "User", "login": who}, "createdAt": when}
+            pr.update(prState=kind, closedAt=when, mergedAt=when if kind == "MERGED" else None, updatedAt=when,
+                      reviewRequests={"nodes": []}, timelineItems={"totalCount": 1, "nodes": [ended]})
         stats = Syncer(config, conn, github).run()
     finally:
         conn.close()
+    StateStore(config.state_dir, config.local_state_dir).set_pinned(CORE, 97, sensitive=False, pinned=True, at=ago(2))
     seed_log(config, now, stats)
 
 

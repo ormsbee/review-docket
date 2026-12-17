@@ -9,8 +9,9 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from urllib.parse import quote
 
-from . import ai, db, grouping
+from . import ai, db, finished, grouping
 from .config import EFFORTS, Config, Environment, Profile
+from .finished import Finish
 from .sessions import Session, SessionView, describe, for_tab, foremost, total_cost
 from .state import PrState, StateStore
 from .status import (
@@ -25,6 +26,7 @@ from .status import (
     apply_verdict,
     compute_status,
     load_facts,
+    role_of,
     stepped_back,
     went_quiet,
 )
@@ -178,6 +180,13 @@ class PrView:
     # watch it because you took yourself off them, with Watch instead of reviewing.
     can_review: bool = False
     stepped_back: bool = False
+    # For a row in Recently finished: how it ended, 'merged' or 'closed', and empty for any other row. Then `pinned`
+    # is a pin set since it finished, the only kind that keeps it there. `leaves` says when it leaves the list, in
+    # short ("leaves in 22h", "kept by your pin") and in full, for the pointer. `ended_words` is for the pointer on
+    # its merged or closed mark, which stands where a lane marker would.
+    finished: str = ""
+    leaves: tuple[str, str] = ("", "")
+    ended_words: str = ""
 
     @property
     def lane(self) -> str:
@@ -239,8 +248,8 @@ class Launch:
 @dataclass
 class Board:
     lanes: list[Lane]
-    total: int
-    shown: int
+    total: int           # the open pull requests on your list: Recently finished is counted in its own lane
+    shown: int           # of those, the ones the filters let through
     facets: dict[str, list[Facet]]
     filters: Filters
     viewer: str
@@ -250,6 +259,7 @@ class Board:
     launch: Launch = field(default_factory=lambda: Launch(False))
     with_session: int = 0
     session_summary: str = ""
+    finished_shown: int = 0      # the rows in Recently finished that the filters let through
 
 
 def launch_options(config: Config) -> Launch:
@@ -291,33 +301,39 @@ def build_board(
     last_sync = db.get_meta(conn, "last_sync")
     views, groups = _load_views(conn, config, store, viewer, show_sensitive, now, sessions or {}, in_terminal, used or {})
     everything = list(views.values())
+    # The open pull requests on your list are what it counts: what you have to do. Those in Recently finished are
+    # there to look back at, and their lane counts them. Search and the filters go through both.
+    still_open = [view for view in everything if not view.finished]
     shown = [view for view in everything if _matches(view, filters)]
 
     def grouped(rows: list[PrView]) -> list[Group]:
         return _group(rows, filters.group_by, groups, conn, views, show_sensitive)
 
     # Rows you snoozed are folded away at the foot of their lane. A search looks through everything, so while one is
-    # typed in, they are shown.
+    # typed in, they are shown. Recently finished comes last, and has no snoozing.
     lanes = []
     for key in LANES:
         rows = sorted((view for view in shown if view.lane == key), key=lambda view: _order(key, view))
         awake = [view for view in rows if not view.snoozed]
         snoozed = [view for view in rows if view.snoozed]
         lanes.append(Lane(key, LANE_TITLES[key], LANE_HINTS[key], grouped(awake), grouped(snoozed), bool(filters.query)))
+    ended = sorted((view for view in shown if view.finished), key=lambda view: _order(finished.LANE, view))
+    lanes.append(Lane(finished.LANE, finished.TITLE, finished.hint(config.status.finished_days), grouped(ended)))
 
     return Board(
         lanes=lanes,
-        total=len(everything),
-        shown=len(shown),
-        facets=_facets(everything),
+        total=len(still_open),
+        shown=len(shown) - len(ended),
+        facets=_facets(still_open),
         filters=filters,
         viewer=viewer,
         last_sync=last_sync,
         hidden_count=sum(1 for view in everything if view.hidden),
         show_sensitive=show_sensitive,
         launch=launch_options(config),
-        with_session=sum(1 for view in everything if view.session),
+        with_session=sum(1 for view in still_open if view.session),
         session_summary=_session_summary([view.session for view in everything if view.session]),
+        finished_shown=len(ended),
     )
 
 
@@ -361,8 +377,12 @@ def _load_views(
     in_terminal: frozenset[str] = frozenset(),
     used: dict[str, str] | None = None,
 ) -> tuple[dict[str, PrView], list[grouping.RelatedGroup]]:
+    """Every pull request on your list, as its row shows it, and how they group: the open ones, and those in Recently
+    finished (see finished.py)."""
     facts = load_facts(conn)
     choices = store.all()
+    ended = finished.standing(conn, config, store, now, choices=choices)
+    facts.update(load_facts(conn, only=[pr_id for pr_id in ended if pr_id not in facts]))
     verdicts = ai.load_verdicts(conn) if config.ai.enabled else {}
     epics = grouping.epics_by_pr(conn)
     groups = grouping.related_groups(conn)
@@ -381,10 +401,11 @@ def _load_views(
         hidden = bool(row["is_sensitive"]) and not show_sensitive
         choice = choices.get(f"{row['repo']}#{row['number']}".lower(), PrState())
         reasons = set(json.loads(row["tracked_because"] or "[]"))
-        is_stepped_back = stepped_back(pr_facts, viewer, choice.stepped_back_at)
+        finish = ended.get(pr_id)
+        is_stepped_back = stepped_back(pr_facts, viewer, choice.stepped_back_at) and finish is None
         if is_stepped_back:
             reasons.discard("review_requested")    # GitHub has taken you off its reviewers; the cache learns at the next sync
-        if reasons == {"followed"} and not choice.followed:
+        if reasons == {"followed"} and not choice.followed and finish is None:
             continue          # you have just stopped tracking it by hand: it goes now, not at the next sync
         session_views = [
             describe(session, now, in_terminal=session.id in in_terminal) for session in sessions.get(pr_id, ())
@@ -392,10 +413,14 @@ def _load_views(
         front = foremost(session_views)
         tab = for_tab(session_views, (used or {}).get(pr_id))
         cost, cost_detail = total_cost(session_views)
-        status, _ = place(
-            pr_facts, viewer, config, now, verdict=verdicts.get(pr_id), reviewing=reviewing_session(session_views),
-            choice=choice, hidden=hidden,
-        )
+        if finish is not None:
+            # Where it is, and why, is how it ended: no rule, reading, session or choice of yours moves it.
+            status = finished_status(pr_facts, viewer, finish, now)
+        else:
+            status, _ = place(
+                pr_facts, viewer, config, now, verdict=verdicts.get(pr_id), reviewing=reviewing_session(session_views),
+                choice=choice, hidden=hidden,
+            )
         chips = tuple(
             EpicChip(link.epic.id, link.epic.ref, link.epic.title, link.inferred)
             for link in epics.get(pr_id, ())
@@ -414,13 +439,16 @@ def _load_views(
             labels=() if hidden else pr_facts.labels,
             epics=() if hidden else chips,
             stack=places.get(pr_id),
-            pinned=choice.pinned,
+            pinned=finish.kept if finish is not None else choice.pinned,
             # GitHub runs no status checks in a security advisory's private fork: there, none is not a gap.
             ci=CI_WORDS.get(row["ci_state"] or "") or ("disabled" if grouping.advisory_of(row["repo"]) else None),
             updated_at=status.last_activity_at or row["updated_at"],
             updated=short_age(status.last_activity_at or row["updated_at"], now),
-            waiting=short_age(status.since, now) if status.since else None,
-            times=_times(status, status.last_activity_at or row["updated_at"], now),
+            waiting=short_age(status.since, now) if status.since and finish is None else None,
+            times=(
+                _finished_times(finish, now) if finish is not None
+                else _times(status, status.last_activity_at or row["updated_at"], now)
+            ),
             session=front,
             session_count=len(session_views),
             tab_session=tab.id if tab else "",
@@ -433,12 +461,57 @@ def _load_views(
             watching=(
                 STEPPED_BACK_WORDS if choice.stepped_back_at else
                 next((words for reason, words in WATCHED_BY if reason in reasons), "You are neither its author nor a reviewer.")
-            ) if status.role == "watching" else "",
-            can_step_back=status.role == "reviewer" and row["viewer_request"] == "direct",
-            can_review=status.role == "watching",
+            ) if status.role == "watching" and finish is None else "",
+            can_step_back=status.role == "reviewer" and row["viewer_request"] == "direct" and finish is None,
+            can_review=status.role == "watching" and finish is None,
             stepped_back=is_stepped_back,
+            finished=finish.ended if finish is not None else "",
+            leaves=_leaving(finish, now) if finish is not None else ("", ""),
+            ended_words=_ended_words(viewer, finish, now) if finish is not None else "",
         )
     return views, groups
+
+
+def finished_status(facts: PrFacts, viewer: str, finish: Finish, now: datetime) -> Status:
+    """Where a pull request in Recently finished stands, which is how it ended, in place of the rules' words:
+    "Merged by @alice 2 hours ago.", "You merged it 5 hours ago.", "Closed by @frank 9 hours ago, without merging."
+    Who did it comes from its timeline, and when from GitHub's own record of it, whenever this app noticed."""
+    when = f"{long_age(finish.at, now)} ago" if finish.at else "at a time GitHub did not say"
+    without = ", without merging." if finish.ended == "closed" else "."
+    return Status(
+        lane=finished.LANE, role=role_of(facts.row), reason=f"{_who_ended(viewer, finish)} {when}{without}",
+        since=finish.at, last_activity_at=finish.active_at, firm=True,
+    )
+
+
+def _who_ended(viewer: str, finish: Finish) -> str:
+    """Who merged or closed a pull request, as a sentence begins: "Merged by @alice", "You closed it", "Merged"."""
+    if finish.by and finish.by.lower() == viewer.lower():
+        return f"You {finish.ended} it"
+    if finish.by:
+        return f"{finish.ended.capitalize()} by @{finish.by}"
+    return finish.ended.capitalize()
+
+
+def _finished_times(finish: Finish, now: datetime) -> tuple[str, str]:
+    """How long since a person last acted on a pull request in Recently finished, its finish among what they did, in
+    short; and in words, with when it leaves the list."""
+    return short_age(finish.active_at, now), f"Last updated {long_age(finish.active_at, now)} ago. {_leaving(finish, now)[1]}"
+
+
+def _leaving(finish: Finish, now: datetime) -> tuple[str, str]:
+    """When a pull request in Recently finished leaves the list: in short, for its row ("leaves in 22h", "kept by your
+    pin"), and in full, with the time, for the pointer and the pages about it alone."""
+    if finish.kept:
+        return "kept by your pin", "Your pin keeps it on the list until you unpin or clear it."
+    short, words = _time_left((_parse(finish.leaves_at) - now).total_seconds())
+    return f"leaves in {short}", f"It leaves the list in {words}, {_clock(finish.leaves_at, now)}, unless you pin it."
+
+
+def _ended_words(viewer: str, finish: Finish, now: datetime) -> str:
+    """What the pointer on a finished row's mark says: who finished it and when, and that nothing moves it."""
+    when = f" {_clock(finish.at, now)}" if finish.at else ""
+    return f"{_who_ended(viewer, finish)}{when}. A finished pull request stays here: it cannot be moved to a lane."
 
 
 def reviewing_session(session_views: list[SessionView]) -> SessionView | None:
@@ -871,8 +944,10 @@ def build_detail(
             "watched by hand" if reason == "followed" else reason for reason in json.loads(row["tracked_because"] or "[]")
         ],
         sessions=[describe(session, now, in_terminal=session.id in in_terminal) for session in sessions.get(pr_id, ())],
-        launch=launch_options(config),
-        reading=_reading_view(conn, config, view, bool(row["is_sensitive"]), now),
+        # One in Recently finished is there to look back at, not to work on: no review is started, and Claude reads
+        # nothing that has finished.
+        launch=Launch(False) if view.finished else launch_options(config),
+        reading=None if view.finished else _reading_view(conn, config, view, bool(row["is_sensitive"]), now),
     )
 
 
@@ -990,6 +1065,34 @@ def long_age(timestamp: str | None, now: datetime | None = None) -> str:
     if count == 0:
         return "a moment"
     return f"{count} {AGE_UNITS[index][2]}{'' if count == 1 else 's'}"
+
+
+def _time_left(seconds: float) -> tuple[str, str]:
+    """Time still to run, in short and in words, rounded up as a snooze's is: a day just begun has "24h" left."""
+    for size, unit, word in ((86400, "d", "day"), (3600, "h", "hour"), (60, "m", "minute")):
+        if seconds > size:
+            count = -int(-seconds // size)
+            return f"{count}{unit}", f"{count} {word}{'' if count == 1 else 's'}"
+    return "1m", "under a minute"
+
+
+def _clock(timestamp: str, now: datetime) -> str:
+    """A moment near `now` as a clock says it, where you are: "at 2:14 PM", "at 9:05 AM tomorrow", "on Friday at
+    6:30 PM", "on December 3 at 11:00 AM"."""
+    moment, today = _parse(timestamp).astimezone(), now.astimezone().date()
+    clock = f"{moment.hour % 12 or 12}:{moment.minute:02d} {'AM' if moment.hour < 12 else 'PM'}"
+    days = (moment.date() - today).days
+    if days == 0:
+        return f"at {clock}"
+    if days in (1, -1):
+        return f"at {clock} {'tomorrow' if days == 1 else 'yesterday'}"
+    if abs(days) < 7:
+        return f"on {moment:%A} at {clock}"
+    return f"on {moment:%B} {moment.day} at {clock}"
+
+
+def _parse(timestamp: str) -> datetime:
+    return datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
 
 
 def _times(status: Status, updated_at: str | None, now: datetime) -> tuple[str, str]:

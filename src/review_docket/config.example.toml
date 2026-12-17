@@ -43,6 +43,11 @@ stalled_after_days = 28
 # someone next acts on it, or after this many days, whichever is first. 0 leaves it
 # snoozed until someone acts or you wake it.
 snooze_days = 7
+# A pull request that merges or closes while it is on your list moves to Recently finished,
+# with its Claude sessions and notes, for this many days after the last thing a person did
+# on it (its merge or close among them; bots do not count). Then it leaves the list. A pin
+# set once it has finished keeps it there until you unpin or clear it.
+finished_days = 1
 # Labels that mean "blocked on something outside this review" (glob patterns).
 blocked_labels = ["*blocked*"]
 # Accounts to treat as bots, on top of the ones GitHub already marks as bots.

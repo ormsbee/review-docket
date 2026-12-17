@@ -12,12 +12,20 @@ from . import demo_server
 
 def test_the_demo_puts_made_up_pull_requests_in_every_lane(tmp_path):
     config = parse_config({"paths": {"data_dir": "data", "state_dir": "state"}}, base_dir=tmp_path)
-    demo_server.seed(config, now=datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc))
+    now = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+    demo_server.seed(config, now=now)
     conn = db.connect(config.cache_db_path)
-    board = build_board(conn, config, StateStore(config.state_dir, config.local_state_dir), Filters(), show_sensitive=False)
+    board = build_board(conn, config, StateStore(config.state_dir, config.local_state_dir), Filters(), show_sensitive=False, now=now)
     rows = {lane.key: [row.ref for group in lane.groups for row in group.rows] for lane in board.lanes}
     assert all(rows.values()), rows
-    assert sum(map(len, rows.values())) == 7
+    assert sum(map(len, rows.values())) == 10 and board.total == 7
+    # Recently finished, last: one merged, one closed, and one merged days ago that your pin keeps, first.
+    finished = [row for group in board.lanes[-1].groups for row in group.rows]
+    assert [(row.ref, row.finished, row.leaves[0]) for row in finished] == [
+        ("openedx/openedx-core#97", "merged", "kept by your pin"),
+        ("openedx/openedx-platform#1998", "merged", "leaves in 22h"),
+        ("openedx/openedx-platform#1990", "closed", "leaves in 15h"),
+    ]
 
 
 def test_the_demo_never_syncs_reads_or_runs_reviews(tmp_path, monkeypatch):
