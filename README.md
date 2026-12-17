@@ -5,7 +5,7 @@ how they group into epics and stacks, and which Claude review session goes with 
 
 This is early. What exists today is the GitHub sync, the rules that sort pull requests
 into lanes, Claude's reading of each conversation to correct those lanes, a web page that
-shows them, a command-line listing, starting, watching and opening Claude review
+shows them, with what merged or closed lately kept a day at their foot, a command-line listing, starting, watching and opening Claude review
 sessions from the list, a list of where you were mentioned, on pull requests and
 issues the lanes do not show, a day-by-day history of where your pull requests moved, and
 a meter of how close you are to the limits of your Claude plan.

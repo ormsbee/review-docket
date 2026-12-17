@@ -16,8 +16,9 @@ again.
 closed the window is there again, with the same panel in front, the divider where it was,
 and its row selected. Its pages load afresh, its GitHub panel on the page you left it on,
 and the keyboard starts in the list, as it always does. The first time you open the
-window, or if that pull request has left the list since (merged or closed, say), the
-window opens with the list alone. Which pull request it was is kept with the window's
+window, or if that pull request has left the list since (a day after it merged, say, or
+your review request withdrawn), the window opens with the list alone. One in
+[Recently finished](#recently-finished) is still on the list, and opens again. Which pull request it was is kept with the window's
 size, under `desktop/` in `data_dir`, on this machine only.
 
 **Each pull request has four panels of its own** on the right, as tabs of one place to
@@ -125,8 +126,8 @@ waits. This matters most for Claude, whose page resumes the review's session in 
 - **What you do in a GitHub panel shows in the list a few seconds later.** Review a pull
   request there, comment on it or merge it, and once the panel has sent GitHub nothing more
   for four seconds, the window has that one pull request fetched again, without waiting for
-  the next sync. Its row moves to the lane it now belongs in, or leaves the list once it is
-  merged or closed. The window notices only that the page sent GitHub a change, not what it
+  the next sync. Its row moves to the lane it now belongs in: merged or closed, to
+  [Recently finished](#recently-finished), with its panels still beside the list. The window notices only that the page sent GitHub a change, not what it
   was, so anything else that does, such as a reaction or previewing a comment, has it
   fetched again too. A pull request that is not in the list is not fetched: if what you did
   puts it there, the next sync adds it.
@@ -308,7 +309,8 @@ list on screen.
 
 Pin and snooze are small pictures on each row, not words: a pushpin, and a "Zz". Each is
 a switch that is outlined when off and colored when on, and says what it does when the
-pointer rests on it.
+pointer rests on it. A row in [Recently finished](#recently-finished) has a check, Clear,
+where the "Zz" would be.
 
 **To move a row to another lane**, click its lane marker, the two little cells left of its
 title (or press `m` on the selected row). A list of the other lanes opens from it, each
@@ -518,8 +520,13 @@ GitHub's record can say (the comment, the push, the review), not by when the app
 History begins with the first sync after you install it, and does not go back before that.
 
 A pull request on your list opens from its title as its row's title does, as from the list
-of mentions. One that has left your list opens on GitHub: in your usual browser from the
-desktop window, and in the window kept for GitHub from a browser.
+of mentions. So does one in [Recently finished](#recently-finished), which is on your list
+still. One that has left your list opens on GitHub: in your usual browser from the desktop
+window, and in the window kept for GitHub from a browser.
+
+A pull request that merges or closes is written down as leaving your list then, as it
+always was, though Recently finished keeps it at the foot of the list a while longer. Its
+time there is not written down, and its lane is not one of the counts.
 
 Each machine keeps a History of its own, in `data_dir`, and none of it is synced. Sensitive
 pull requests are masked in it as everywhere else: see
@@ -538,6 +545,9 @@ did what and when:
 | Blocked | Waiting on someone outside the exchange: you approved but GitHub needs another approval, someone said to wait for another reviewer or for something outside the review (see [Claude's readings](claude.md#claudes-readings)), or it carries a label matching `blocked_labels`. |
 | Not started | Review has not begun: a request you have not picked up, your own draft, or one you only watch that is a draft or has no reviewer asked. |
 | Stalled | Nobody has acted on it for `stalled_after_days` (four weeks), whatever lane it was in. |
+
+Under them, set apart, [Recently finished](#recently-finished) keeps what merged or closed
+while it was on your list, for a day.
 
 The marker beside each row has two cells: the left is you, the right is them, and a
 filled cell has the next move.
@@ -590,7 +600,7 @@ Reading meaning is what the next section adds.
 You can pin a pull request to the top of its lane, and move one to a different lane by
 hand. A lane you choose holds until someone next acts on the pull request.
 
-**Snooze**, the "Zz" on every row, sets a row aside without moving it: it stays in its lane,
+**Snooze**, the "Zz" on every row but those in Recently finished, sets a row aside without moving it: it stays in its lane,
 folded away at the foot of it behind a line such as **▸ 2 snoozed**, and the lane's count
 still includes it. A lane you chose for it by hand stays as it was. It wakes when someone
 next acts on the pull request or after a week (`snooze_days`), whichever is first, and
@@ -611,6 +621,54 @@ as it was (see [Matching the sessions you have](claude.md#matching-the-sessions-
 A row that a session moves says what its session is doing ("Claude finished a first pass
 10m ago"), except when the session is the one your own pull request's description names.
 That row keeps the status the rules give it, such as "Your draft. It is not in review yet."
+
+### Recently finished
+
+A pull request that merges or closes while it is on your list does not vanish from it. It
+moves to **Recently finished**, under Stalled and set apart from the lanes of work still to
+do, with everything it had: its Claude sessions, whose terminals open as before, your notes,
+and its details. It is there to look back at: whether a comment of yours was taken up, say,
+or what the session that reviewed it found.
+
+Each row there has GitHub's merged (purple) or closed (red) picture where the lane marker
+would be, and a **merged** or **closed** tag after its title. The pointer on the picture
+says who finished it and when, and its sentence says the same: "Merged by @alice 2 hours
+ago.", "You merged it 5 hours ago.", "Closed by @frank 9 hours ago, without merging." Under
+how long since a person last acted on it, the row says when it leaves the list ("leaves in
+22h", with the time when the pointer rests on it), or that your pin keeps it. The most
+recent activity comes first, with pinned rows at the top, as in every lane. Its details,
+and the strip over its panels in the desktop window, say how it ended in place of a lane.
+
+It stays for a day (`finished_days` under `[status]`) after the later of when it finished
+and the last thing a person did on it: a comment, a review, a push. So a conversation that
+carries on after the merge keeps it there for as long as people keep at it. Bots do not
+count, as they never pass the turn. While it is there, each sync asks GitHub whether it has
+changed, and fetches it again only if it has; in the desktop window, what you do in its
+GitHub panel has it fetched again at once, as for any row.
+
+- **A pin** set once it is there keeps it until you unpin it. A pin from before it finished
+  does not, and its row shows the pin as not pressed: press it to keep the row.
+- **Clear**, the check where the "Zz" is on other rows, takes it off the list at once, and
+  for good: it does not come back, whatever is said on it after, and a pin does not keep it.
+- **Reopened**, it leaves, for whichever lane the rules put it in. Should it merge or close
+  again while on your list, it comes back.
+
+When a row leaves, its time run out or cleared, the terminal of each of its Claude sessions
+is ended, unless another pull request on your list has the same session. The session itself
+is kept, with its transcript, to resume in Claude Code.
+
+Nothing moves a row in Recently finished, and nothing moves a row there. It has no lane
+marker's list, so `m` does nothing on it, and no snooze, so neither does `s`. Claude does
+not read it, a Claude session does not move it, and it never stalls. No review or session
+can be started on it, or connected to it, though those it has open as before. Only a pull
+request that merges or closes while it is on your list goes there: one that left the list
+some other way first, its review request withdrawn, say, or one you stopped watching, does
+not, even if it merges later. Nor does one only ever related to a pull request on your list.
+
+Its heading counts its rows. The count at the top of the list ("12 pull requests") and the
+counts in the filters are of open pull requests only. Search and the filters go through
+Recently finished as well, and while they narrow the list, the line at the top says how many
+finished ones they let through: "3 of 12 pull requests, and 1 recently finished."
 
 
 ## How it finds things

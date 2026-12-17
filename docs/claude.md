@@ -211,7 +211,9 @@ use slash commands and skills.
 - **The session keeps running when you look elsewhere.** Switching to another row, or
   bringing another tab in front of the terminal, hides it and nothing more. Reloading it, or
   its pane being closed to make room, joins the same process again. It ends when you choose
-  **End session** in its ⋯ menu, or when Claude Code exits.
+  **End session** in its ⋯ menu, or when Claude Code exits. It ends too once its pull
+  request, merged or closed, leaves [Recently finished](using.md#recently-finished), unless
+  another pull request on your list has the same session.
 - **It keeps running when you close the app.** Claude carries on, mid-turn or waiting for
   you, and when the app starts again the session is still in its terminal, with what it
   printed while the app was closed. A session you leave that way runs until you end it, so

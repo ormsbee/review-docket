@@ -111,6 +111,10 @@ Every pull request is in one lane, named for who has the next move:
 | Not started | Review has not begun. |
 | Stalled | Nobody has acted on it for four weeks. |
 
+Under them, set apart, **Recently finished** keeps what merged or closed while it was on
+your list for a day, with its Claude sessions, details and notes, in case you want to look
+back. It marks each with GitHub's merged or closed picture in place of a lane marker.
+
 Your turn puts the longest wait first, so the place to begin is its top row.
 
 <!-- Picture: one row, with its parts named. -->
@@ -147,7 +151,7 @@ in full.
 In the desktop window, press `Enter` on a row, or choose its title, and the pull request
 opens beside the list with three tabs: **GitHub**, **Claude** and **Details**. Review it in
 the GitHub tab as you would in a browser. A few seconds after you submit a review, comment
-or merge there, the row moves to the lane it now belongs in.
+or merge there, the row moves to the lane it now belongs in: merged, to Recently finished.
 
 <!-- Picture: a pull request open beside the list, with its GitHub tab in front. -->
 
