@@ -414,7 +414,8 @@ def test_the_lane_comes_last_set_apart_with_rows_that_offer_only_what_suits_them
     # GitHub's merged picture where the lane marker would be, which opens nothing, and says who did it.
     assert ('<span class="finished-mark is-merged" role="img" aria-label="Merged" title="Merged by @bob at 12:00 PM. '
             'A finished pull request stays here: it cannot be moved to a lane.">') in row
-    assert '<span class="tag tag-merged">merged</span>' in row and "Merged by @bob 1 hour ago." in row
+    # The picture alone says how it ended: no tag after the title repeats it.
+    assert "Merged by @bob 1 hour ago." in row and "tag-merged" not in row
     assert ('<span class="leaves" title="It leaves the list in 23 hours, at 12:00 PM tomorrow, unless you pin it.">'
             "leaves in 23h</span>") in row
     # Clear where the Zz would be, then the pin. No lane menu, no snooze, no review, and no checks.
@@ -424,7 +425,7 @@ def test_the_lane_comes_last_set_apart_with_rows_that_offer_only_what_suits_them
     for absent in ("move-menu", 'class="snooze"', "claude-start", "review-menu", "checks pass"):
         assert absent not in row, absent
     other = lane.split('data-id="PR2"')[1].split("</article>")[0]
-    assert "finished-mark is-closed" in other and '<span class="tag tag-closed">closed</span>' in other
+    assert "finished-mark is-closed" in other and "tag-closed" not in other
     assert "You closed it 2 hours ago, without merging." in other
 
     # The open rows still offer a review, and no row's list of lanes offers this one.

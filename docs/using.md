@@ -631,9 +631,9 @@ and its details. It is there to look back at: whether a comment of yours was tak
 or what the session that reviewed it found.
 
 Each row there has GitHub's merged (purple) or closed (red) picture where the lane marker
-would be, and a **merged** or **closed** tag after its title. The pointer on the picture
-says who finished it and when, and its sentence says the same: "Merged by @alice 2 hours
-ago.", "You merged it 5 hours ago.", "Closed by @frank 9 hours ago, without merging." Under
+would be. The pointer on the picture says who finished it and when, and its sentence says
+the same: "Merged by @alice 2 hours ago.", "You merged it 5 hours ago.", "Closed by @frank
+9 hours ago, without merging." Under
 how long since a person last acted on it, the row says when it leaves the list ("leaves in
 22h", with the time when the pointer rests on it), or that your pin keeps it. The most
 recent activity comes first, with pinned rows at the top, as in every lane. Its details,

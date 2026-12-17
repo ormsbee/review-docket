@@ -415,8 +415,6 @@ details.lane:not([open]) > summary.lane-head .hint { display: none; }
   color: var(--ink-2); white-space: nowrap;
 }
 .tag-bad { color: var(--red); border-color: color-mix(in srgb, var(--red) 45%, transparent); }
-.tag-merged { color: var(--purple); border-color: color-mix(in srgb, var(--purple) 45%, transparent); }
-.tag-closed { color: var(--red); border-color: color-mix(in srgb, var(--red) 45%, transparent); }
 .tag-unsure { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 45%, transparent); border-style: dashed; }
 /* A lane or reason that came from Claude's reading rather than from the rules. Marked, never coloured:
    the reader should know where a judgment came from without it competing with "your turn". */

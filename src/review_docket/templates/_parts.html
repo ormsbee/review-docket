@@ -368,15 +368,14 @@
 </form>
 {%- endmacro %}
 
-{# A row of the list. One in Recently finished has GitHub's merged or closed picture for its lane marker, and a tag
-   after its title to say the same; when it leaves the list in place of the checks; and Clear where Zz would be. #}
+{# A row of the list. One in Recently finished has GitHub's merged or closed picture for its lane marker; when it
+   leaves the list in place of the checks; and Clear where Zz would be. #}
 {% macro pr_row(row, link, launch) %}
 <article class="row{% if row.pinned %} is-pinned{% endif %}{% if row.snoozed %} is-snoozed{% endif %}{% if row.finished %} is-finished{% endif %}" data-id="{{ row.id }}"{% if row.url %} data-url="{{ row.url }}"{% endif %}{% if row.tab_session %} data-tab-session="{{ row.tab_session }}"{% endif %}>
   {% if row.finished %}{{ finished_mark(row) }}{% else %}{{ move_menu(row) }}{% endif %}
   <div class="what">
     <p class="headline">
       <a class="title{% if row.hidden %} is-masked{% endif %}" href="/pr/{{ row.id }}" data-detail>{{ row.title }}</a>
-      {% if row.finished %}<span class="tag tag-{{ row.finished }}">{{ row.finished }}</span>{% endif %}
       {# A lane you chose, which holds against the rules until someone next acts on it. #}
       {% if row.status.overridden %}{% set rules_lane = row.status.rules_lane %}<span class="tag tag-moved" title="You chose this lane. {% if rules_lane and rules_lane != row.lane %}The rules would put it in {{ lane_titles[rules_lane] }}.{% else %}The rules put it here too.{% endif %}">moved by you</span>{% endif %}
       {# What the checks are doing has a column of its own on the row, so it is not said again here. #}
