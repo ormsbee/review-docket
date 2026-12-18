@@ -240,9 +240,9 @@ use slash commands and skills.
   Claude Code marks as links; an address that is only text is not one. In a browser, a link
   opens in a new tab.
 - **Keys go to Claude Code.** While the terminal has the focus, every key is typed into
-  it, Ctrl+W, F5, and Ctrl+R included. Shift+Enter starts a new line, Ctrl+Shift+C copies what is
+  it, Shift+F9, F5, and Ctrl+R included. Shift+Enter starts a new line, Ctrl+Shift+C copies what is
   selected, and Ctrl+Shift+V pastes. Click the list to use its keys again. On a Mac, ⌘C
-  copies, ⌘V pastes, keys with Control are Claude Code's, and ⌘W still closes the
+  copies, ⌘V pastes, keys with Control are Claude Code's, and ⇧⌃⌘S still closes the
   panels: see [On a Mac](desktop-window.md#on-a-mac).
 - **Its zoom is its own.** Ctrl with + or − while a terminal is on show sizes the
   terminals only, and is remembered like the others.

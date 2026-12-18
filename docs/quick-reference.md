@@ -71,9 +71,9 @@ Above the lanes, beside **Group by**:
 | The strip over the panels, at its left end | A window with its side pane | Hides the list, and brings it back. |
 | The strip, before Reset tabs | `</>` | **Open in VS Code.** Opens the pull request's checkout in your editor, checking it out first if it has none yet. |
 | The strip, near its right end | A window with three tabs and an arrow going round | **Reset tabs.** Puts the pull request's panels back as tabs of one place, with your own tabs after them. |
-| The strip, at its right end | A cross | **Close panels.** Gives the list the whole window. Nothing is closed for good. |
+| The strip, at its right end | A window with its side pane on the right | **Close panels.** Gives the list the whole window. Nothing is closed for good. |
 | After the last tab of a place | A plus | **New tab.** Opens a blank browser tab of your own there. |
-| On a tab of your own | A cross | Closes the tab. A middle click on the tab does too. |
+| On a tab of your own | A cross | Closes the tab. A middle click on the tab does too, and so does `Ctrl` `W` in it. |
 | A tab of your own, double-clicked | A box in place of its name | Name the tab yourself. Empty the box to go back to the page's name. |
 | Over the GitHub panel, and each tab of your own | Arrows, a house, and the address | Back, forward, reload, and home, which goes to the pull request's own page. |
 | Over the GitHub panel, and each tab of your own, after the address | A box with an arrow going out of it | **Open in browser.** Hands the page to your usual browser. |
@@ -120,7 +120,8 @@ box to the first pull request it found.
 | `Ctrl` `+`, `Ctrl` `-` | `⌘` `+`, `⌘` `−` | Zoom the side you last clicked in |
 | `Ctrl` `0` | `⌘` `0` | Put that side back to its usual size |
 | `F9` | `⌃` `⌘` `S` | Hide the list, and bring it back |
-| `Ctrl` `W` | `⌘` `W` | Close the panels |
+| `Shift` `F9` | `⇧` `⌃` `⌘` `S` | Close the panels |
+| `Ctrl` `W` | `⌘` `W` | Close the tab of your own you are in |
 | `Ctrl` `T` | `⌘` `T` | Open a blank browser tab of your own in the place you are in |
 | `Ctrl`+click or a middle click on a link | `⌘`+click on a link | Open the link in a tab of your own, behind |
 | `Alt` `←`, `Alt` `→` | `⌘` `[`, `⌘` `]` | Go back and forward in the browser panel you are in: GitHub's, or a tab of your own |
@@ -140,5 +141,5 @@ box to the first pull request it found.
 | `Ctrl` `Shift` `V` | `⌘` `V` | Paste |
 
 Every other key goes to Claude Code while a terminal has the keyboard. On Linux that
-includes `Ctrl` `W` and `F5`. On a Mac, `⌘` `W` still closes the panels. Click the list to
+includes `Shift` `F9` and `F5`. On a Mac, `⇧` `⌃` `⌘` `S` still closes the panels. Click the list to
 use its keys again.

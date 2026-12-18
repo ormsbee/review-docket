@@ -448,7 +448,7 @@ def test_the_window_has_the_list_on_the_left_and_a_pull_requests_panels_on_the_r
         assert window.github_view() is None and window.tab() is None and window.visible() == []
         assert window.list_toggle.isChecked()
         assert window.address.isReadOnly() and window.address.text() == ""
-        assert not any(action.isEnabled() for action in (window.back, window.forward, window.reload, window.home, window.close_action))
+        assert not any(action.isEnabled() for action in (window.back, window.forward, window.reload, window.home, window.close_panels_action))
         window.show_row("PR1")
         assert not window.beside.isHidden() and window.view() is window.panes["github:PR1"]
     finally:
@@ -472,9 +472,9 @@ def test_the_panels_are_put_away_until_a_pull_request_is_chosen_and_again_by_ctr
         window.show_row("PR1")                           # chosen in the list: the panels come, the divider where it was
         qt.processEvents()
         assert not window.beside.isHidden() and window.splitter.sizes()[0] == 400
-        window.splitter.setSizes([300, 700])             # moved, then the panels put away with Ctrl+W
+        window.splitter.setSizes([300, 700])             # moved, then the panels put away with Shift+F9
         qt.processEvents()
-        window.close_action.trigger()
+        window.close_panels_action.trigger()
         qt.processEvents()
         assert window.beside.isHidden() and window.splitter.sizes()[1] == 0
         window.show_row("PR2")
@@ -484,14 +484,14 @@ def test_the_panels_are_put_away_until_a_pull_request_is_chosen_and_again_by_ctr
         # With the list put away, putting the panels away brings the list back.
         window.toggle_list(False)
         assert window.list.isHidden()
-        window.close_action.trigger()
+        window.close_panels_action.trigger()
         qt.processEvents()
         assert window.beside.isHidden() and not window.list.isHidden() and window.list_toggle.isChecked()
         window.show_row("PR3")
         qt.processEvents()
         assert window.splitter.sizes()[0] == 300
         # A link followed out of the list brings the panels too, to show it.
-        window.close_action.trigger()
+        window.close_panels_action.trigger()
         window.show_other("https://example.invalid/docs")
         assert not window.beside.isHidden() and window.current == "(other)"
     finally:
@@ -595,8 +595,8 @@ def test_the_keyboard_starts_with_the_list_and_is_not_left_in_a_panel_that_is_pu
         window.show_row("PR1", "details")
         assert in_front(window) == ["details"] and has_keyboard(window, window.view())
 
-        # The panels put away with Ctrl+W from inside one of them: the keyboard goes to the list.
-        window.close_action.trigger()
+        # The panels put away with Shift+F9 from inside one of them: the keyboard goes to the list.
+        window.close_panels_action.trigger()
         assert window.current is None and window.beside.isHidden() and has_keyboard(window, window.list)
     finally:
         window.close()
@@ -616,7 +616,7 @@ def test_a_pull_request_opens_with_all_three_tabs_github_in_front_and_each_page_
         assert first.page().profile() is window.list.page().profile()               # one sign-in for all of them
         # All three, as tabs of one place in this order, with GitHub in front.
         assert on_show(window) == ALL and tab_order(window) == ALL and window.visible() == ["github"]
-        assert window.reload.isEnabled() and window.close_action.isEnabled()
+        assert window.reload.isEnabled() and window.close_panels_action.isEnabled()
         # Only GitHub's page is made. The others wait, with a blank in their place, until their tabs come to the front.
         assert list(window.panes) == ["github:PR1"]
         assert window.stacks["details"].currentWidget() is window.blanks["details"]
@@ -655,7 +655,7 @@ def test_before_its_github_page_is_made_the_github_strip_has_nothing_to_act_on(q
         window.show_row("PR1", "details")            # straight to the details: PR1's GitHub page is not made yet
         assert window.github_view() is None and "github:PR1" not in window.panes
         assert not any(action.isEnabled() for action in (window.back, window.forward, window.reload, window.home, window.outside))
-        assert window.close_action.isEnabled() and window.address.text() == ""
+        assert window.close_panels_action.isEnabled() and window.address.text() == ""
         window.go_home()
         window._browse("reload")                     # asked anyway, nothing happens to a page that is not there
         assert window.panes["github:PR2"].page().requestedUrl().toString() == github("PR2")
@@ -1680,6 +1680,54 @@ def test_a_tab_of_your_own_closes_by_its_cross_or_a_middle_click_and_the_tab_you
 
 
 @needs_qt
+def test_ctrl_w_closes_the_tab_of_your_own_you_are_in_and_nothing_anywhere_else(qt, tmp_path):
+    """A hand used to closing a browser's tab with Ctrl+W closes a tab of your own with it. In the four panels or the list
+    it does nothing at all: the panels are put away with Shift+F9, or the button at the strip's far right."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    window = a_shown_window(qt, tmp_path)
+    try:
+        window.show_row("PR1", "details")
+        first = window.new_tab()
+        window.new_tab()
+        window.show_row("PR1", "extra-1")
+        window.activateWindow()
+        assert wait_for(lambda: first.focusProxy() is not None)
+        first.setFocus()
+        qt.processEvents()
+        assert has_keyboard(window, first) and window.close_tab_action.isEnabled()
+        assert [key.toString() for key in window.close_tab_action.shortcuts()] == ["Ctrl+W"]
+        assert cross_of(window, "extra-1").toolTip() == "Close this tab (Ctrl+W)"
+        QTest.keyClick(first.focusProxy(), Qt.Key.Key_W, Qt.KeyboardModifier.ControlModifier)       # pressed as you would
+        assert wait_for(lambda: "extra-1" not in window.extras.get("PR1", {}))
+        # It went as its cross would have it go: your other tab, which you were in before it, is in front again.
+        assert window.extras == {"PR1": {"extra-2": ""}} and window.tab() == "extra-2" and window.current == "extra-2:PR1"
+        # With the keyboard in its address, it is the tab you are in all the same.
+        window.show_row("PR1", "extra-2")
+        window.browsers["extra-2"].address.setFocus()
+        qt.processEvents()
+        assert window.close_tab_action.isEnabled()
+        window.close_tab_action.trigger()
+        qt.processEvents()
+        assert window.extras == {} and window.row == "PR1"
+
+        # In one of the four panels, or the list, it is no key of the window's: the page has it, and nothing closes.
+        window.new_tab()
+        for somewhere in (lambda: window.show_row("PR1", "github"), lambda: window.list.setFocus()):
+            somewhere()
+            if window.current == "github:PR1":
+                window.view().setFocus()
+            qt.processEvents()
+            assert window.close_tab_action.shortcuts() == [] and not window.close_tab_action.isEnabled()
+            window.close_tab_here()
+            assert window.extras == {"PR1": {"extra-1": ""}} and window.row == "PR1" and not window.beside.isHidden()
+    finally:
+        window.close()
+        window.release()
+
+
+@needs_qt
 def test_each_pull_request_has_its_own_tabs_and_they_come_back_with_it(qt, tmp_path):
     window = a_shown_window(qt, tmp_path)
     try:
@@ -1983,7 +2031,7 @@ def test_the_close_button_puts_the_panels_away_and_their_row_brings_them_back_as
         button = window.close_panels
         # A picture, not a word, at the very end of the strip, that says what it does when the pointer rests on it.
         assert button.text() == "" and not button.icon().pixmap(18, 18).isNull() and button.accessibleName() == "Close panels"
-        assert button.toolTip().startswith("Close panels (Ctrl+W):") and "whole window" in button.toolTip()
+        assert button.toolTip().startswith("Close panels (Shift+F9):") and "whole window" in button.toolTip()
         strip = window.strip.layout()
         assert strip.indexOf(button) == strip.count() - 1 and strip.indexOf(window.reset_tabs) < strip.indexOf(button)
 
@@ -2005,7 +2053,7 @@ def test_the_close_button_puts_the_panels_away_and_their_row_brings_them_back_as
         assert window.beside.isHidden() and window.splitter.sizes()[1] == 0 and not window.list.isHidden()
         assert window.current is None and window.row is None and window.view() is window.list and window.visible() == []
         assert has_keyboard(window, window.list)
-        assert window.status is None and window.reason.text() == "" and not window.close_action.isEnabled()
+        assert window.status is None and window.reason.text() == "" and not window.close_panels_action.isEnabled()
         # Nothing was closed: every pane is kept, and the list is told so, with no row on show.
         assert window.panes == kept
         told = json.loads(said[-1].split("window.reviewDocketPanes(", 1)[1][:-1])
@@ -2122,7 +2170,7 @@ def test_the_github_strip_looks_like_chromes_and_its_address_shows_a_text_cursor
         # Open in browser is a picture like the rest, with its words in its tooltip. Closing has a key and no button.
         assert window.bar.widgetForAction(strip.outside).toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly
         assert strip.outside.toolTip() == window.outside.toolTip() == "Open this page in your usual browser"
-        assert window.bar.widgetForAction(window.close_action) is None and window.close_action in window.actions()
+        assert window.bar.widgetForAction(window.close_panels_action) is None and window.close_panels_action in window.actions()
         # The desktop goes from light to dark: the pictures are drawn again, in the words' new color.
         before = [action.icon().cacheKey() for action in buttons]
         window._tint_all()
@@ -2244,8 +2292,8 @@ def test_the_list_asks_for_a_pull_request_without_leaving_its_page(qt, tmp_path)
         # Links in a GitHub pane that ask for a new browser tab stay in it.
         gh = window.panes["github:PR1"].page()
         assert gh.createWindow(QWebEnginePage.WebWindowType.WebBrowserTab) is gh
-        # Ctrl+W puts the odd page away as it does a pull request's panels: it is kept, and nothing comes in its place.
-        window.close_action.trigger()
+        # Shift+F9 puts the odd page away as it does a pull request's panels: it is kept, and nothing comes in its place.
+        window.close_panels_action.trigger()
         assert window.current is None and window.row is None and window.beside.isHidden() and "(other)" in window.panes
     finally:
         window.release()
@@ -2286,7 +2334,7 @@ def test_the_list_is_told_what_is_on_show_and_what_is_kept_behind_it(qt, tmp_pat
         assert last()["panels"] == ["github", "details"]
         window.show_other("https://example.invalid/docs")
         assert (last()["row"], last()["tab"], last()["panels"], last()["rows"]) == (None, None, [], ["PR1", "PR2"])
-        window.close_action.trigger()                # put away, nothing closed
+        window.close_panels_action.trigger()                # put away, nothing closed
         assert last() == {"row": None, "tab": None, "panels": [], "rows": ["PR1", "PR2"], "terminals": [SESSION], "review": None}
     finally:
         window.release()
@@ -2742,7 +2790,7 @@ def test_the_lists_button_is_a_sidebar_toggle_that_says_what_it_will_do_and_f9_w
 
 @needs_qt
 def test_the_strips_keys_are_not_taken_from_a_terminal_or_the_details(qt, tmp_path):
-    """In a terminal every key is Claude Code's. The details have nothing to go back to; Ctrl+W still puts the panels away."""
+    """In a terminal every key is Claude Code's. The details have nothing to go back to; Shift+F9 still puts the panels away."""
     window = a_window(tmp_path)
     try:
         window.show()
@@ -2753,7 +2801,7 @@ def test_the_strips_keys_are_not_taken_from_a_terminal_or_the_details(qt, tmp_pa
         window.show_row("PR1", "claude")            # all three tabs of one place, the keyboard in the terminal
         qt.processEvents()
         assert has_keyboard(window, window.panes[CLAUDE])
-        keys = (window.back, window.forward, window.reload, window.home, window.close_action, window.new_tab_action)
+        keys = (window.back, window.forward, window.reload, window.home, window.close_panels_action, window.new_tab_action)
 
         def shortcuts():
             return [[key.toString() for key in action.shortcuts()] for action in keys]
@@ -2764,10 +2812,10 @@ def test_the_strips_keys_are_not_taken_from_a_terminal_or_the_details(qt, tmp_pa
         window.show_row("PR1", "details")            # in front of the terminal, which lets the keyboard go to it
         qt.processEvents()
         assert has_keyboard(window, window.panes["details:PR1"])
-        assert shortcuts() == [[], [], [], [], ["Ctrl+W"], ["Ctrl+T"]]
+        assert shortcuts() == [[], [], [], [], ["Shift+F9"], ["Ctrl+T"]]
         window.list.setFocus()
         qt.processEvents()
-        assert shortcuts() == [["Alt+Left"], ["Alt+Right"], ["F5", "Ctrl+R"], ["Alt+Home"], ["Ctrl+W"], ["Ctrl+T"]]
+        assert shortcuts() == [["Alt+Left"], ["Alt+Right"], ["F5", "Ctrl+R"], ["Alt+Home"], ["Shift+F9"], ["Ctrl+T"]]
     finally:
         window.close()
         window.release()
@@ -2785,12 +2833,13 @@ def test_a_mac_has_its_own_keys_for_what_its_option_arrows_and_f_keys_cannot_do(
     linux = keys()
     assert linux == {
         "back": ["Alt+Left"], "forward": ["Alt+Right"], "reload": ["F5", "Ctrl+R"], "home": ["Alt+Home"],
-        "close": ["Ctrl+W"], "find": ["Ctrl+F"], "address": ["Ctrl+L"], "list": ["F9"], "new tab": ["Ctrl+T"],
-        "zoom in": ["Ctrl++", "Ctrl+="], "zoom out": ["Ctrl+-"], "actual size": ["Ctrl+0"],
+        "close tab": ["Ctrl+W"], "find": ["Ctrl+F"], "address": ["Ctrl+L"], "list": ["F9"], "close panels": ["Shift+F9"],
+        "new tab": ["Ctrl+T"], "zoom in": ["Ctrl++", "Ctrl+="], "zoom out": ["Ctrl+-"], "actual size": ["Ctrl+0"],
     }
     monkeypatch.setattr(desktop, "MAC", True)
     assert {command: names for command, names in keys().items() if names != linux[command]} == {
         "back": ["Ctrl+["], "forward": ["Ctrl+]"], "reload": ["Ctrl+R"], "home": ["Ctrl+Shift+H"], "list": ["Meta+Ctrl+S"],
+        "close panels": ["Meta+Ctrl+Shift+S"],
     }
 
 
@@ -2813,7 +2862,7 @@ def test_on_a_mac_the_strip_names_its_keys_as_a_mac_draws_them(on_a_mac, tmp_pat
 
 
 @needs_qt
-def test_on_a_mac_a_terminal_is_as_the_details_are_and_command_w_still_closes(on_a_mac, tmp_path):
+def test_on_a_mac_a_terminal_is_as_the_details_are_and_the_panels_key_still_works(on_a_mac, tmp_path):
     """A terminal has no use for the Command key, whose keys the window's are on a Mac: its Control keys are Claude Code's."""
     qt = on_a_mac
     window = a_window(tmp_path)
@@ -2826,15 +2875,15 @@ def test_on_a_mac_a_terminal_is_as_the_details_are_and_command_w_still_closes(on
         window.show_row("PR1", "claude")
         qt.processEvents()
         assert has_keyboard(window, window.panes[CLAUDE])
-        keys = (window.back, window.forward, window.reload, window.home, window.close_action)
+        keys = (window.back, window.forward, window.reload, window.home, window.close_panels_action)
 
         def shortcuts():
             return [[key.toString() for key in action.shortcuts()] for action in keys]
 
-        assert shortcuts() == [[], [], [], [], ["Ctrl+W"]]
+        assert shortcuts() == [[], [], [], [], ["Meta+Ctrl+Shift+S"]]
         window.list.setFocus()
         qt.processEvents()
-        assert shortcuts() == [["Ctrl+["], ["Ctrl+]"], ["Ctrl+R"], ["Ctrl+Shift+H"], ["Ctrl+W"]]
+        assert shortcuts() == [["Ctrl+["], ["Ctrl+]"], ["Ctrl+R"], ["Ctrl+Shift+H"], ["Meta+Ctrl+Shift+S"]]
     finally:
         window.close()
         window.release()
@@ -2863,7 +2912,7 @@ def test_only_a_mac_has_a_menu_bar_and_its_items_are_the_windows_own_commands(qt
             return [action.text() for action in menus[menu].actions() if not action.isSeparator()]
 
         # Settings is moved to the app's menu on a Mac, as About is; here, with no Mac's menu bar, it stays put.
-        assert items("File") == ["New Tab", "Open Location…", "Open in Browser", "Close Panels", "Settings…"]
+        assert items("File") == ["New Tab", "Open Location…", "Open in Browser", "Close Tab", "Close Panels", "Settings…"]
         assert items("Edit") == [
             "Undo", "Redo", "Cut", "Copy", "Paste", "Select All", "Find…", "Find Next", "Find Previous", "Use Selection for Find",
         ]
@@ -3295,8 +3344,9 @@ def test_on_a_mac_the_strips_pictures_are_the_macs_own_where_it_has_them(qt, mon
 
 
 @needs_qt
-def test_ctrl_w_puts_the_panels_away_as_the_close_button_does(qt, tmp_path):
-    """Pressed as you would, in the GitHub page. It closes nothing, and does not go back to the pull request shown before."""
+def test_shift_f9_puts_the_panels_away_as_the_close_button_does_and_ctrl_w_does_not(qt, tmp_path):
+    """Pressed as you would, in the GitHub page. It closes nothing, and does not go back to the pull request shown before.
+    Ctrl+W there is nothing of the window's: it closes only a tab of your own."""
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
 
@@ -3312,13 +3362,16 @@ def test_ctrl_w_puts_the_panels_away_as_the_close_button_does(qt, tmp_path):
         assert wait_for(lambda: pane.focusProxy() is not None)
         pane.setFocus()
         qt.processEvents()
-        assert has_keyboard(window, pane) and window.close_action.isEnabled()
+        assert has_keyboard(window, pane) and window.close_panels_action.isEnabled()
         QTest.keyClick(pane.focusProxy(), Qt.Key.Key_W, Qt.KeyboardModifier.ControlModifier)
+        qt.processEvents()
+        assert window.current == "github:PR3" and has_keyboard(window, pane) and window.panes == kept
+        QTest.keyClick(pane.focusProxy(), Qt.Key.Key_F9, Qt.KeyboardModifier.ShiftModifier)
         assert wait_for(lambda: window.current is None)
         assert window.row is None and window.view() is window.list and window.visible() == []
         assert window.beside.isHidden() and has_keyboard(window, window.list) and window.panes == kept
-        assert not window.close_action.isEnabled() and window.address.text() == ""
-        window.close_action.trigger()                 # nothing on show; harmless
+        assert not window.close_panels_action.isEnabled() and window.address.text() == ""
+        window.close_panels_action.trigger()                 # nothing on show; harmless
         assert window.panes == kept
         # Its row brings it back as it was left.
         window.show_row("PR3")
@@ -3504,7 +3557,7 @@ def test_ctrl_f_finds_in_the_github_page_as_chrome_does(qt, tmp_path):
         window.show_row("PR1")
         window.open_find()
         assert finder.isVisible() and finder.view is window.panes["github:PR1"]
-        window.close_action.trigger()
+        window.close_panels_action.trigger()
         assert finder.isHidden() and finder.view is None and window.current is None
     finally:
         window.close()
@@ -4220,7 +4273,7 @@ def test_a_claude_panel_is_a_terminal_beside_github_started_only_once_it_is_seen
         # A tab beside GitHub's, which keeps its pane and its strip.
         assert on_show(window) == ALL and window.visible() == ["claude"]
         assert isinstance(window.github_view().page(), GitHubPage) and window.github_view() is gh
-        assert not window.bar.isHidden() and window.close_action.isEnabled()
+        assert not window.bar.isHidden() and window.close_panels_action.isEnabled()
         # The page is told it is in this window, and may copy and paste.
         assert [script.name() for script in view.page().scripts().toList()] == ["review-docket-desktop"]
         settings = view.page().settings()
@@ -5198,9 +5251,9 @@ def test_a_pull_requests_notes_are_a_panel_of_their_own_with_the_keys_of_the_det
         assert together(window, "github", "notes") and tab_order(window) == ALL       # the last tab, to begin with
         window.view().setFocus()
         qt.processEvents()
-        keys = (window.back, window.forward, window.reload, window.home, window.close_action)
-        # What you type is yours: F5 and the Alt arrows too. Ctrl+W still puts the panels away.
-        assert [[key.toString() for key in action.shortcuts()] for action in keys] == [[], [], [], [], ["Ctrl+W"]]
+        keys = (window.back, window.forward, window.reload, window.home, window.close_panels_action)
+        # What you type is yours: F5 and the Alt arrows too. Shift+F9 still puts the panels away.
+        assert [[key.toString() for key in action.shortcuts()] for action in keys] == [[], [], [], [], ["Shift+F9"]]
         assert window.zoom_side() == "notes"
         window.step_zoom(1)
         assert window.zoom["notes"] == 1.1 and window.zoom["details"] == 1.0      # a zoom of their own

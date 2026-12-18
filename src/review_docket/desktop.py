@@ -136,19 +136,21 @@ KEPT_LAYOUTS = 400         # how many pull requests' layouts, and GitHub pages, 
 LIST_FILTERS = ("group", "role", "repo", "label", "epic", "author", "type", "q", "pinned", "session")
 LONGEST_FILTER = 300       # characters: the search box's 200, and room for any name a filter goes by
 
-# The keys of the window's own commands. On Linux they are a browser's, with GNOME's F9 for a sidebar. A Mac's are
-# Safari's and Finder's, since there the Option arrows move a word at a time and the F keys need fn. In Qt's names Ctrl
-# is the Command key on a Mac and Meta its Control key, so Ctrl+W is ⌘W there and Ctrl+Meta+S is ⌃⌘S.
+# The keys of the window's own commands. On Linux they are a browser's, with GNOME's F9 for a sidebar, and Shift with it
+# for the panels, the sidebar at the other side. A Mac's are Safari's and Finder's, since there the Option arrows move a
+# word at a time and the F keys need fn. In Qt's names Ctrl is the Command key on a Mac and Meta its Control key, so
+# Ctrl+W is ⌘W there and Ctrl+Meta+S is ⌃⌘S.
 MAC = sys.platform == "darwin"
 LINUX_KEYS = {
     "back": ("Alt+Left",),
     "forward": ("Alt+Right",),
     "reload": ("F5", "Ctrl+R"),            # either of the keys a browser reloads with
     "home": ("Alt+Home",),
-    "close": ("Ctrl+W",),
+    "close tab": ("Ctrl+W",),              # a browser's: a tab of your own, as its cross closes it
     "find": ("Ctrl+F",),
     "address": ("Ctrl+L",),
     "list": ("F9",),
+    "close panels": ("Shift+F9",),         # the list's key, for the other side of the window
     "new tab": ("Ctrl+T",),
     "zoom in": ("Ctrl++", "Ctrl+="),
     "zoom out": ("Ctrl+-",),
@@ -161,6 +163,7 @@ MAC_KEYS = {
     "reload": ("Ctrl+R",),
     "home": ("Ctrl+Shift+H",),
     "list": ("Ctrl+Meta+S",),
+    "close panels": ("Ctrl+Meta+Shift+S",),
     # Only a Mac has these, in its menu bar: see DocketWindow._mac_menus.
     "undo": ("Ctrl+Z",),
     "redo": ("Ctrl+Shift+Z",),
@@ -192,6 +195,7 @@ SYMBOLS = {
     "reload": QIcon.ThemeIcon.ViewRefresh,
     "home": QIcon.ThemeIcon.GoHome,
     "list": "sidebar.left",
+    "panels": "sidebar.right",
     "previous": "chevron.up",
     "next": "chevron.down",
     "closer": "xmark",
@@ -2177,9 +2181,25 @@ class DocketWindow(QMainWindow):
         background = kind == QWebEnginePage.WebWindowType.WebBrowserBackgroundTab
         return self.new_tab(area, background=background)
 
+    def close_tab_here(self) -> None:
+        """Close the tab of your own that has the keyboard, as Ctrl+W closes a browser's tab. With the keyboard anywhere
+        else, in one of the four panels or the list, nothing is closed: see _scope_keys."""
+        panel = self._own_tab_in()
+        if panel is not None:
+            self.close_tab(panel)
+
+    def _own_tab_in(self) -> str | None:
+        """The tab of your own of the pull request on show that has the keyboard, in its page, its address or its find
+        box; None while the keyboard is anywhere else."""
+        focused = QApplication.focusWidget()
+        tabs = self.extras.get(self.row) if self.row is not None else None
+        if focused is None or not tabs:
+            return None
+        return next((panel for panel in tabs if self.slots[panel].isAncestorOf(focused)), None)
+
     def close_tab(self, panel: str) -> None:
-        """Close a tab of your own of the pull request on show, as its cross or a middle click on it asks: its page goes,
-        and the tab is forgotten.
+        """Close a tab of your own of the pull request on show, as its cross, a middle click on it, or Ctrl+W in it asks:
+        its page goes, and the tab is forgotten.
 
         If it was in front of its place, the tab you were in most recently of those left there comes to the front
         instead. If it was the tab you were in, that one is the one you are in now: or if its place had no other, the
@@ -2481,7 +2501,7 @@ class DocketWindow(QMainWindow):
         self.show_row(self.row, FIRST_PANEL)
 
     def put_panels_away(self) -> None:
-        """Put the panels away and give the list the whole window, as the strip's close button and Ctrl+W ask.
+        """Put the panels away and give the list the whole window, as the strip's button at its far right and Shift+F9 ask.
 
         Nothing is closed: the panes of what was on show are kept, as when another row is chosen,
         and choosing its row again brings it back with its panels arranged and its pages as they
@@ -2858,7 +2878,7 @@ class DocketWindow(QMainWindow):
         self.reset_tabs.setStyleSheet(button)
         self.reset_tabs.setIcon(_tabs_reset(words))
         self.close_panels.setStyleSheet(button)
-        self.close_panels.setIcon(_symbols({"closer": _cross(words)})["closer"])
+        self.close_panels.setIcon(_symbols({"panels": _sidebar(words, right=True)})["panels"])
         self.reason.setStyleSheet(f"color: {words.name()};")
         self.times.setStyleSheet(f"color: rgba({words.red()}, {words.green()}, {words.blue()}, 0.7);")
         quiet = QColor(words)
@@ -3305,8 +3325,9 @@ class DocketWindow(QMainWindow):
         self.reset_tabs.clicked.connect(self.reset_arrangement)
         row.addWidget(self.reset_tabs)
 
-        # At the very end, where a panel's own close button is: a cross, that puts the panels away and gives the list
-        # the whole window, as Ctrl+W does. Nothing of the pull request's is closed: its row brings it back as it was
+        # At the very end: a window with a pane down its right side, the list's button turned round, that puts the
+        # panels away and gives the list the whole window, as Shift+F9 does. Not a cross, which closes a tab of your own
+        # (see _closable), as Ctrl+W does. Nothing of the pull request's is closed: its row brings it back as it was
         # left. It is for the panels as a whole, not one pull request, and the keyboard stays where it was, unless that
         # was in the panels.
         self.close_panels = QToolButton()
@@ -3315,7 +3336,7 @@ class DocketWindow(QMainWindow):
         self.close_panels.setIconSize(QSize(18, 18))
         self.close_panels.setAccessibleName("Close panels")
         self.close_panels.setToolTip(
-            f"Close panels ({key_names(keys_for('close'))}): give the list the whole window."
+            f"Close panels ({key_names(keys_for('close panels'))}): give the list the whole window."
             " The pull request is kept as it is, to come back to from its row"
         )
         self.close_panels.setStatusTip(self.close_panels.toolTip())
@@ -3391,7 +3412,7 @@ class DocketWindow(QMainWindow):
         return side
 
     def _closable(self, dock) -> None:
-        """Give a tab of your own its cross, which closes it, as a middle click on the tab does (see TabClicks).
+        """Give a tab of your own its cross, which closes it, as a middle click on the tab does (see TabClicks), and Ctrl+W in it.
 
         ADS's own close button is not used: its picture is set by ADS's style sheet, a dark grey that a dark desktop
         all but hides, and ADS sets it again whenever the tab is polished. This one is drawn as the strip's buttons are.
@@ -3404,7 +3425,7 @@ class DocketWindow(QMainWindow):
         closer.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         closer.setAutoRaise(True)
         closer.setAccessibleName("Close tab")
-        closer.setToolTip("Close this tab")
+        closer.setToolTip(f"Close this tab ({key_names(keys_for('close tab'))})")
         closer.clicked.connect(lambda _checked=False, panel=panel: self.close_tab(panel))
         layout = tab.layout()
         layout.insertWidget(layout.count() - 1, closer)     # after the name, before the room at the tab's end
@@ -3581,8 +3602,12 @@ class DocketWindow(QMainWindow):
         self.reload = command("Reload", "Reload", lambda: self._browse("reload"), "reload")
         self.home = command("Home", "Back to this pull request's own page", self.go_home, "home")
         self.outside = command("Open in browser", "Open this page in your usual browser", self._open_outside)
-        # The key for the strip's close button, which puts the panels away and closes nothing.
-        self.close_action = command("Close panels", "Close panels: give the list the whole window", self.put_panels_away, "close")
+        # The key for the strip's button at its far right, which puts the panels away and closes nothing.
+        self.close_panels_action = command(
+            "Close panels", "Close panels: give the list the whole window", self.put_panels_away, "close panels"
+        )
+        # A browser's key for closing a tab, for a tab of your own with the keyboard in it: see close_tab_here.
+        self.close_tab_action = command("Close tab", "Close this tab", self.close_tab_here, "close tab")
         # A new tab of your own, as a tab's plus makes one: see new_tab_here.
         self.new_tab_action = command("New tab", "New tab", self.new_tab_here, "new tab")
         # Chrome's keys for finding in the page and for typing an address. They are a browser panel's only while the
@@ -3652,7 +3677,8 @@ class DocketWindow(QMainWindow):
         for made in self._finding_again:
             made.setEnabled(browsing)
         self.address_action.setEnabled(browsing)
-        self.close_action.setEnabled(self.current is not None)
+        self.close_panels_action.setEnabled(self.current is not None)
+        self.close_tab_action.setEnabled(self._own_tab_in() is not None)
         self._refresh_new_tab()
         self._scope_keys()
 
@@ -3663,15 +3689,17 @@ class DocketWindow(QMainWindow):
     def _scope_keys(self) -> None:
         """Give the window's keys only where they cannot be meant for the page you are in.
 
-        In a terminal every key is Claude Code's: Ctrl+W, Ctrl+T, F5, Ctrl+R and the Alt arrows included.
+        In a terminal every key is Claude Code's: Shift+F9, Ctrl+T, F5, Ctrl+R and the Alt arrows included.
         The details and the notes are each one page of this app, with nothing to go back to or
-        reload; there Ctrl+W still puts the panels away, and Ctrl+T opens a new tab. Ctrl+F and Ctrl+L
+        reload; there Shift+F9 still puts the panels away, and Ctrl+T opens a new tab. Ctrl+F and Ctrl+L
         are a browser panel's only while the keyboard is in it: its page, its address, or its find box.
+        Ctrl+W is a tab of your own's only while the keyboard is in it: anywhere else it is nothing's,
+        so that a hand used to closing a browser's tab with it does nothing it did not mean to.
         The strips' buttons work whatever has the keyboard.
 
         On a Mac the window's keys are the Command key's, which a terminal has no use for: its Control
         keys are Claude Code's whatever the window does. So there a terminal is as the details are, and
-        ⌘W puts the panels away from it.
+        ⇧⌃⌘S puts the panels away from it.
         """
         focused = QApplication.focusWidget()
         side = None
@@ -3681,9 +3709,11 @@ class DocketWindow(QMainWindow):
         in_terminal = side == "claude"
         # The details or the notes, or a Claude panel with no review; or a tab's name being typed: the keys are for typing.
         in_details = side in ("details", "notes") or isinstance(focused, TabNameBox)
-        anywhere = (self.close_action, self.new_tab_action)
+        anywhere = (self.close_panels_action, self.new_tab_action)
         for action, keys in self._keys:
-            if action in self._panel_keys:
+            if action is self.close_tab_action:
+                off = self._own_tab_in() is None
+            elif action in self._panel_keys:
                 off = side != "github"
             elif in_terminal and not MAC:
                 off = True
@@ -3763,14 +3793,15 @@ class DocketWindow(QMainWindow):
         self.address_action.setText("Open Location…")
         self.new_tab_action.setText("New Tab")
         self.outside.setText("Open in Browser")
-        self.close_action.setText("Close Panels")
+        self.close_panels_action.setText("Close Panels")
+        self.close_tab_action.setText("Close Tab")
         self.find_action.setText("Find…")
         self.reload.setText("Reload Page")
 
         file = bar.addMenu("File")
         file.addActions([self.new_tab_action, self.address_action, self.outside])
         file.addSeparator()
-        file.addAction(self.close_action)
+        file.addActions([self.close_tab_action, self.close_panels_action])
 
         edit = bar.addMenu("Edit")
         self.edits = {}
@@ -4243,14 +4274,18 @@ def _pictures(colour: QColor, shapes: dict) -> dict[str, QIcon]:
     return icons
 
 
-def _sidebar(colour: QColor) -> QIcon:
-    """A window with a pane down its left side, the usual picture for showing and hiding a sidebar.
-    Drawn here, in the colour of the words around it, because themes name it in different ways."""
+def _sidebar(colour: QColor, right: bool = False) -> QIcon:
+    """A window with a pane down its left side, the usual picture for showing and hiding a sidebar: or, `right`, down its
+    right side, for the panels at the other end of the strip from the list's button. Drawn here, in the colour of the
+    words around it, because themes name it in different ways."""
     side = 64
     picture = QPixmap(side, side)
     picture.fill(Qt.GlobalColor.transparent)
     painter = QPainter(picture)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    if right:                                                           # the same picture, the other way round
+        painter.translate(side, 0)
+        painter.scale(-1, 1)
     shade = QColor(colour)
     shade.setAlpha(110)
     painter.setPen(Qt.PenStyle.NoPen)
@@ -4343,9 +4378,9 @@ def _tabs_reset(colour: QColor) -> QIcon:
 
 
 def _cross(colour: QColor) -> QIcon:
-    """A cross, the usual picture for closing something, for the strip's button that puts the panels away. Drawn as the
-    strip's other pictures are, in the colour of the words around it and with as heavy a line, but smaller across than
-    their windows, as a cross with no box round it looks bigger than it is."""
+    """A cross, the usual picture for closing something, for the tab of your own that it closes. Drawn as the strip's
+    pictures are, in the colour given and with as heavy a line, but smaller across than their windows, as a cross with
+    no box round it looks bigger than it is."""
     side = 64
     picture = QPixmap(side, side)
     picture.fill(Qt.GlobalColor.transparent)

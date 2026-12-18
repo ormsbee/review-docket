@@ -7,8 +7,8 @@ divider's place. The list keeps the width you left it at, so if the window opens
 than it was then (put back from maximized, say, or narrowed while the list had it to
 itself), the first pull request you open widens it again, as far as the screen allows, to
 give the panels their room. A maximized or full-screen window is left as it is. Choose the
-cross at the top right of the panels, or press Ctrl+W, and the list has the window to itself
-again.
+button at the top right of the panels, or press Shift+F9, and the list has the window to
+itself again.
 
 ## The panels
 
@@ -76,9 +76,10 @@ apps (⌃⌘S on a Mac: see [On a Mac](#on-a-mac)). That one is for the whole wi
 is always on show when the window opens, and comes back when you close the panels, since
 there would be nothing else to show.
 
-**To give the list the whole window**, choose **Close panels**, the cross at the far right
-of the strip, or press Ctrl+W. It puts the panels away, and the list comes back if you had
-hidden it. Nothing is closed: the pull request keeps its pages and their arrangement, as
+**To give the list the whole window**, choose **Close panels**, the button at the far right
+of the strip: the list's button turned round, a window with its side pane on the right. Or
+press **Shift+F9**, the list's key with Shift for the other side (⇧⌃⌘S on a Mac). It puts the
+panels away, and the list comes back if you had hidden it. Nothing is closed: the pull request keeps its pages and their arrangement, as
 when you choose another row, so a half-written comment on GitHub is still there. Choose a
 row and the panels come back, with the divider where it was. Put the panels away before you
 quit, and the window opens next time with the list alone.
@@ -160,7 +161,7 @@ other row with panes kept open carries a fainter one.
   request's own page, wherever you have wandered from it. **Open in browser**, the box with
   an arrow going out of it, after the address, hands the page to your usual browser. The
   keys are the panel's only while you are not typing in a terminal, where every key is
-  Claude Code's, or in your notes, or reading the details. Ctrl+W closes the panels from
+  Claude Code's, or in your notes, or reading the details. Shift+F9 closes the panels from
   anywhere but a terminal.
 - **The address can be typed in**, as in Chrome. Click it, or press Ctrl+L, and all of it is
   selected, ready to type over. Enter goes to what you typed (`https://` is added if you
@@ -214,9 +215,10 @@ like the others, so you can drag one beside GitHub, or anywhere else.
   run to the next. To go back to the page's own name, double-click the tab, empty the box
   (it shows the page's name while it is empty), and press Enter. The four panels keep their
   own names.
-- **The cross on a tab closes it**, and so does a middle click on the tab. Its page goes
-  with it. If it was the tab you were in, the one you were in before it comes back to the
-  front. The four panels have no cross, and Ctrl+W still closes the panels, not a tab.
+- **The cross on a tab closes it**, and so does a middle click on the tab, or **Ctrl+W**
+  while you are in it: in its page, its address, or its find box. Its page goes with it. If
+  it was the tab you were in, the one you were in before it comes back to the front. The
+  four panels have no cross, and Ctrl+W does nothing in them, or in the list.
 - **They are the pull request's own.** Choose another row, and its own tabs, if it has any,
   take their place. Come back, and these are as you left them. A pull request has at most
   eight. With eight, the plus is grayed, a link you ask to open in a new tab opens in the
@@ -286,16 +288,18 @@ on Linux; see [Setup](../README.md#setup).)
   ⌘+click on a link opens it in a tab of your own, behind, as Ctrl+click does elsewhere.
 - **Back and forward are ⌘[ and ⌘]**, as in Safari, since the Option arrows move a word at a
   time in what you type. Home is ⇧⌘H, and ⌃⌘S shows and hides the list, as Finder does its
-  sidebar, since a Mac's F keys need fn.
+  sidebar, since a Mac's F keys need fn. ⇧⌃⌘S closes the panels, the list's key with Shift.
 - **It has a menu bar**, at the top of the screen: File, Edit, View, Go, Window, and Help,
   with the window's commands and their keys. An item is grayed while its command cannot be
-  used, as its button is. File has New Tab (⌘T). Find and Open Location show their keys
-  only while the keyboard is in the GitHub panel or a tab of your own, where those keys work.
+  used, as its button is. File has New Tab (⌘T), Close Tab (⌘W), and Close Panels (⇧⌃⌘S).
+  Close Tab is grayed unless the keyboard is in a tab of your own. Find and Open Location
+  show their keys only while the keyboard is in the GitHub panel or a tab of your own, where
+  those keys work.
 - **Settings… (⌘,)**, in the Review Docket menu, opens your configuration file in your text
   editor. Review Docket reads it as it starts, so what you change takes effect when you next
   open the window.
 - **In a terminal**, ⌘C copies and ⌘V pastes, and keys with Control are Claude Code's,
-  Control+C included. ⌘W still closes the panels there, since a terminal has no use for ⌘.
+  Control+C included. ⇧⌃⌘S still closes the panels there, since a terminal has no use for ⌘.
 - **It is Review Docket to the Mac** when you open it from the app that `review-docket
   launcher` makes (see [In your list of applications](#in-your-list-of-applications) above):
   its name and icon are in the Dock and the app switcher. Started from a terminal, those say
@@ -333,7 +337,7 @@ Markdown, as you like: it is kept as you typed it.
 
 - **It saves as you type**, a moment after you stop, and again whenever you click away or
   switch to another tab or pull request. Ctrl+S saves at once. The line over the box says
-  **Saving…** or **Saved**. Closing the panels (Ctrl+W), or the window, saves anything not
+  **Saving…** or **Saved**. Closing the panels (Shift+F9), or the window, saves anything not
   yet saved first.
 - **It is a file of yours.** Each pull request's notes are `pr-<number>-my-notes.md` in the
   folder Claude's notes for it go in, `<notes_dir>/<repository>/`; the panel says where
