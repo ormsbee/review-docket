@@ -54,6 +54,9 @@ show names.
 **Group by**, above the lanes, gathers each lane's rows by epic, stack, advisory, label, or
 repository: see [How it finds things](#how-it-finds-things).
 
+The [desktop window](desktop-window.md#what-is-kept-and-for-how-long) opens the list with
+the filters, search, and grouping you left it with.
+
 In the window and in a browser alike, `j` and `k` move between pull requests, `Enter` opens
 the selected one, `g` shows it on GitHub, `c` shows its Claude review (or, with none, the
 ways to start one: its Claude panel in the desktop window, the Review button's list in a

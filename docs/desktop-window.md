@@ -99,15 +99,15 @@ colors.
 
 ## What is kept, and for how long
 
-**The window opens as you left it.** The pull request that was on the right when you last
-closed the window is there again, with the same panel in front, the divider where it was,
-and its row selected. Its pages load afresh, its GitHub panel on the page you left it on,
-and the keyboard starts in the list, as it always does. The first time you open the window,
-or if that pull request has left the list since (a day after it merged, say, or your review
-request withdrawn), the window opens with the list alone. One in [Recently
-finished](lanes.md#recently-finished) is still on the list, and opens again. Which pull
-request it was is kept with the window's size, under `desktop/` in `data_dir`, on this
-machine only.
+**The window opens as you left it.** The list has the filters, search, and grouping it had
+when you last closed the window, and the pull request that was on the right then is there
+again, with the same panel in front, the divider where it was, and its row selected. Its
+pages load afresh, its GitHub panel on the page you left it on, and the keyboard starts in
+the list, as it always does. The first time you open the window, or if that pull request
+has left the list since (a day after it merged, say, or your review request withdrawn), the
+window opens with the list alone. One in [Recently finished](lanes.md#recently-finished) is
+still on the list, and opens again. The filters and which pull request it was are kept with
+the window's size, under `desktop/` in `data_dir`, on this machine only.
 
 **Each pull request comes back as you left it**: with its panels arranged and sized as you
 left them, and the panel you were last in at the front. Each panel's page is kept as you

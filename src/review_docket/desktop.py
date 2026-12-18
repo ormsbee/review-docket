@@ -5,9 +5,10 @@ the list and a pull request side by side. A window of our own can. It holds
 browser views side by side; GitHub is the whole page of the one on the right, not
 a frame inside the list, so GitHub's rule does not come into it.
 
-When the window opens, the pull request that was beside the list when it last closed
-is there again, with the panel that was in front, if it is still on the list. If not,
-the list has the window to itself until a pull request is chosen. Every pull request
+When the window opens, the list is filtered and grouped as it was when the window last
+closed, and the pull request that was beside it then is there again, with the panel that
+was in front, if it is still on the list. If not, the list has the window to itself until
+a pull request is chosen. Every pull request
 you open then has four panels of its own beside the list: its page on GitHub, its
 Claude review, its details, and your notes on it. They are tabs, all in one place to begin with, drawn by
 the Advanced Docking System (ADS, through PySide6-QtAds): a tab can be dragged out of
@@ -128,6 +129,10 @@ APP_NAME = "Review Docket"
 LIST_SHARE = 0.42          # how much of the window the list takes until the divider is moved
 KEEP_OPEN = 20             # how many pull requests keep their panes, unless the configuration says otherwise
 KEPT_LAYOUTS = 400         # how many pull requests' layouts, and GitHub pages, are remembered from one run to the next
+# The parts of the list's address that say how it is filtered and grouped, in the order the list writes them (see
+# views.Filters.params). The window keeps them from one run to the next, and the list opens on them.
+LIST_FILTERS = ("group", "role", "repo", "label", "epic", "author", "type", "q", "pinned", "session")
+LONGEST_FILTER = 300       # characters: the search box's 200, and room for any name a filter goes by
 
 # The keys of the window's own commands. On Linux they are a browser's, with GNOME's F9 for a sidebar. A Mac's are
 # Safari's and Finder's, since there the Option arrows move a word at a time and the F keys need fn. In Qt's names Ctrl
@@ -974,9 +979,44 @@ def _kept_beside(kept: dict) -> tuple[str, str] | None:
     return row, tab if isinstance(tab, str) and tab in PANELS else FIRST_PANEL
 
 
+def _kept_filters(kept: dict) -> dict[str, str]:
+    """How the list was filtered and grouped when the window last closed, as that run wrote it down under "filters":
+    the parts of its address in LIST_FILTERS. Anything else, and anything damaged, is left out. Whether what is left
+    still makes sense, a repository no longer on the list say, is the server's to judge, as it is for any address.
+    """
+    filters = kept.get("filters")
+    if not isinstance(filters, dict):
+        return {}
+    return {
+        name: filters[name]
+        for name in LIST_FILTERS
+        if isinstance(filters.get(name), str) and 0 < len(filters[name]) <= LONGEST_FILTER
+    }
+
+
+def filters_at(url: str, base: str) -> dict[str, str] | None:
+    """How the list at `url` is filtered and grouped: the parts of its address in LIST_FILTERS. None if `url` is not
+    the list at all, but another page of this app or any other site's."""
+    if not same_site(url, base) or urlparse(url).path not in ("", "/"):
+        return None
+    found = parse_qs(urlparse(url).query)
+    return {
+        name: found[name][0]
+        for name in LIST_FILTERS
+        if name in found and 0 < len(found[name][0]) <= LONGEST_FILTER
+    }
+
+
+def list_address(base: str, filters: dict[str, str]) -> str:
+    """The address of the list at `base`, filtered and grouped as `filters` say, as the list itself would write it."""
+    query = urlencode([(name, filters[name]) for name in LIST_FILTERS if name in filters])
+    return f"{base.rstrip('/')}/?{query}" if query else base
+
+
 class DocketWindow(QMainWindow):
     def __init__(
-        self, base: str, data_dir: Path, keep_open: int = KEEP_OPEN, terminal_theme: str = "auto", config_path: Path | None = None
+        self, base: str, data_dir: Path, keep_open: int = KEEP_OPEN, terminal_theme: str = "auto", config_path: Path | None = None,
+        *, restore_filters: bool = True,
     ) -> None:
         super().__init__()
         self.base = base
@@ -1005,6 +1045,9 @@ class DocketWindow(QMainWindow):
         # The pull request that was beside the list when the window last closed, and its panel in front, to open
         # again once the server says it is still on the list: see reopen. None once anything has been shown.
         self._reopening: tuple[str, str] | None = _kept_beside(self._kept)
+        # How the list is filtered and grouped: as it was when the window last closed, for the list to open on unless
+        # `restore_filters` says to start from the whole list, and then as it is now. See _list_moved.
+        self.filters: dict[str, str] = _kept_filters(self._kept)
         # The session each pull request's Claude panel shows. One with no review offers to start one there.
         self.review: dict[str, str] = {}
         # The session a pull request's Claude panel last said was taken off it, which the list's word does not bring back.
@@ -1077,6 +1120,7 @@ class DocketWindow(QMainWindow):
         self.list.setPage(list_page)
         self._tint(self.list, "list")
         self.list.loadFinished.connect(lambda _ok: self._tell_list())
+        self.list.urlChanged.connect(self._list_moved)
         self._keep_zoom(self.list, "list")
 
         # An arrangement is written down a moment after a panel stops moving, not at every step of a divider.
@@ -1155,7 +1199,7 @@ class DocketWindow(QMainWindow):
         self._arrange()
         self._refresh_list_toggle()
         self._refresh_bar()
-        self.list.setUrl(QUrl(base))
+        self.list.setUrl(QUrl(list_address(base, self.filters) if restore_filters else base))
         # The keyboard starts with the list, where its keys are. Left to itself, Qt gives it to the
         # first thing that can take it, which is the address in the strip.
         self.list.setFocus()
@@ -3148,13 +3192,24 @@ class DocketWindow(QMainWindow):
         if in_list:
             self.list.setFocus()
 
-    def _save_state(self, *, layout: bool) -> None:
-        """Write down the zoom, how each pull request's panels are arranged and the page its GitHub panel was
-        left on; and with `layout` the window's size, the divider's place, and the pull request beside the list
-        as well.
+    def _list_moved(self, url: QUrl) -> None:
+        """Note how the list is filtered and grouped, if its address says so and it has changed, for the list to open
+        on next time. A filter or a grouping chosen is a page of its own, and a search changes the address where it
+        is, as you type. A page of this app that is not the list changes nothing.
+        """
+        filters = filters_at(url.toString(), self.base)
+        if filters is None or filters == self.filters:
+            return
+        self.filters = filters
+        self._save_soon.start()          # a search is written down once you stop typing, not at every letter
 
-        The zoom, the arrangements and the pages are saved the moment they change, so that they survive the window
-        being killed. The window's size is only read off it when it closes, and so is what is beside
+    def _save_state(self, *, layout: bool) -> None:
+        """Write down the zoom, how each pull request's panels are arranged, the page its GitHub panel was left
+        on, and how the list is filtered and grouped; and with `layout` the window's size, the divider's place,
+        and the pull request beside the list as well.
+
+        The zoom, the arrangements, the pages and the filters are saved the moment they change, so that they survive
+        the window being killed. The window's size is only read off it when it closes, and so is what is beside
         the list: the pull request on show and the panel in front, for the window to open again next
         time (see reopen). A page that is no pull request's is not opened again. The divider's place
         is where it was while the list and the panels were both on show. All of it is kept under the
@@ -3172,6 +3227,10 @@ class DocketWindow(QMainWindow):
             layouts={row: {"docking": arrangement} for row, arrangement in self.arrangements.items()},
             left_on=dict(self.left_on),
         )
+        if self.filters:
+            state["filters"] = dict(self.filters)
+        else:
+            state.pop("filters", None)       # the whole list, ungrouped: nothing to remember
         if layout:
             state["geometry"] = bytes(self.saveGeometry().toBase64()).decode()
             both = not self.list.isHidden() and not self.beside.isHidden()
@@ -3593,7 +3652,8 @@ def run(
     app.setApplicationName(APP_NAME)
     app.setDesktopFileName(launcher.NAME)       # matches the launcher's file name, so the desktop pairs them
     app.setWindowIcon(app_icon())
-    window = DocketWindow(base, data_dir, keep_open, terminal_theme, config_path)
+    # A check starts from the whole list, ungrouped: the pull request it opens has to be on it.
+    window = DocketWindow(base, data_dir, keep_open, terminal_theme, config_path, restore_filters=check is None)
     window.show()
     if check is not None:
         _check(app, window, check)       # which opens a pull request of its own choosing, not yours from last time

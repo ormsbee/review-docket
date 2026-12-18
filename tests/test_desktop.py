@@ -2099,6 +2099,115 @@ def test_what_was_written_down_about_last_times_pull_request_is_taken_only_if_it
         assert _kept_beside({"beside": damaged}) is None, damaged
 
 
+def kept_filters(tmp_path):
+    return json.loads((tmp_path / "desktop" / "window.json").read_text()).get("filters")
+
+
+@needs_qt
+def test_the_list_opens_filtered_and_grouped_as_it_was_when_the_window_closed(qt, tmp_path, listening):
+    from PySide6.QtCore import QUrl
+
+    from review_docket.desktop import DocketWindow, filters_at
+
+    base = f"http://127.0.0.1:{listening({})}"
+    chosen = {"group": "epic", "repo": "openedx/openedx-core"}
+    searched = {**chosen, "q": "fix tests"}
+    first = DocketWindow(base, tmp_path)
+    guard = offline(first)
+    try:
+        assert first.list.url().toString() == base          # the first time, the whole list, ungrouped
+        # A grouping and a filter chosen are a page of their own. They are written down a moment later, without
+        # waiting for the window to close, so that they survive its being killed.
+        first.list.setUrl(QUrl(f"{base}/?group=epic&repo=openedx%2Fopenedx-core"))
+        assert wait_for(lambda: first.filters == chosen)
+        assert wait_for(lambda: (tmp_path / "desktop" / "window.json").exists() and kept_filters(tmp_path) == chosen)
+        # A search changes the list's address where it is, as you type.
+        first.list.page().runJavaScript(
+            'history.replaceState(null, "", "/?group=epic&repo=openedx%2Fopenedx-core&q=fix+tests")'
+        )
+        assert wait_for(lambda: first.filters == searched)
+        # A page of this app that is not the list leaves what was noted as it was.
+        first.list.setUrl(QUrl(f"{base}/history"))
+        assert wait_for(lambda: first.list.url().path() == "/history")
+        assert first.filters == searched
+        first.close()
+    finally:
+        first.release()
+        del guard
+    # On this machine only, with the window's size: a filter can name a sensitive repository.
+    assert kept_filters(tmp_path) == searched
+
+    # A self-check starts from the whole list, and keeps your filters for next time.
+    checking = DocketWindow(base, tmp_path, restore_filters=False)
+    checking.remember = False
+    try:
+        assert checking.list.url().toString() == base
+    finally:
+        checking.release()
+
+    again = DocketWindow(base, tmp_path)
+    guard = offline(again)
+    try:
+        assert wait_for(lambda: filters_at(again.list.url().toString(), base) == searched)
+        assert again.list.url().path() == "/"
+        # Everything: the whole list, ungrouped, has nothing to remember.
+        again.list.setUrl(QUrl(f"{base}/"))
+        assert wait_for(lambda: again.filters == {})
+        again.close()
+    finally:
+        again.release()
+        del guard
+    assert kept_filters(tmp_path) is None
+
+    third = DocketWindow(base, tmp_path)
+    try:
+        assert third.list.url().toString() == base
+    finally:
+        third.release()
+
+
+@needs_qt
+def test_what_was_written_down_about_the_lists_filters_is_taken_only_if_it_makes_sense(qt):
+    from review_docket.desktop import _kept_filters
+
+    assert _kept_filters({}) == {}
+    assert _kept_filters({"filters": {"group": "epic", "pinned": "1"}}) == {"group": "epic", "pinned": "1"}
+    # Only the parts of the list's address that filter or group it, and only words of a sensible length.
+    assert _kept_filters({"filters": {"group": "epic", "partial": "1", "next": "https://example.com"}}) == {"group": "epic"}
+    damaged = {"group": ["epic"], "repo": 5, "q": "", "label": "x" * 301, "role": "author"}
+    assert _kept_filters({"filters": damaged}) == {"role": "author"}
+    for damaged in ("group=epic", ["group"], None, 5):
+        assert _kept_filters({"filters": damaged}) == {}, damaged
+
+
+@needs_qt
+def test_only_the_list_says_how_it_is_filtered_and_its_address_reads_back_the_same(qt):
+    from review_docket.desktop import filters_at, list_address
+
+    assert filters_at(BASE, BASE) == {} and filters_at(f"{BASE}/", BASE) == {}
+    assert filters_at(f"{BASE}/?group=stack&q=fix+tests&partial=1#filters", BASE) == {"group": "stack", "q": "fix tests"}
+    assert filters_at(f"{BASE}/?q=&group=epic", BASE) == {"group": "epic"}
+    for elsewhere in (f"{BASE}/history?group=epic", f"{BASE}/pr/PR1", "https://github.com/?group=epic", "http://127.0.0.1:10/?group=epic"):
+        assert filters_at(elsewhere, BASE) is None, elsewhere
+    # The address is written as the list writes it, in its order.
+    filters = {"q": "fix tests", "repo": "openedx/openedx-core", "group": "epic"}
+    assert list_address(BASE, filters) == f"{BASE}/?group=epic&repo=openedx%2Fopenedx-core&q=fix+tests"
+    assert filters_at(list_address(BASE, filters), BASE) == filters
+    assert list_address(BASE, {}) == BASE
+
+
+@needs_qt
+def test_the_window_keeps_every_part_of_the_address_that_filters_or_groups_the_list(qt):
+    import dataclasses
+
+    from review_docket.desktop import LIST_FILTERS
+    from review_docket.views import Filters
+
+    # Every filter on, so that one added to the list and not to what the window keeps is noticed here.
+    every = Filters(**{field.name: True if field.type == "bool" else "x" for field in dataclasses.fields(Filters)})
+    assert tuple(every.params()) == LIST_FILTERS
+
+
 @needs_qt
 def test_the_lists_button_is_a_sidebar_toggle_that_says_what_it_will_do_and_f9_works_it(qt, tmp_path):
     window = a_shown_window(qt, tmp_path)
