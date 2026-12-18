@@ -60,7 +60,8 @@ the filters, search, and grouping you left it with.
 In the window and in a browser alike, `j` and `k` move between pull requests, `Enter` opens
 the selected one, `g` shows it on GitHub, `c` shows its Claude review (or, with none, the
 ways to start one: its Claude panel in the desktop window, the Review button's list in a
-browser), `d` shows its details, `n` shows your notes on it, `p` pins it, `s` snoozes it (or
+browser), `d` shows its details, `n` shows your notes on it, `e` opens its checkout in your
+editor, `p` pins it, `s` snoozes it (or
 wakes a snoozed one), `m` opens the list of lanes to move it to, `@` opens the list of
 mentions, `h` opens History, and `/` jumps to the search box. In a browser `Esc` closes the
 details panel. Press `?` for the full list on screen.

@@ -14,7 +14,7 @@ from review_docket.sync import Syncer, SyncStats
 from review_docket.web import SyncManager, create_app
 
 from .fakes import FakeGitHub, pr_node
-from .test_sessions import World, said
+from .test_sessions import World, checked_out, said
 
 CORE = "openedx/openedx-core"
 ADVISORY = "openedx/openedx-core-ghsa-1234-abcd"
@@ -419,6 +419,30 @@ def test_a_pull_requests_standing_is_there_for_the_strip_over_its_panels(site):
     client.post("/pr/PR2/session", data={"profile": "quick"}, headers=FETCH)
     assert client.get("/pr/PR2/status").json()["review"] == only_session(world).id
     assert client.get("/pr/NOPE/status").status_code == 404
+
+
+def test_a_pull_requests_checkout_opens_in_your_editor_from_the_strip_or_the_list(site):
+    client, world = site
+    standing = client.get("/pr/PR2/status").json()
+    assert (standing["editor"], standing["checkout"]) == ("VS Code", None)
+    # With none yet, it is checked out first; the answer waits for that, and says where it opened.
+    answer = client.post("/pr/PR2/editor", headers={**FETCH, "Accept": "application/json"})
+    tree = world.config.checkouts_dir / CORE / "pr-2"
+    assert answer.status_code == 200 and answer.json() == {"opened": str(tree)}
+    assert world.edited == [("code", tree)] and len(world.prepared_in) == 1
+    # From then on the strip says where it is, and it opens as it is, without checking out again.
+    checked_out(tree)
+    assert client.get("/pr/PR2/status").json()["checkout"] == str(tree)
+    assert client.post("/pr/PR2/editor", headers=FETCH).status_code == 204
+    assert world.edited[-1] == ("code", tree) and len(world.prepared_in) == 1
+    # What went wrong is said, for the page or the window to show.
+    world.checkout_error = "git fetch failed"
+    refused = client.post("/pr/PR4/editor", headers=FETCH)
+    assert refused.status_code == 409 and "could not be checked out. git fetch failed" in refused.text
+    assert client.post("/pr/NOPE/editor", headers=FETCH).status_code == 404
+    # Another site cannot have it run your editor.
+    assert client.post("/pr/PR2/editor", headers={"Origin": "https://example.com"}).status_code == 403
+    assert len(world.edited) == 2
 
 
 def test_what_the_rows_session_is_doing_is_there_for_the_mark_on_the_claude_tab(site):

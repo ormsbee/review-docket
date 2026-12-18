@@ -500,6 +500,35 @@
 
   let noticeTimer = null;
 
+  // Open a pull request's checkout in your editor, as the button over its panels in the desktop window does. One with
+  // no checkout yet is checked out first, which can take some minutes the first time a repository is cloned, so the
+  // page says so until the server answers. Nothing on the page changes: the editor opens in a window of its own.
+  const editorOpening = new Set();
+
+  async function openInEditor(id) {
+    if (editorOpening.has(id)) return;
+    editorOpening.add(id);
+    say("Opening the checkout in your editor…");
+    let response;
+    try {
+      response = await fetch(`/pr/${encodeURIComponent(id)}/editor`, {
+        method: "POST",
+        headers: { "X-Requested-With": "fetch", Accept: "application/json" },
+      });
+    } catch {
+      say("Could not reach the app. Is it still running?");
+      return;
+    } finally {
+      editorOpening.delete(id);
+    }
+    if (!response.ok) {
+      say((await response.text()).slice(0, 600) || `The server answered ${response.status}.`);
+      return;
+    }
+    const opened = await response.json().catch(() => ({}));
+    say(opened.opened ? `Opened ${opened.opened} in your editor.` : "");
+  }
+
   // Say that something you did has happened, with a way to undo it for a while: the same form, sent with each of
   // its "0"s and "1"s the other way round. Stopping tracking a row by hand takes it off the list at once, so the
   // way back is here.
@@ -1299,6 +1328,8 @@
     } else if (event.key === "n" && current) {
       event.preventDefault();      // or the n would be typed into the notes, which take the keyboard as they open
       showNotes(current.dataset.id);
+    } else if (event.key === "e" && current) {
+      openInEditor(current.dataset.id);
     } else if (event.key === "p" && current) {
       current.querySelector("form[data-async] button.pin")?.click();
     } else if (event.key === "s" && current) {

@@ -36,7 +36,7 @@ from .github import GitHubClient, GitHubError, find_token
 from .history import Recorder, build_history, listed_ids, note_reading, seen_url, spent_today
 from .mentions import build_mentions, count_new
 from .notes import NotesChanged, read_notes, write_notes
-from .sessions import BLANK, PullRequest, SessionError, SessionManager, describe
+from .sessions import BLANK, PullRequest, SessionError, SessionManager, describe, editor_name
 from .state import StateStore
 from .status import FINISHED, LANE_TITLES, LANES
 from .sync import Syncer, SyncStats
@@ -802,6 +802,22 @@ def create_app(
         await run_in_threadpool(recorder.record_quietly)
         return JSONResponse({"session": started.id}) if _wants_json(request) else _done(request)
 
+    @app.post("/pr/{pr_id}/editor")
+    async def open_in_editor(request: Request, pr_id: str):
+        """Open a pull request's checkout in your editor, for the strip's button and the list's e key.
+
+        One with no checkout yet is checked out first, which the answer waits for: the first in a repository has it
+        cloned, which can take some minutes. Says where it opened, for a page that asks for JSON.
+        """
+        pull = tracked_pull(pr_id)
+        if pull is None:
+            return PlainTextResponse("That pull request is not tracked.", status_code=404)
+        try:
+            tree = await run_in_threadpool(sessions.open_in_editor, pull)
+        except SessionError as error:
+            return PlainTextResponse(str(error), status_code=409)
+        return JSONResponse({"opened": _folder(str(tree))}) if _wants_json(request) else _done(request)
+
     @app.get("/pr/{pr_id}/status")
     def pr_status(request: Request, pr_id: str):
         """Where a pull request stands, for the strip over its panels in the desktop window.
@@ -815,7 +831,8 @@ def create_app(
         GitHub panel goes there in any case. And what the session its row shows is doing, as
         the row says it, for the mark on its Claude tab; null with no session. For one in Recently
         finished, `finished` says how it ended, its reason who did it and when, and its times when
-        it leaves the list.
+        it leaves the list. And for the strip's button that opens its checkout, what to call your
+        editor and where the checkout is, null while it has none.
         """
         data = load_detail(request, pr_id)
         if data is None:
@@ -832,7 +849,13 @@ def create_app(
             # Why it is on your list, when you only watch it: the strip shows binoculars, as the row does.
             "watching": view.watching,
             "claude": {"kind": session.kind, "label": session.label, "sentence": session.sentence} if session else None,
+            "editor": editor_name(config.sessions.editor),
+            "checkout": _folder(str(tree)) if (tree := checkout_of(pr_id)) else None,
         })
+
+    def checkout_of(pr_id: str) -> Path | None:
+        pull = tracked_pull(pr_id)
+        return sessions.checkout_of(pull) if pull is not None else None
 
     def picker(request: Request, pr_id: str, current: str) -> dict:
         """What a pull request's Claude tab offers to switch to: its sessions, newest first, with `current` the one

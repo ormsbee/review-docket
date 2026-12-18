@@ -476,6 +476,7 @@ def test_its_panels_are_served_and_say_how_it_ended_until_it_leaves(site):
         "finished": "merged", "times": "1h",
         "said": "Last updated 1 hour ago. It leaves the list in 23 hours, at 12:00 PM tomorrow, unless you pin it.",
         "review": "", "github": f"https://github.com/{CORE}/pull/1", "watching": "", "claude": None,
+        "editor": "VS Code", "checkout": None,
     }
     hop = client.get("/pr/PR1/github", follow_redirects=False)
     assert hop.status_code == 302 and hop.headers["location"] == f"https://github.com/{CORE}/pull/1"

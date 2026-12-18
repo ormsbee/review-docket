@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import signal
 import sqlite3
 import subprocess
@@ -518,6 +519,38 @@ def post_to_github(pr_id: str, draft: pending.Draft, commit: str | None) -> pend
         return pending.post(github, pr_id, draft, commit)
 
 
+# What to call the editors people most often name in [sessions] editor, by their command.
+EDITOR_NAMES = {"code": "VS Code", "code-insiders": "VS Code Insiders", "codium": "VSCodium", "cursor": "Cursor"}
+
+
+def editor_name(command: str) -> str:
+    """What to call the editor `command` starts, on a button: VS Code for code, and any other by its command's name."""
+    words = shlex.split(command)
+    program = Path(words[0]).name if words else command
+    return EDITOR_NAMES.get(program, program)
+
+
+def run_editor(command: str, folder: Path) -> None:
+    """Start the editor `command` names on `folder`, apart from this app, so that quitting the app leaves it open.
+
+    VS Code's command hands the folder to the editor, in a window of its own or the one that has it open already, and
+    ends; a thread waits for it, so that it is not left behind as a zombie.
+    """
+    words = [*shlex.split(command), str(folder)]
+    try:
+        child = subprocess.Popen(
+            words, cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except FileNotFoundError:
+        raise SessionError(
+            f"There is no command named {words[0]} here to open the checkout with. Set [sessions] editor to your editor's."
+        ) from None
+    except OSError as error:
+        raise SessionError(f"The editor could not be started: {error.strerror or error}.") from None
+    threading.Thread(target=child.wait, daemon=True, name="review-docket-editor").start()
+
+
 def launch(command: list[str], *, cwd: Path, prompt_path: Path, log_path: Path, error_path: Path):
     """Start a headless Claude Code run, detached from this process, and return its handle."""
     with prompt_path.open("rb") as prompt, log_path.open("ab") as log, error_path.open("ab") as errors:
@@ -547,10 +580,12 @@ class SessionManager:
         spawn=None,
         clock=now_utc,
         post_review=post_to_github,
+        editor=run_editor,
     ) -> None:
         self.config = config
         self.store = store or SessionStore(config.sessions_db_path)
         self._prepare = prepare
+        self._run_editor = editor
         self._launch = launcher
         self._post_review = post_review
         self._posting: set[str] = set()
@@ -822,6 +857,55 @@ class SessionManager:
     def _repo_lock(self, repo: str) -> threading.Lock:
         with self._lock:
             return self._repo_locks.setdefault(repo.lower(), threading.Lock())
+
+    # ------------------------------------------------------- the editor
+
+    def checkout_of(self, pr: PullRequest) -> Path | None:
+        """Where `pr` is checked out already, if it is: where its newest session that has a checkout still there has it,
+        else where this app would put one, if one is there.
+
+        A session started on another pull request and only linked to this one has that one's checkout, and so it is
+        passed over. The first is needed as well as the second because a checkout stays where it was made when
+        [sessions] checkouts_by_repo or checkouts_dir later names another folder (see checkout.prepare).
+        """
+        for session in self.store.for_pr(pr.id):
+            if session.pr_id == pr.id and session.checkout and _is_checkout(Path(session.checkout)):
+                return Path(session.checkout)
+        if not checkouts.REPO_NAME.fullmatch(pr.repo) or ".." in pr.repo:
+            return None
+        settings = self.config.sessions
+        tree = (settings.checkouts_for(pr.repo) or self.config.checkouts_dir / pr.repo) / f"pr-{pr.number}"
+        return tree if _is_checkout(tree) else None
+
+    def open_in_editor(self, pr: PullRequest) -> Path:
+        """Open `pr`'s checkout in the editor [sessions] editor names, checking it out first if it has none yet.
+
+        Returns the checkout's folder once the editor has been started. A checkout that is there already is opened as
+        it is, even if the pull request has moved on since: it is the one its sessions work in, and bringing it up to
+        date here could change it under one at work. Starting a session brings it up to date, as it always has.
+        Checking out is done under the repository's lock, as a session's is, so that the two never work in one clone at
+        once; the first checkout of a large repository can take some minutes.
+        """
+        tree = self.checkout_of(pr)
+        if tree is None:
+            config = self.config
+            with self._repo_lock(pr.repo):
+                tree = self.checkout_of(pr)        # a session starting meanwhile may have made it
+                if tree is None:
+                    try:
+                        tree = self._prepare(
+                            repos_dir=config.repos_dir,
+                            checkouts_dir=config.checkouts_dir,
+                            clone_url=config.sessions.clone_url,
+                            repo=pr.repo,
+                            number=pr.number,
+                            base_ref=pr.base_ref,
+                            checkout_dir=config.sessions.checkouts_for(pr.repo),
+                        ).path
+                    except (checkouts.CheckoutError, OSError) as error:
+                        raise SessionError(f"The pull request could not be checked out. {error}") from None
+        self._run_editor(self.config.sessions.editor, tree)
+        return tree
 
     def _stop_was_asked(self, session_id: str) -> bool:
         session = self.store.get(session_id)
@@ -1364,6 +1448,10 @@ def _named_on_github(conn: sqlite3.Connection) -> list[_Named]:
         for row, found_in in texts
         for session_id in claude.sessions_named_in(row["body"])
     ]
+
+
+def _is_checkout(tree: Path) -> bool:
+    return (tree / ".git").exists()
 
 
 def _in_background(work, *args) -> None:

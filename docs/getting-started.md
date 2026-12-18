@@ -219,6 +219,7 @@ The list is made to be worked from the keyboard:
 | `j` `k` | Move down and up the list |
 | `Enter` | Open the selected pull request |
 | `g` `c` `d` `n` | Show its GitHub page, its Claude review, its details, your notes on it |
+| `e` | Open its checkout in your editor |
 | `p` | Pin it to the top of its lane |
 | `s` | Snooze it: set it aside for a week, or until someone next acts on it |
 | `m` | Move it to another lane, which holds until someone next acts on it |

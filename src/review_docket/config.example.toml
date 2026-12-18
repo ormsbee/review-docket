@@ -125,6 +125,12 @@ sync_minutes = 10
 # setting, so match it.
 # terminal_theme = "auto"
 
+# The editor a pull request's checkout opens in, from the button with </> on it over the
+# panels or the list's e key: the command, with the checkout's folder after it. A pull
+# request with no checkout yet is checked out first. "code" is Visual Studio Code;
+# "codium", "cursor", or "code --new-window" work too.
+# editor = "code"
+
 # How repositories are cloned. With the https form, git uses the GitHub CLI's login.
 clone_url = "https://github.com/{repo}.git"      # or "git@github.com:{repo}.git"
 

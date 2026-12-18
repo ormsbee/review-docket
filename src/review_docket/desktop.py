@@ -1479,6 +1479,11 @@ class DocketWindow(QMainWindow):
         # What the session on the row of the pull request on show is doing, as the server last said it: its kind,
         # and its words. None with no session, or nothing on show. The Claude tab's mark says it.
         self.claude: dict | None = None
+        # For the strip's button that opens the pull request's checkout in your editor: what to call the editor and where
+        # the checkout is, as the server last said them ("" while unknown, or with no checkout), and the pull requests
+        # whose checkout is being opened just now.
+        self.editor: dict[str, str] = {"name": "", "checkout": ""}
+        self._opening: set[str] = set()
         self._marked: str | None = None                # the mark the tab has: one of MARKS' values, or None
         self._pulse = QTimer(self)
         self._pulse.setInterval(PULSE_STEP)
@@ -1813,6 +1818,7 @@ class DocketWindow(QMainWindow):
             self._line_dividers()
             self._place_tabs()
         self.reset_tabs.setEnabled(self.row is not None)     # a page that is no pull request's has only GitHub's tab
+        self._name_editor_button()                           # nor a checkout
         if handing:
             self.view().setFocus()
 
@@ -2847,6 +2853,8 @@ class DocketWindow(QMainWindow):
         )
         self.list_toggle.setStyleSheet(button)
         self.list_toggle.setIcon(_symbols({"list": _sidebar(words)})["list"])
+        self.open_editor.setStyleSheet(button)
+        self.open_editor.setIcon(_code(words))
         self.reset_tabs.setStyleSheet(button)
         self.reset_tabs.setIcon(_tabs_reset(words))
         self.close_panels.setStyleSheet(button)
@@ -2919,7 +2927,7 @@ class DocketWindow(QMainWindow):
                 font.setPixelSize(pixels)
                 label.setFont(font)
         picture = max(12, min(round(height * 0.36), 26))
-        for button in (self.list_toggle, self.reset_tabs, self.close_panels):
+        for button in (self.list_toggle, self.open_editor, self.reset_tabs, self.close_panels):
             button.setIconSize(QSize(picture, picture))
         self._style_strip()
 
@@ -2974,12 +2982,64 @@ class DocketWindow(QMainWindow):
         watching = said("watching")
         self.watching.setVisible(bool(watching))
         self.watching.setToolTip(f"Watching. {watching}" if watching else "")
+        self.editor = {name: said(name) for name in ("editor", "checkout")}
+        self.editor["name"] = self.editor.pop("editor")
+        self._name_editor_button()
         claude = (status or {}).get("claude")
         self.claude = (
             {name: claude.get(name) if isinstance(claude.get(name), str) else "" for name in ("kind", "label", "sentence")}
             if isinstance(claude, dict) else None
         )
         self._mark_claude()
+
+    def _name_editor_button(self) -> None:
+        """Say on the strip's editor button what it will do for the pull request on show, and grey it while the server
+        is opening that one's checkout already, or while nothing is on show."""
+        name = self.editor["name"]
+        checkout = self.editor["checkout"]
+        opening = self.row is not None and self.row in self._opening
+        if opening:
+            tip = f"Opening in {name or 'your editor'}…" if checkout else f"Checking out and opening in {name or 'your editor'}…"
+        elif not name:
+            tip = "Open this pull request's checkout in your editor"           # until the server says more
+        elif checkout:
+            tip = f"Open in {name}: this pull request's checkout, {checkout}"
+        else:
+            tip = f"Check out and open in {name}: this pull request has no checkout yet, so one is made first"
+        self.open_editor.setAccessibleName(f"Open in {name or 'editor'}")
+        self.open_editor.setToolTip(tip)
+        self.open_editor.setStatusTip(tip)
+        self.open_editor.setEnabled(self.row is not None and not opening)
+
+    def open_checkout(self) -> None:
+        """Have the server open the checkout of the pull request on show in your editor, checking it out first if need be.
+
+        The first checkout in a repository clones it, which can take some minutes, so the button is greyed until the
+        server answers, for that pull request only. If it could not be opened, a box says why.
+        """
+        row = self.row
+        if row is None or row in self._opening:
+            return
+        request = QNetworkRequest(QUrl(f"{self.base}/pr/{quote(row, safe='')}/editor"))
+        request.setHeader(QNetworkRequest.KnownHeaders.ContentTypeHeader, "application/x-www-form-urlencoded")
+        request.setRawHeader(b"Accept", b"application/json")
+        reply = self.network.post(request, QByteArray())
+        self._opening.add(row)
+        self._name_editor_button()
+        reply.finished.connect(lambda: self._checkout_opened(reply, row))
+
+    def _checkout_opened(self, reply: QNetworkReply, row: str) -> None:
+        """Take the button back from greyed once the server has opened the checkout, or say why it could not."""
+        reply.deleteLater()
+        self._opening.discard(row)
+        if self._released:
+            return
+        if reply.error() != QNetworkReply.NetworkError.NoError:
+            said = bytes(reply.readAll().data()).decode("utf-8", "replace").strip()
+            QMessageBox.warning(self, APP_NAME, said[:600] or "The checkout could not be opened: the app did not answer.")
+        if row == self.row:
+            self._name_editor_button()
+            self._ask_status()                       # where the checkout is, now that it has one
 
     def _mark_claude(self) -> None:
         """Mark the Claude tab with what the session on the row of the pull request on show is doing, and say it
@@ -3218,6 +3278,16 @@ class DocketWindow(QMainWindow):
         self.times.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
         row.addWidget(self.times)
         row.addSpacing(8)
+
+        # The pull request's checkout, opened in your editor: </>, the picture programmers know code by. It is for the
+        # pull request on show, as Reset tabs is, so it is beside that; a browser panel's own strip is for its page. The
+        # keyboard stays where it was: the editor opens in a window of its own.
+        self.open_editor = QToolButton()
+        self.open_editor.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.open_editor.setAutoRaise(True)
+        self.open_editor.setIconSize(QSize(18, 18))
+        self.open_editor.clicked.connect(self.open_checkout)
+        row.addWidget(self.open_editor)
 
         # A way back to the panels as every pull request starts: tabs of one place, in order, GitHub in front.
         # A picture of those tabs with an arrow going back round, so that it is not taken for the GitHub
@@ -4284,6 +4354,23 @@ def _cross(colour: QColor) -> QIcon:
     painter.setPen(QPen(colour, 5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
     painter.drawLine(QPointF(16, 16), QPointF(48, 48))
     painter.drawLine(QPointF(48, 16), QPointF(16, 48))
+    painter.end()
+    return QIcon(picture)
+
+
+def _code(colour: QColor) -> QIcon:
+    """A less-than and a greater-than with a slash between, </>, the picture programmers know code by, for the strip's
+    button that opens a pull request's checkout in your editor. Drawn as the strip's other pictures are, in the colour of
+    the words around it and with as heavy a line."""
+    side = 64
+    picture = QPixmap(side, side)
+    picture.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(picture)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(QPen(colour, 5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+    painter.drawPolyline(QPolygonF([QPointF(21, 18), QPointF(7, 32), QPointF(21, 46)]))
+    painter.drawPolyline(QPolygonF([QPointF(43, 18), QPointF(57, 32), QPointF(43, 46)]))
+    painter.drawLine(QPointF(37, 13), QPointF(27, 51))
     painter.end()
     return QIcon(picture)
 

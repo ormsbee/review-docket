@@ -169,6 +169,8 @@ def test_prices_fill_in_the_usual_cache_rates(tmp_path):
     ({"sessions": {"clone_url": "https://example.com/repo.git"}}, "{repo} placeholder"),
     ({"sessions": {"max_running": 0}}, "at least 1"),
     ({"sessions": {"terminal_theme": "sepia"}}, "'auto', 'dark' or 'light'"),
+    ({"sessions": {"editor": "  "}}, "editor must name the command"),
+    ({"sessions": {"editor": "code 'unclosed"}}, "editor cannot be read as a command"),
     ({"paths": {"data_dir": "var"}, "sessions": {"notes_dir": "var/notes"}}, "must not be inside data_dir"),
     ({"sessions": {"notes_dir": "n", "sensitive_notes_dir": "n/private"}}, "must be apart from notes_dir"),
     ({"paths": {"state_dir": "state"}, "sessions": {"notes_dir": "n", "sensitive_notes_dir": "state/private"}},
@@ -307,6 +309,11 @@ def test_the_desktop_window_keeps_a_dozen_panes_unless_told_otherwise(tmp_path):
     for wrong in (0, 51):
         with pytest.raises(ConfigError, match="keep_open must be between 1 and 50"):
             parse_config({"desktop": {"keep_open": wrong}}, base_dir=tmp_path)
+
+
+def test_checkouts_open_in_vs_code_unless_told_otherwise(tmp_path):
+    assert parse_config({}, base_dir=tmp_path).sessions.editor == "code"
+    assert parse_config({"sessions": {"editor": " cursor --new-window "}}, base_dir=tmp_path).sessions.editor == "cursor --new-window"
 
 
 def test_the_terminal_follows_the_desktop_unless_told_otherwise(tmp_path):

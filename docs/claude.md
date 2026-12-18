@@ -550,6 +550,35 @@ pull requests can use the environment at once. Some things to know about it:
   or adds entry points, such as a new XBlock, needs those in the containers before its code
   runs as it will once merged.
 
+### Opening the checkout in your editor
+
+You can open any pull request's checkout in your editor. In the desktop window, choose the
+button with `</>` on it in the strip over the panels (see [The strip over the
+panels](desktop-window.md#the-strip-over-the-panels)). In the window or a browser, press `e`
+in the list. The checkout opens in a window of its own. A pull request with no checkout yet
+is checked out first, in the same place a review would check it out. The first checkout in
+a large repository can take some minutes. This works whether or not `notes_dir` is set.
+
+The editor is VS Code's `code` command unless `editor` under `[sessions]` names another. The
+app runs that command with the checkout's folder after it:
+
+```toml
+[sessions]
+editor = "codium"            # or "cursor", or "code --new-window"
+```
+
+- **It opens the checkout as it is.** A checkout that is already there is not brought up to
+  date first, because a session may be at work in it. Starting a review or a blank session
+  brings it up to date, as long as you have not changed it.
+- **Your changes are kept.** A checkout with uncommitted changes is never overwritten. The
+  next session on it is told that it was left at the commit it was on.
+- **Choose Restricted Mode unless you would run the pull request's code.** The first time
+  VS Code opens a folder, it asks whether you trust its authors. The pull request's author
+  decides what is in the checkout, `.vscode/` included, and trusting it lets that folder's
+  settings, tasks, and extensions act on it. VS Code treats a folder inside one you already
+  trust as trusted, without asking. A checkout from `checkouts_by_repo` inside a clone you
+  work in is one of those.
+
 ### Cost
 
 The first pass reports its exact cost when it ends, as Claude Code computes it. While it

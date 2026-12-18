@@ -12,6 +12,7 @@ import fnmatch
 import json
 import os
 import re
+import shlex
 import tomllib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -174,6 +175,7 @@ class SessionsConfig:
     max_running: int = 3
     post_reviews: bool = True                # put a finished first pass's draft on GitHub as a pending review
     terminal_theme: str = "auto"             # the terminal beside the list: 'auto' follows the desktop; 'dark' or 'light' stays
+    editor: str = "code"                     # the command a checkout is opened in, with the checkout's folder after it
     models: tuple[str, ...] = ("fable", "opus", "sonnet", "haiku")
     profiles: tuple[Profile, ...] = (Profile(name="review", label="Review"),)
     environments: tuple[Environment, ...] = ()
@@ -521,6 +523,7 @@ def _sessions(raw: dict, base_dir: Path, data_dir: Path, state_dir: Path) -> Ses
             "max_running": int,
             "post_reviews": bool,
             "terminal_theme": str,
+            "editor": str,
             "models": list,
         },
     )
@@ -553,6 +556,13 @@ def _sessions(raw: dict, base_dir: Path, data_dir: Path, state_dir: Path) -> Ses
         raise ConfigError("[sessions] max_running must be at least 1")
     if section.get("terminal_theme", "auto") not in ("auto", "dark", "light"):
         raise ConfigError("[sessions] terminal_theme must be 'auto', 'dark' or 'light'")
+    editor = section.get("editor", SessionsConfig.editor).strip()
+    try:
+        editor_words = shlex.split(editor)
+    except ValueError as error:
+        raise ConfigError(f"[sessions] editor cannot be read as a command: {error}") from None
+    if not editor_words:
+        raise ConfigError("[sessions] editor must name the command a checkout is opened in, such as \"code\"")
     models = tuple(section.get("models", SessionsConfig.models))
     for model in models:
         _check_model(model, "[sessions] models")
@@ -573,6 +583,7 @@ def _sessions(raw: dict, base_dir: Path, data_dir: Path, state_dir: Path) -> Ses
         max_running=section.get("max_running", SessionsConfig.max_running),
         post_reviews=section.get("post_reviews", SessionsConfig.post_reviews),
         terminal_theme=section.get("terminal_theme", SessionsConfig.terminal_theme),
+        editor=editor,
         models=models,
         profiles=profiles,
         environments=_environments(raw, base_dir),

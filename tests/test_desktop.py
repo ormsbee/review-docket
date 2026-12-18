@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import threading
+import time
 import types
 
 import pytest
@@ -4492,6 +4493,83 @@ def test_the_strip_says_where_the_pull_request_stands_as_the_server_says_it(qt, 
         window.release()
 
 
+class EditorServer(Answer):
+    """Answers the strip's questions as the app does, and the button that opens a checkout in your editor: with what
+    `refusal` says and 409 if it is set, as the app does when the pull request cannot be checked out."""
+
+    asked: list = []
+    refusal = ""
+    standing: dict = {}
+
+    def do_GET(self):  # noqa: N802 (http.server's naming)
+        self.body = json.dumps(self.standing).encode()
+        super().do_GET()
+
+    def do_POST(self):  # noqa: N802 (http.server's naming)
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        self.asked.append((self.path, self.headers.get("Accept")))
+        time.sleep(0.2)                                   # as long as opening the editor takes, more or less
+        body, kind = (
+            (self.refusal.encode(), "text/plain") if self.refusal else (json.dumps({"opened": "~/checkouts/pr-1"}).encode(), "application/json")
+        )
+        self.send_response(409 if self.refusal else 200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+@needs_qt
+def test_the_strips_editor_button_opens_the_checkout_and_says_why_if_it_cannot(qt, tmp_path, monkeypatch):
+    from review_docket import desktop
+    from review_docket.desktop import DocketWindow
+
+    warned = []
+    monkeypatch.setattr(desktop, "QMessageBox", types.SimpleNamespace(warning=lambda parent, title, text: warned.append(text)))
+    standing = {
+        "tracked": True, "lane": "your_turn", "reason": "r", "said": "s", "review": "",
+        "editor": "VS Code", "checkout": "~/checkouts/pr-1",
+    }
+    handler = type("Handler", (EditorServer,), {"asked": [], "standing": standing})
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    window = DocketWindow(f"http://127.0.0.1:{server.server_address[1]}", tmp_path)
+    button = window.open_editor
+    try:
+        window.resize(1600, 900)
+        window.show()
+        assert not button.isEnabled()                             # nothing on show: no checkout to open
+        window.show_row("PR1")
+        assert wait_for(lambda: button.toolTip() == "Open in VS Code: this pull request's checkout, ~/checkouts/pr-1")
+        assert button.isEnabled() and button.accessibleName() == "Open in VS Code"
+
+        # Greyed while the server opens it, so that it is opened once; then itself again.
+        button.click()
+        assert not button.isEnabled() and button.toolTip() == "Opening in VS Code…"
+        assert wait_for(button.isEnabled)
+        assert handler.asked == [("/pr/PR1/editor", "application/json")] and warned == []
+
+        # With no checkout yet, it says one is made first.
+        window._show_status({**standing, "checkout": None})
+        assert button.toolTip() == "Check out and open in VS Code: this pull request has no checkout yet, so one is made first"
+        # What went wrong is said in a box.
+        handler.refusal = "The pull request could not be checked out. git fetch failed"
+        button.click()
+        assert button.toolTip() == "Checking out and opening in VS Code…"
+        assert wait_for(lambda: warned == [handler.refusal]) and wait_for(button.isEnabled)
+
+        # Until the server says which editor, it is your editor; with nothing on show, greyed again.
+        window._show_status(None)
+        assert button.toolTip() == "Open this pull request's checkout in your editor"
+        window.put_panels_away()
+        assert not button.isEnabled()
+    finally:
+        window.close()
+        window.release()
+        server.shutdown()
+        server.server_close()
+
+
 def mark_at(window):
     """The middle of the Claude tab's mark, as its icon draws it: on a square 64 across, at the right."""
     return window.docks["claude"].icon().pixmap(64, 64).toImage().pixelColor(50, 32)
@@ -4664,7 +4742,7 @@ def test_the_server_saying_a_pull_request_has_a_review_brings_its_terminal_even_
 
 
 @needs_qt
-def test_the_strip_has_the_lists_button_then_the_words_then_the_reset_and_close_and_no_way_to_turn_panels_off(qt, tmp_path):
+def test_the_strip_has_the_lists_button_then_the_words_then_the_editor_reset_and_close_and_no_way_to_turn_panels_off(qt, tmp_path):
     from PySide6.QtWidgets import QFrame, QToolButton
 
     window = a_window(tmp_path)
@@ -4672,10 +4750,13 @@ def test_the_strip_has_the_lists_button_then_the_words_then_the_reset_and_close_
         strip = window.list_toggle.parentWidget().layout()
         order = [strip.itemAt(index).widget() for index in range(strip.count()) if strip.itemAt(index).widget()]
         at = order.index
-        assert at(window.list_toggle) < at(window.reason) < at(window.times) < at(window.reset_tabs) < at(window.close_panels)
-        # Those three are the strip's only buttons: there is no menu of panels to turn on and off one by one. The close
+        assert (
+            at(window.list_toggle) < at(window.reason) < at(window.times)
+            < at(window.open_editor) < at(window.reset_tabs) < at(window.close_panels)
+        )
+        # Those four are the strip's only buttons: there is no menu of panels to turn on and off one by one. The close
         # button puts them all away together.
-        assert window.strip.findChildren(QToolButton) == [window.list_toggle, window.reset_tabs, window.close_panels]
+        assert window.strip.findChildren(QToolButton) == [window.list_toggle, window.open_editor, window.reset_tabs, window.close_panels]
         assert not hasattr(window, "toggle") and not hasattr(window, "panels_button")
         # Nor any line between the list's button and the words.
         assert not [frame for frame in window.strip.findChildren(QFrame) if frame.frameShape() == QFrame.Shape.VLine]
@@ -4692,6 +4773,7 @@ def test_the_lists_button_is_drawn_as_the_reset_is_with_nothing_behind_it_for_be
         button = window.list_toggle
         # A square behind it only under the pointer, or pressed, as behind the reset.
         assert button.styleSheet() == window.reset_tabs.styleSheet() == window.close_panels.styleSheet() and ":checked" not in button.styleSheet()
+        assert window.open_editor.styleSheet() == button.styleSheet()
         on = button.grab().toImage()
         window.list_key.trigger()
         qt.processEvents()
@@ -4886,7 +4968,7 @@ def test_the_strip_is_as_tall_as_the_lists_top_bar_and_the_colour_of_its_page(qt
         # Its words are as big as the bar's, not as the list's age among them, the reason still in bold.
         assert window.reason.font().pixelSize() == window.times.font().pixelSize() == 15
         assert window.reason.font().bold() and not window.times.font().bold()
-        assert window.list_toggle.iconSize().height() < 50 and window.reset_tabs.iconSize() == window.close_panels.iconSize() == window.list_toggle.iconSize()
+        assert window.list_toggle.iconSize().height() < 50 and window.reset_tabs.iconSize() == window.close_panels.iconSize() == window.open_editor.iconSize() == window.list_toggle.iconSize()
 
         # The list's words made bigger or smaller: its bar is too, and the strip follows.
         window._set_zoom("list", 1.5)
@@ -4894,7 +4976,7 @@ def test_the_strip_is_as_tall_as_the_lists_top_bar_and_the_colour_of_its_page(qt
         assert window.reason.font().pixelSize() == window.times.font().pixelSize() == round(15 * 1.5)
         window._set_zoom("list", 0.25)
         assert wait_for(lambda: window.strip.height() == STRIP_LEAST)              # but never too short for its button
-        assert window.list_toggle.iconSize().height() <= STRIP_LEAST and window.reset_tabs.iconSize() == window.close_panels.iconSize() == window.list_toggle.iconSize()
+        assert window.list_toggle.iconSize().height() <= STRIP_LEAST and window.reset_tabs.iconSize() == window.close_panels.iconSize() == window.open_editor.iconSize() == window.list_toggle.iconSize()
         window._set_zoom("list", 1.0)
         assert wait_for(lambda: window.strip.height() == 50)
 

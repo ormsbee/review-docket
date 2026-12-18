@@ -20,10 +20,12 @@ from review_docket.sessions import (
     SessionStore,
     describe,
     draft_of,
+    editor_name,
     for_tab,
     foremost,
     render_prompt,
     review_file,
+    run_editor,
 )
 
 PR = PullRequest(
@@ -76,6 +78,7 @@ class World:
         self.local = []              # the sessions of yours on this machine that Claude Code lists, newest first
         self.posted = []
         self.post_outcome = Outcome(True, "Posted to GitHub as a pending review.")
+        self.edited = []             # (editor command, folder) for each checkout opened in the editor
         self.manager = SessionManager(
             self.config,
             prepare=self.prepare,
@@ -90,6 +93,7 @@ class World:
             spawn=lambda work, *args: work(*args),
             clock=lambda: self.now,
             post_review=self.post_review,
+            editor=lambda command, folder: self.edited.append((command, folder)),
         )
 
     def post_review(self, pr_id, draft, commit):
@@ -1560,3 +1564,82 @@ def test_the_sessions_you_could_connect_are_claude_codes_own_list(world):
     world.local = [LocalSession(MINE, "/work", "main", "Fix it", "2030-01-01T11:00:00Z")]
     assert world.manager.local_sessions() == world.local
     assert world.manager.local_sessions(most=0) == []
+
+
+# ------------------------------------------------------------ the editor
+
+def checked_out(tree):
+    """Make `tree` look like a checkout git made: a folder with .git in it."""
+    tree.mkdir(parents=True, exist_ok=True)
+    (tree / ".git").write_text("gitdir: elsewhere\n")
+    return tree
+
+
+def test_a_pull_request_with_no_checkout_is_checked_out_and_then_opened_in_the_editor(tmp_path):
+    world = World(tmp_path)
+    assert world.manager.checkout_of(PR) is None
+    opened = world.manager.open_in_editor(PR)
+    assert opened == world.config.checkouts_dir / "acme/widgets/pr-7"
+    assert world.prepared_in == [None]
+    assert world.edited == [("code", opened)]
+
+
+def test_a_checkout_that_is_there_already_is_opened_as_it_is(tmp_path):
+    world = World(tmp_path, sessions={"editor": "codium --new-window"})
+    tree = checked_out(world.config.checkouts_dir / "acme/widgets/pr-7")
+    assert world.manager.checkout_of(PR) == tree
+    assert world.manager.open_in_editor(PR) == tree
+    assert world.prepared_in == []           # not fetched or moved: a session may be at work in it
+    assert world.edited == [("codium --new-window", tree)]
+
+
+def test_a_repositorys_own_folder_is_where_its_checkouts_are_looked_for(tmp_path):
+    world = World(tmp_path, sessions={"checkouts_by_repo": {"acme/widgets": "tutor/checkouts"}})
+    tree = checked_out(tmp_path / "tutor/checkouts/pr-7")
+    assert world.manager.checkout_of(PR) == tree
+    world.manager.open_in_editor(SECRET)                  # another repository: the usual folder
+    assert world.prepared_in == [None]
+
+
+def test_the_checkout_a_session_works_in_is_the_one_opened_even_where_it_was_left_elsewhere(tmp_path):
+    world = World(tmp_path)
+    session = world.manager.start(PR)
+    # Made before checkouts_by_repo named another folder, say: checkout.prepare leaves it where it is.
+    elsewhere = checked_out(tmp_path / "older/pr-7")
+    world.manager.store.update(session.id, checkout=str(elsewhere))
+    assert world.manager.checkout_of(PR) == elsewhere
+    # One that has gone since is passed over, for where this app puts it.
+    elsewhere.joinpath(".git").unlink()
+    usual = checked_out(world.config.checkouts_dir / "acme/widgets/pr-7")
+    assert world.manager.checkout_of(PR) == usual
+
+
+def test_a_session_linked_from_another_pull_request_lends_it_no_checkout(tmp_path):
+    world = World(tmp_path)
+    session = world.manager.start(PR)
+    checked_out(Path(world.get(session.id).checkout))
+    other = replace(PR, id="PR8", number=8)
+    world.manager.store.link(session.id, other.id, "description")
+    assert [found.id for found in world.manager.store.for_pr(other.id)] == [session.id]
+    assert world.manager.checkout_of(other) is None
+
+
+def test_a_pull_request_that_cannot_be_checked_out_says_why_and_opens_nothing(tmp_path):
+    world = World(tmp_path)
+    world.checkout_error = "git fetch failed: the repository is gone"
+    with pytest.raises(SessionError, match="could not be checked out. git fetch failed"):
+        world.manager.open_in_editor(PR)
+    assert world.edited == []
+
+
+def test_the_editor_is_called_by_its_own_name_on_the_button(tmp_path):
+    assert editor_name("code") == "VS Code"
+    assert editor_name("/usr/bin/codium --new-window") == "VSCodium"
+    assert editor_name("cursor") == "Cursor"
+    assert editor_name("subl -n") == "subl"
+
+
+def test_an_editor_that_is_not_there_says_so(tmp_path):
+    with pytest.raises(SessionError, match="no command named no-such-editor-here"):
+        run_editor("no-such-editor-here", tmp_path)
+    run_editor("true", tmp_path)        # one that is there starts, and is waited for apart

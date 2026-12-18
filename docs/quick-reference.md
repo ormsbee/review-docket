@@ -69,6 +69,7 @@ Above the lanes, beside **Group by**:
 | Where | Picture | What it does |
 |---|---|---|
 | The strip over the panels, at its left end | A window with its side pane | Hides the list, and brings it back. |
+| The strip, before Reset tabs | `</>` | **Open in VS Code.** Opens the pull request's checkout in your editor, checking it out first if it has none yet. |
 | The strip, near its right end | A window with three tabs and an arrow going round | **Reset tabs.** Puts the pull request's panels back as tabs of one place, with your own tabs after them. |
 | The strip, at its right end | A cross | **Close panels.** Gives the list the whole window. Nothing is closed for good. |
 | After the last tab of a place | A plus | **New tab.** Opens a blank browser tab of your own there. |
@@ -98,6 +99,7 @@ box.
 | `c` | Show its Claude review, or the ways to start one |
 | `d` | Show its details |
 | `n` | Show your notes on it |
+| `e` | Open its checkout in your editor |
 | `p` | Pin it to the top of its lane, or unpin it |
 | `s` | Snooze it, or wake a snoozed one |
 | `m` | Move it to another lane |

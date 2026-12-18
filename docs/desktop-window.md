@@ -83,6 +83,13 @@ when you choose another row, so a half-written comment on GitHub is still there.
 row and the panels come back, with the divider where it was. Put the panels away before you
 quit, and the window opens next time with the list alone.
 
+**To open the pull request's checkout in your editor**, choose the button with `</>` on it,
+just before Reset tabs, or press `e` in the list. VS Code opens it in a window of its own,
+unless `editor` under `[sessions]` names another editor. Rest the pointer on the button to
+see where the checkout is. A pull request with no checkout yet is checked out first. The
+button is grayed until that is done, and if the checkout cannot be made, a box says why.
+See [Opening the checkout in your editor](claude.md#opening-the-checkout-in-your-editor).
+
 **The strip says where the pull request stands**, as its row in the list does, so you can
 still see it with the list put away: in bold, why it is where it is ("You started a review
 4 days ago and have not submitted it."), and then in words how long it has waited and when
