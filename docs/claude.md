@@ -162,13 +162,13 @@ few seconds while a session is at work, and within 15 seconds otherwise.
 
 ### Your notes in a review
 
-The notes you keep in a pull request's Notes panel (see
-[Your notes](using.md#your-notes)) are a file in the same folder as Claude's own notes for it,
-`pr-<number>-my-notes.md`, with a name like the ones Claude is asked to give its own. So
-every review's prompt ends, after the profile's prompt and before what any environment adds,
-with a line that says where they are, that Claude may read them, and that it must not change
-them. Ask in the terminal, "what do you make of my notes?", and it knows where to look. A
-profile's prompt can name the file itself as `{notes_file}`.
+The notes you keep in a pull request's Notes panel (see [Your
+notes](desktop-window.md#your-notes)) are a file in the same folder as Claude's own notes
+for it, `pr-<number>-my-notes.md`, with a name like the ones Claude is asked to give its
+own. So every review's prompt ends, after the profile's prompt and before what any
+environment adds, with a line that says where they are, that Claude may read them, and that
+it must not change them. Ask in the terminal, "what do you make of my notes?", and it knows
+where to look. A profile's prompt can name the file itself as `{notes_file}`.
 
 The line is a request, not a lock: a session in the notes folder can still write to the file.
 If it does while the Notes panel is open, the panel shows its version when you next come
@@ -212,7 +212,7 @@ use slash commands and skills.
   bringing another tab in front of the terminal, hides it and nothing more. Reloading it, or
   its pane being closed to make room, joins the same process again. It ends when you choose
   **End session** in its ⋯ menu, or when Claude Code exits. It ends too once its pull
-  request, merged or closed, leaves [Recently finished](using.md#recently-finished), unless
+  request, merged or closed, leaves [Recently finished](lanes.md#recently-finished), unless
   another pull request on your list has the same session.
 - **It keeps running when you close the app.** Claude carries on, mid-turn or waiting for
   you, and when the app starts again the session is still in its terminal, with what it
@@ -240,7 +240,7 @@ use slash commands and skills.
   it, Ctrl+W, F5, and Ctrl+R included. Shift+Enter starts a new line, Ctrl+Shift+C copies what is
   selected, and Ctrl+Shift+V pastes. Click the list to use its keys again. On a Mac, ⌘C
   copies, ⌘V pastes, keys with Control are Claude Code's, and ⌘W still closes the
-  panels: see [On a Mac](using.md#on-a-mac).
+  panels: see [On a Mac](desktop-window.md#on-a-mac).
 - **Its zoom is its own.** Ctrl with + or − while a terminal is on show sizes the
   terminals only, and is remembered like the others.
 - **Light or dark, as the desktop is.** The terminal follows the desktop from light to dark

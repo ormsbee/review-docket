@@ -57,8 +57,14 @@ without the desktop window, and adding it to your list of applications.
   on.
 - [Getting started](docs/getting-started.md): from installing it to a list of your pull
   requests in about fifteen minutes, and then turning Claude on if you want it.
-- [Using Review Docket](docs/using.md): the desktop window, the web app in a browser, the
-  lanes, and how pull requests are found and grouped into epics, stacks, and advisories.
+- [Quick reference](docs/quick-reference.md): every picture and key, on one page.
+- [Lanes](docs/lanes.md): the rules that put each pull request in its lane, and pinning,
+  snoozing, moving, and watching one.
+- [Using Review Docket](docs/using.md): the list's search and filters, how pull requests
+  are found and grouped into epics, stacks, and advisories, syncing, mentions, History, and
+  the web app in a browser.
+- [The desktop window](docs/desktop-window.md): a pull request's GitHub page, Claude
+  review, details, and your notes beside the list, and the window on a Mac.
 - [Claude in Review Docket](docs/claude.md): Claude's readings of conversations, and
   starting, watching, carrying on, and connecting Claude review sessions.
 - [Data and privacy](docs/data-and-privacy.md): where everything is kept, and how
@@ -73,7 +79,7 @@ without the desktop window, and adding it to your list of applications.
 This is the detail behind [Try it](#try-it).
 
 Review Docket is made and tested on Linux. It works on a Mac too, where the window has a
-Mac's keys, menu bar, and look (see [On a Mac](docs/using.md#on-a-mac)), but it is tried there
+Mac's keys, menu bar, and look (see [On a Mac](docs/desktop-window.md#on-a-mac)), but it is tried there
 less. It does not run on Windows: it runs Claude Code on a pseudo-terminal, which Windows
 does not have.
 
@@ -103,11 +109,11 @@ either:
 uv tool install "review-docket[desktop] @ git+https://github.com/ormsbee/review-docket" && review-docket init && review-docket launcher
 ```
 
-Then edit the configuration file to choose what to track (see below), and run
-`review-docket doctor`. Run the launcher from a terminal, not from uvx: the app starts the
-Review Docket it was installed from, and uvx's is cleared away with uv's cache. It records
-where the configuration file is and your terminal's `PATH`, so run it again if either
-changes; [Using Review Docket](docs/using.md#the-desktop-window) has the rest.
+Then edit the configuration file to choose what to track (see below), and run `review-docket
+doctor`. Run the launcher from a terminal, not from uvx: the app starts the Review Docket it
+was installed from, and uvx's is cleared away with uv's cache. It records where the
+configuration file is and your terminal's `PATH`, so run it again if either changes; [The
+desktop window](docs/desktop-window.md#in-your-list-of-applications) has the rest.
 
 To work on it, run it from a clone instead:
 

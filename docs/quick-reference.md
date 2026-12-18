@@ -1,0 +1,137 @@
+# Quick reference
+
+Every picture and key in Review Docket, on one page. In the app, rest the pointer on a
+picture and it says what it does, and press `?` for the keys.
+
+## Lanes
+
+A row's marker has two cells. The left cell is you, the right cell is them, and a filled
+cell has the next move. [Lanes](lanes.md) has the rules.
+
+| Marker | Lane | Meaning |
+|---|---|---|
+| <img src="pictures/legend/your-turn.png" width="30" height="26" alt="Two cells, the left one filled."> | Your turn | Someone is waiting on you. |
+| <img src="pictures/legend/ready-to-merge.png" width="30" height="26" alt="Two cells, both filled green."> | Ready to merge | Approved and passing. It only needs merging. |
+| <img src="pictures/legend/their-turn.png" width="30" height="26" alt="Two cells, the right one filled."> | Their turn | You are waiting on the author, or on reviewers. |
+| <img src="pictures/legend/blocked.png" width="30" height="26" alt="Two cells, both hatched."> | Blocked | Waiting on someone outside the review. |
+| <img src="pictures/legend/not-started.png" width="30" height="26" alt="Two cells, both empty."> | Not started | Review has not begun. |
+| <img src="pictures/legend/stalled.png" width="30" height="26" alt="Two cells, both empty, with dotted edges."> | Stalled | Nobody has acted on it for four weeks. |
+| <img src="pictures/legend/merged.png" width="30" height="26" alt="GitHub's picture of a merged pull request, in purple."> | Recently finished | Merged. It stays on the list for a day. |
+| <img src="pictures/legend/closed.png" width="30" height="26" alt="GitHub's picture of a closed pull request, in red."> | Recently finished | Closed without merging. It stays for a day too. |
+
+## On a row
+
+| Picture | What it is |
+|---|---|
+| <img src="pictures/legend/your-turn.png" width="30" height="26" alt="Two cells, the left one filled."> | **The lane marker**, at the left end. Choose it, or press `m`, to move the row to another lane. |
+| <img src="pictures/legend/binoculars.png" width="30" height="26" alt="Binoculars."> | **Binoculars**, before the row's sentence: you only watch this pull request. You are neither its author nor one of its reviewers. |
+| <img src="pictures/legend/snooze.png" width="30" height="26" alt="Zz."> | **Snooze** (`s`). Sets the row aside at the foot of its lane for a week, or until someone next acts on it. Choose it again to wake the row. |
+| <img src="pictures/legend/pin.png" width="30" height="26" alt="A pushpin."> | **Pin** (`p`). Keeps the row at the top of its lane, and out of Stalled. |
+| <img src="pictures/legend/clear.png" width="30" height="26" alt="A check."> | **Clear**, where Snooze would be on a row in Recently finished. Takes the row off the list for good. |
+
+Pin and Snooze are outlined when off and colored when on.
+
+| Words | Meaning |
+|---|---|
+| `2d \| 4h` | How long the pull request has waited, then how long since a person last acted on it. One time alone means the two are the same, and `?` is a wait the app cannot tell. |
+| checks pass, checks fail, checks running | What GitHub's status checks say. |
+| checks disabled | The pull request is in a security advisory's private fork, where GitHub runs no checks. |
+| draft, merge conflicts | What GitHub says of the pull request. |
+| moved by you | You chose this lane. It holds until someone next acts on the pull request. |
+| unsure | The rules cannot tell whether the author is finished. |
+| Claude's reading | The lane or the sentence comes from Claude's reading of the conversation. Rest the pointer on it for what the rules alone say. |
+| snooze ended | Its snooze ran out, and nothing has happened to it since. |
+| Waiting on, and names | In Blocked: who or what the pull request waits on. |
+| leaves in 22h, kept by your pin | In Recently finished: when the row leaves the list. |
+| Review | Starts a Claude review, and lets you choose how. It is there once reviews are on. |
+| Reviewing, Review ready, Input needed, and the like, with a cost | The row's Claude session, and what all its sessions have cost. [Claude reviews](claude.md#claude-reviews) has what each label means. |
+
+## The top bar
+
+| Picture | What it is |
+|---|---|
+| <img src="pictures/legend/sync.png" width="30" height="26" alt="Two arrows going round."> | **Sync now.** Fetches your pull requests from GitHub. It turns while a sync runs. Before it is the age of the list ("now", "4m"): choose the age for the details of the last sync. |
+| <img src="pictures/legend/usage.png" width="30" height="26" alt="A dial with its needle."> | **Claude usage**, with Claude on. The dial turns amber from 75% of a limit of your Claude plan, and red at a limit. Choose it for the figures. |
+| <img src="pictures/legend/mentions.png" width="30" height="26" alt="An at sign."> | **Mentions** (`@`). Where you were mentioned lately, on pull requests and on issues, with a count of the new ones. |
+| <img src="pictures/legend/history.png" width="30" height="26" alt="A clock with an arrow going back round it."> | **History** (`h`). What happened to your pull requests, one day at a time. |
+| <img src="pictures/legend/names-masked.png" width="30" height="26" alt="An eye struck through."> | **Names masked.** Sensitive pull requests are on the list with their names masked. Choose it to show them. |
+| <img src="pictures/legend/names-shown.png" width="30" height="26" alt="An eye."> | **Names shown.** Choose it to mask them again. |
+
+Above the lanes, beside **Group by**:
+
+| Picture | What it is |
+|---|---|
+| <img src="pictures/legend/expand-all.png" width="30" height="26" alt="Two chevrons pointing apart."> | **Expand all.** Opens every lane and group. Snoozed rows stay folded away. |
+| <img src="pictures/legend/collapse-all.png" width="30" height="26" alt="Two chevrons pointing together."> | **Collapse all.** Closes every lane, group, and fold. |
+
+## In the desktop window
+
+| Where | Picture | What it does |
+|---|---|---|
+| The strip over the panels, at its left end | A window with its side pane | Hides the list, and brings it back. |
+| The strip, near its right end | A window with three tabs and an arrow going round | **Reset tabs.** Puts the pull request's panels back as tabs of one place. |
+| The strip, at its right end | A cross | **Close panels.** Gives the list the whole window. Nothing is closed for good. |
+| Over the GitHub panel | Arrows, a house, and the address | Back, forward, reload, and home, which goes to the pull request's own page. |
+| Over the GitHub panel, after the address | A box with an arrow going out of it | **Open in browser.** Hands the page to your usual browser. |
+| The Claude tab | A mark that pulses | Claude is at work. |
+| The Claude tab | A dot in the highlight color | Review ready, Input needed, or Finished: something is there for you. |
+| The Claude tab | An amber ring, or a red dot | Stuck?, or Failed. |
+| A row's right edge | A bar | The row's panels are on show. A fainter bar means its panes are kept open. |
+
+[The desktop window](desktop-window.md) has the rest.
+
+## Keys
+
+### In the list
+
+The single-letter keys work while the list has the keyboard and you are not typing in a
+box.
+
+| Key | What it does |
+|---|---|
+| `j` `k` | Move down and up the list |
+| `Enter` or `o` | Open the selected pull request, with the panel it was last on in front |
+| `g` | Show its GitHub page |
+| `c` | Show its Claude review, or the ways to start one |
+| `d` | Show its details |
+| `n` | Show your notes on it |
+| `p` | Pin it to the top of its lane, or unpin it |
+| `s` | Snooze it, or wake a snoozed one |
+| `m` | Move it to another lane |
+| `/` | Go to the search box |
+| `@` | Show where you were mentioned |
+| `h` | Show History |
+| `?` | Show the keys |
+| `Esc` | Close what is open over the list |
+
+In the lists of mentions and of History, `j` and `k` move between entries. In History, `←`
+and `→` go to the days before and after, `/` goes to its search box, and `↓` goes from the
+box to the first pull request it found.
+
+### In the desktop window
+
+| Linux | Mac | What it does |
+|---|---|---|
+| `Ctrl` `+`, `Ctrl` `-` | `⌘` `+`, `⌘` `−` | Zoom the side you last clicked in |
+| `Ctrl` `0` | `⌘` `0` | Put that side back to its usual size |
+| `F9` | `⌃` `⌘` `S` | Hide the list, and bring it back |
+| `Ctrl` `W` | `⌘` `W` | Close the panels |
+| `Alt` `←`, `Alt` `→` | `⌘` `[`, `⌘` `]` | Go back and forward in the GitHub panel |
+| `F5` or `Ctrl` `R` | `⌘` `R` | Reload the GitHub panel |
+| `Alt` `Home` | `⇧` `⌘` `H` | Take the GitHub panel back to the pull request's own page |
+| `Ctrl` `L` | `⌘` `L` | Go to the GitHub panel's address, to type one in |
+| `Ctrl` `F` | `⌘` `F` | Find in the GitHub page |
+| `Ctrl` `S` | `⌘` `S` | In your notes: save at once |
+| | `⌘` `,` | Open your configuration file |
+
+### In a Claude terminal
+
+| Linux | Mac | What it does |
+|---|---|---|
+| `Shift` `Enter` | `Shift` `Enter` | Start a new line in what you are writing |
+| `Ctrl` `Shift` `C` | `⌘` `C` | Copy what is selected |
+| `Ctrl` `Shift` `V` | `⌘` `V` | Paste |
+
+Every other key goes to Claude Code while a terminal has the keyboard. On Linux that
+includes `Ctrl` `W` and `F5`. On a Mac, `⌘` `W` still closes the panels. Click the list to
+use its keys again.

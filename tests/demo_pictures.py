@@ -11,6 +11,10 @@ again after a change to how the app looks.
 
 The GitHub panel is never opened. The demo's pull requests are made up, so GitHub's page for one
 of their numbers would be some other pull request's.
+
+The small pictures in docs/pictures/legend, which the quick reference shows, are not of the demo:
+each is one marker or button drawn by the app's own template and stylesheet, on a page of its own,
+since the demo has no row that is watched, say, or masked.
 """
 
 from __future__ import annotations
@@ -33,7 +37,35 @@ SCALE = 2                                      # device pixels to each of the wi
 ALONE = (1180, 1400)                           # the window with the list alone, tall enough for every lane
 BESIDE = (1600, 960)                           # and with a pull request beside the list
 SETTLE = 2500                                  # milliseconds for a page to finish drawing
-PICTURES = ("list.png", "row.png", "window.png")
+# The quick reference's small pictures: each file's name, and what draws it. A lane's marker and a picture are the
+# macros of those names in templates/_parts.html; "finished" is the mark a merged or closed row has for a marker.
+LEGEND = {
+    "your-turn": ("court", "your_turn"), "ready-to-merge": ("court", "ready"), "their-turn": ("court", "their_turn"),
+    "blocked": ("court", "blocked"), "not-started": ("court", "not_started"), "stalled": ("court", "stalled"),
+    "merged": ("finished", "merged"), "closed": ("finished", "closed"),
+    "binoculars": ("icon", "binoculars"), "snooze": ("icon", "snooze"), "pin": ("icon", "pin"),
+    "clear": ("icon", "check"), "sync": ("icon", "sync"), "usage": ("icon", "gauge"),
+    "mentions": ("icon", "mention"), "history": ("icon", "history"), "names-shown": ("icon", "eye"),
+    "names-masked": ("icon", "eye-off"), "expand-all": ("icon", "expand-all"), "collapse-all": ("icon", "collapse-all"),
+}
+CELL = (30, 26)                                # the room each of them is given, in the page's pixels
+PICTURES = ("list.png", "row.png", "window.png", *(f"legend/{name}.png" for name in LEGEND))
+
+LEGEND_PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="/static/app.css">
+<style>
+  body { margin: 12px; display: flex; flex-wrap: wrap; gap: 12px; }
+  .cell { display: inline-flex; align-items: center; justify-content: center; width: %dpx; height: %dpx; color: var(--ink); }
+  .cell > * { margin: 0; }
+</style></head><body>%s</body></html>
+"""
+
+FIND_CELLS = """
+JSON.stringify(Object.fromEntries([...document.querySelectorAll('.cell')].map((cell) => {
+  const box = cell.getBoundingClientRect();
+  return [cell.id, {x: box.x, y: box.y, width: box.width, height: box.height}];
+})))
+"""
 
 FIND_ROW = """
 (() => {
@@ -99,7 +131,8 @@ def take(base: str, home: Path, out: Path, dark: bool = True) -> int:
         XDG_DATA_HOME=str(home / "data"),
         XDG_CONFIG_HOME=str(home / "config"),
     )
-    from PySide6.QtCore import QRect, QTimer
+    from PySide6.QtCore import QRect, QTimer, QUrl
+    from PySide6.QtWebEngineWidgets import QWebEngineView
     from PySide6.QtWidgets import QApplication
 
     from review_docket import desktop
@@ -112,6 +145,7 @@ def take(base: str, home: Path, out: Path, dark: bool = True) -> int:
     window.remember = False               # a layout made for the pictures is nobody's to keep
     window.resize(*ALONE)
     window.show()
+    legend = QWebEngineView()             # a page of its own for the quick reference's small pictures
     taken: list[str] = []
     started = False
 
@@ -145,6 +179,19 @@ def take(base: str, home: Path, out: Path, dark: bool = True) -> int:
     def beside() -> None:
         save(window.grab(), "window.png")
         window.close()
+        legend.resize(640, 240)
+        legend.show()
+        legend.loadFinished.connect(lambda _ok: QTimer.singleShot(SETTLE, lambda: legend.page().runJavaScript(FIND_CELLS, cells)))
+        legend.setHtml(legend_page(), QUrl(base + "/"))
+
+    def cells(answer) -> None:
+        whole = legend.grab()
+        ratio = whole.devicePixelRatio()
+        (out / "legend").mkdir(exist_ok=True)
+        for name, box in json.loads(answer or "{}").items():
+            crop = QRect(round(box["x"] * ratio), round(box["y"] * ratio), round(box["width"] * ratio), round(box["height"] * ratio))
+            save(whole.copy(crop), f"legend/{name}.png")
+        legend.close()
         app.quit()
 
     def loaded(_ok: bool) -> None:
@@ -163,6 +210,20 @@ def take(base: str, home: Path, out: Path, dark: bool = True) -> int:
     if missing:
         print(f"Not taken: {', '.join(missing)}", file=sys.stderr)
     return code or (1 if missing else 0)
+
+
+def legend_page() -> str:
+    """A page with each of the quick reference's small pictures in a cell of its own, drawn by the app's own macros."""
+    from jinja2 import Environment, PackageLoader
+
+    parts = Environment(loader=PackageLoader("review_docket"), autoescape=True).get_template("_parts.html").module
+    drawn = {
+        "court": parts.court,
+        "icon": parts.icon,
+        "finished": lambda how: f'<span class="finished-mark is-{how}">{parts.icon("pr-" + how)}</span>',
+    }
+    cells = "".join(f'<span class="cell" id="{name}">{drawn[kind](what)}</span>' for name, (kind, what) in LEGEND.items())
+    return LEGEND_PAGE % (*CELL, cells)
 
 
 def dark_palette():

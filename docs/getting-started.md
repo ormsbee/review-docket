@@ -198,7 +198,7 @@ Three more things you may see on a row:
   top bar. See [Sensitive pull requests](data-and-privacy.md#sensitive-pull-requests).
 
 If a row is in a lane you did not expect, its sentence is the place to start, and its
-details (press `d`) show what the sentence rests on. [Lanes](using.md#lanes) has the rules
+details (press `d`) show what the sentence rests on. [Lanes](lanes.md) has the rules
 in full.
 
 ## 5. Work through it
@@ -208,7 +208,7 @@ opens beside the list with four tabs: **GitHub**, **Claude**, **Details**, and *
 Review it in the GitHub tab as you would in a browser. A few seconds after you submit a
 review, comment, or merge there, the row moves to the lane it now belongs in: merged, to
 Recently finished. The Notes tab is for whatever you want to remember as you review, saved
-as you type: see [Your notes](using.md#your-notes).
+as you type: see [Your notes](desktop-window.md#your-notes).
 
 ![A pull request open beside the list, with its Details tab in front.](pictures/window.png)
 
@@ -232,8 +232,8 @@ watching), or to one epic, repository, person, label, or type of change. **Group
 the lanes, gathers each lane's rows by epic, stack, advisory, label, or repository.
 
 Each pull request you open comes back as you left it, a half-written comment included, so
-moving between them costs nothing. [The desktop window](using.md#the-desktop-window) says
-what else the window can do.
+moving between them costs nothing. [The desktop window](desktop-window.md) says what else
+the window can do.
 
 ## 6. Turn Claude on, if you want it
 
@@ -309,8 +309,12 @@ profile, or add your own, to make reviews read like yours. See
 ## Where to go next
 
 - [Why Review Docket](why.md): the problem it was made for, and the ideas it is built on.
-- [Using Review Docket](using.md): the desktop window, mentions, History, the lanes' rules,
-  and how pull requests are grouped into epics, stacks, and advisories.
+- [Quick reference](quick-reference.md): every picture and key, on one page.
+- [Lanes](lanes.md): the rules that put each pull request in its lane, and pinning,
+  snoozing, moving, and watching one.
+- [Using Review Docket](using.md): search and filters, mentions, History, syncing, and how
+  pull requests are grouped into epics, stacks, and advisories.
+- [The desktop window](desktop-window.md): everything the window can do.
 - [Claude in Review Docket](claude.md): readings and reviews in full.
 - [Data and privacy](data-and-privacy.md): where everything is kept, and how sensitive pull
   requests are kept to this machine.

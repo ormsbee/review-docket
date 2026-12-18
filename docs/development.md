@@ -31,6 +31,12 @@ the app as it is on a dark desktop, or on a light one with `--light`. The GitHub
 in none of them: the demo's pull requests are made up, so GitHub's page for one of their
 numbers would be some other pull request's.
 
+It also writes the quick reference's small pictures, of each lane's marker and each button,
+to `docs/pictures/legend/`. Those are not of the demo. Each is drawn by the app's own
+template and stylesheet on a page of its own, so a marker or a button that changes in the
+app changes in the quick reference when the pictures are taken again. A new one needs a
+line in `LEGEND`, at the top of the script, and a row in `docs/quick-reference.md`.
+
 The tests point `XDG_CONFIG_HOME` and `XDG_DATA_HOME` at temporary folders
 (`tests/conftest.py`), so they never read your configuration or write to your data. The
 desktop window's tests are skipped unless the `desktop` extra is installed
