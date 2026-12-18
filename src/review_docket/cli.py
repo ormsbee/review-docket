@@ -612,16 +612,21 @@ def who_is_serving(port: int) -> str | None:
 class BackgroundServer:
     """The web app, served from a thread of this process for as long as the process wants it."""
 
-    def __init__(self, server, thread: threading.Thread) -> None:
+    def __init__(self, server, thread: threading.Thread, closing=None) -> None:
         self.server = server
         self.thread = thread
+        self.closing = closing         # the app's own word that it is closing: see web.create_app
 
     def stop(self, wait: float = 20.0) -> None:
         """Stop serving, and wait while the app winds down: it lets go of its terminals, and any reading ends.
 
         Without the wait the process would exit around a server still shutting down,
-        and what the app does on its way out would be cut off.
+        and what the app does on its way out would be cut off. The app hears first that
+        it is closing: the server waits for the requests under way, for a few seconds at
+        most and then cutting them off, and one waiting out a sync gives up at once.
         """
+        if self.closing is not None:
+            self.closing()
         self.server.should_exit = True
         self.thread.join(wait)
 
@@ -633,9 +638,9 @@ def serve_in_background(config: Config, port: int, background_sync: bool) -> Bac
     from .web import create_app
 
     # Loopback only, as with `serve`: the cache can hold sensitive pull requests.
+    app = create_app(config, background_sync=background_sync)
     server = uvicorn.Server(uvicorn.Config(
-        create_app(config, background_sync=background_sync), host="127.0.0.1", port=port, log_level="warning",
-        timeout_graceful_shutdown=5,
+        app, host="127.0.0.1", port=port, log_level="warning", timeout_graceful_shutdown=5,
     ))
     thread = threading.Thread(target=server.run, daemon=True, name="review-docket-server")
     thread.start()
@@ -645,7 +650,7 @@ def serve_in_background(config: Config, port: int, background_sync: bool) -> Bac
     if not server.started:
         server.should_exit = True
         raise ConfigError(f"The app's own server did not start on port {port}.")
-    return BackgroundServer(server, thread)
+    return BackgroundServer(server, thread, closing=app.state.closing)
 
 
 def run_list(

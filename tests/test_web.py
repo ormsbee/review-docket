@@ -590,6 +590,93 @@ def wait_until(condition, seconds: float = 5) -> bool:
     return condition()
 
 
+def test_a_fetch_waiting_behind_a_sync_gives_up_as_the_app_begins_to_close(site):
+    """The window's server waits for requests under way before it closes. One fetching a pull request again would wait
+    out the sync before it, so it gives up instead, as the server begins to close, and says so."""
+    from review_docket import synclog
+
+    _, config, _ = site
+    asked = []
+    client, manager = refreshing(config, lambda pr_id: asked.append(pr_id) or True)
+    manager._github.acquire()                           # a sync under way, writing GitHub's answers
+    answers = []
+    waiting = threading.Thread(target=lambda: answers.append(client.post("/refresh", data={"repo": CORE, "number": "1"})))
+    try:
+        waiting.start()
+        waiting.join(0.3)
+        assert not answers                              # behind the sync, as ever
+        began = time.monotonic()
+        client.app.state.closing()                      # the server begins to close
+        waiting.join(5)
+        assert answers and time.monotonic() - began < 1
+        assert answers[0].status_code == 503 and "closing" in answers[0].text
+        # Nothing was fetched, so nothing is in the log, and nothing changed for the pages to show.
+        assert asked == [] and manager.generation == 0
+        conn = db.connect(config.cache_db_path)
+        try:
+            assert not [attempt for attempt in synclog.recent(conn) if attempt.job == "refresh"]
+        finally:
+            conn.close()
+        # Asked once the app is closing, it gives up at once, whether or not a sync is under way.
+        manager._github.release()
+        assert client.post("/refresh", data={"repo": CORE, "number": "1"}).status_code == 503 and asked == []
+    finally:
+        if manager._github.locked():
+            manager._github.release()
+        waiting.join(5)
+
+
+def test_the_windows_server_closes_at_once_though_a_fetch_waits_behind_a_sync(site, monkeypatch, caplog):
+    """Stopped as the window closes, the server waits for requests under way, for five seconds at most, and then cuts
+    them off, with a traceback for each in the window's terminal. A fetch waiting behind a sync gives up first."""
+    import socket
+
+    import httpx
+
+    from review_docket import cli
+
+    _, config, _ = site
+    held = []
+
+    class Syncing(SyncManager):
+        """The app's own, with a sync under way from the start: nothing is ever fetched from GitHub here."""
+
+        def __init__(self, *args, **options):
+            super().__init__(*args, **options)
+            self._github.acquire()
+            held.append(self)
+
+    monkeypatch.setattr(web, "SyncManager", Syncing)
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    server = cli.serve_in_background(config, port, background_sync=False)
+    answers = []
+
+    def post() -> None:
+        try:
+            answers.append(httpx.post(f"http://127.0.0.1:{port}/refresh", data={"repo": CORE, "number": "1"}, timeout=30))
+        except httpx.HTTPError as error:
+            answers.append(error)
+
+    waiting = threading.Thread(target=post)
+    try:
+        waiting.start()
+        waiting.join(0.5)
+        assert held and not answers                     # waiting behind the sync
+    finally:
+        began = time.monotonic()
+        server.stop()
+        stopped_in = time.monotonic() - began
+        waiting.join(5)
+        for manager in held:
+            manager._github.release()
+    assert stopped_in < 2, f"the server took {stopped_in:.1f}s to stop"
+    assert not server.thread.is_alive()
+    assert len(answers) == 1 and getattr(answers[0], "status_code", None) == 503
+    assert "Exception in ASGI application" not in caplog.text
+
+
 # ------------------------------------------------------ a pull request's notes
 
 FETCH = {"X-Requested-With": "fetch", "Accept": "application/json"}

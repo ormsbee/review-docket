@@ -223,9 +223,10 @@ like the others, so you can drag one beside GitHub, or anywhere else.
   (6.12.0 at present) until the library catches up.
 - **It serves itself, and only while it is open.** The window runs the web app on a thread
   of its own, and quitting stops it, and any reading Claude is doing, which picks up again
-  in a later pass. Claude sessions carry on: a review whose first pass is still running, and
-  a session in a terminal, mid-turn or waiting for you. The window takes them up again the
-  next time it opens.
+  in a later pass. A pull request waiting behind a sync to be fetched again (see [The GitHub
+  panel](#the-github-panel)) is not waited for: the next sync fetches it. Claude sessions
+  carry on: a review whose first pass is still running, and a session in a terminal,
+  mid-turn or waiting for you. The window takes them up again the next time it opens.
 - **It takes over from `serve`.** A `review-docket serve` left running over the same data,
   on the window's port or any other, is asked to stop, and the window serves in its place.
   Two servers over the same data would each sync, have Claude read, and watch the reviews,

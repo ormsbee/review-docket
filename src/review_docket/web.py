@@ -81,6 +81,7 @@ SECURITY_HEADERS = {
 TERMINAL_CSP = SECURITY_HEADERS["Content-Security-Policy"].replace("style-src 'self'", "style-src 'self' 'unsafe-inline'")
 TYPED_AT_ONCE = 1_000_000      # bytes: the most one message from the page may type into a terminal
 NOTES_BODY_MOST = 12_000_000   # bytes: the most a save of a pull request's notes may send, as the form encodes it
+STOP_CHECK = 0.1               # seconds: how often a fetch waiting behind a sync looks whether the app is closing
 
 
 class SyncManager:
@@ -139,24 +140,27 @@ class SyncManager:
                 return False
         return self._enqueue(("sync", full, cause or ("change" if again else "schedule")), behind=again)
 
-    def refresh(self, pr_id: str) -> bool:
+    def refresh(self, pr_id: str) -> bool | None:
         """Fetch one pull request from GitHub again, now, and say whether that changed anything the pages show.
 
         It runs on the caller's thread rather than waiting its turn behind the queued jobs, as a reading
         pass can take minutes. It does wait for a sync that is running, which writes the same rows. Once
-        done, it counts as a job that has ended. Whatever went wrong is raised.
+        done, it counts as a job that has ended. Whatever went wrong is raised. None if the app is
+        closing, before or while it waits: nothing is fetched then (see stop).
         """
         started, clock = db.utc_now(), time.monotonic()
         traffic = None
         try:
-            with self._github:
-                if self._stop.is_set():
-                    return False
+            if not self._wait_for_github():
+                return None
+            try:
                 self._traffic = None
                 try:
                     changed = self._run_refresh(pr_id)
                 finally:
                     traffic = self._traffic
+            finally:
+                self._github.release()
         except Exception as error:
             self._log("refresh", "github", started, clock, traffic, error=str(error) or error.__class__.__name__)
             raise
@@ -171,6 +175,21 @@ class SyncManager:
         if changed and self.config.ai.after_sync:
             self.start_read(only=pr_id, cause="after-change")      # as after a sync: what changed is read again
         return changed
+
+    def _wait_for_github(self) -> bool:
+        """Take the lock a sync holds while it writes GitHub's answers, waiting for one under way to finish.
+
+        Not once the app is closing. The server waits for requests under way before it closes, and one
+        waiting out a sync, which takes a while, would keep the window from closing for as long as the
+        server waits. So it gives up then, without the lock, and says so.
+        """
+        while not self._github.acquire(timeout=STOP_CHECK):
+            if self._stop.is_set():
+                return False
+        if self._stop.is_set():
+            self._github.release()
+            return False
+        return True
 
     def start_read(self, *, only: str | None = None, force: bool = False, cause: str = "you") -> bool:
         """Queue a reading pass: every pull request that has changed, or just one."""
@@ -351,7 +370,8 @@ class SyncManager:
         """Stop for good, as the app closes: no more syncs, nothing queued, and no more reading.
 
         A sync under way is left to finish or be cut off with the process: what it
-        writes is written whole or not at all.
+        writes is written whole or not at all. A pull request waiting to be fetched
+        again behind it is not fetched (see refresh).
         """
         with self._lock:
             self._stop.set()
@@ -498,6 +518,10 @@ def create_app(
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
+    # For the server to call as it begins to close, before it waits for the requests under way: no more jobs, and a
+    # pull request waiting behind a sync to be fetched again gives up rather than keep it waiting (see SyncManager.refresh).
+    # The window's server calls it (see cli.BackgroundServer). Closing calls it again, which does no harm.
+    app.state.closing = manager.stop
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
@@ -1631,6 +1655,8 @@ def create_app(
             changed = await run_in_threadpool(manager.refresh, row["id"])
         except Exception as error:  # noqa: BLE001 - said to the window, which leaves it to the next sync
             return PlainTextResponse(f"Could not fetch it from GitHub: {str(error) or error.__class__.__name__}", status_code=502)
+        if changed is None:
+            return PlainTextResponse("Review Docket is closing: it was not fetched.", status_code=503)
         return JSONResponse({"tracked": True, "id": row["id"], "changed": changed})
 
     @app.post("/read")
