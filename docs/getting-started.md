@@ -149,9 +149,11 @@ in full.
 ## 5. Work through it
 
 In the desktop window, press `Enter` on a row, or choose its title, and the pull request
-opens beside the list with three tabs: **GitHub**, **Claude**, and **Details**. Review it in
-the GitHub tab as you would in a browser. A few seconds after you submit a review, comment,
-or merge there, the row moves to the lane it now belongs in: merged, to Recently finished.
+opens beside the list with four tabs: **GitHub**, **Claude**, **Details**, and **Notes**.
+Review it in the GitHub tab as you would in a browser. A few seconds after you submit a
+review, comment, or merge there, the row moves to the lane it now belongs in: merged, to
+Recently finished. The Notes tab is for whatever you want to remember as you review, saved
+as you type: see [Your notes](using.md#your-notes).
 
 <!-- Picture: a pull request open beside the list, with its GitHub tab in front. -->
 
@@ -161,7 +163,7 @@ The list is made to be worked from the keyboard:
 |---|---|
 | `j` `k` | Move down and up the list |
 | `Enter` | Open the selected pull request |
-| `g` `c` `d` | Show its GitHub page, its Claude review, its details |
+| `g` `c` `d` `n` | Show its GitHub page, its Claude review, its details, your notes on it |
 | `p` | Pin it to the top of its lane |
 | `s` | Snooze it: set it aside for a week, or until someone next acts on it |
 | `m` | Move it to another lane, which holds until someone next acts on it |
