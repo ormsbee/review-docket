@@ -39,7 +39,7 @@ for how many), and open and outlined while they are shown. Click it to switch be
 machine that should not fetch them at all.
 
 Grouping by advisory keeps to the same rule. While names are masked, each advisory's group
-is headed "Security advisory 1", "Security advisory 2" and so on, and nothing in the page
+is headed "Security advisory 1", "Security advisory 2", and so on, and nothing in the page
 carries the advisory's ID. An advisory has the same number in every lane.
 
 A masked row's GitHub link still opens the pull request's own page. It goes by way of this

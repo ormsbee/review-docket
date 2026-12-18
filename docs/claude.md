@@ -143,7 +143,7 @@ to, and submit or discard.
 | Idle | The session is there to carry on, nothing is going on in it, and there is nothing new to look at: you have looked at what Claude last finished, it is a blank session, it is a session of yours from elsewhere, or you said one that read Stuck? was not. Point at it to see which. |
 | Stopped, Failed | Nothing is waiting. Click a failed one for why. |
 
-Review ready, Input needed and Finished are in your theme's highlight color, and count
+Review ready, Input needed, and Finished are in your theme's highlight color, and count
 toward "ready for you" over the list. When a pull request has several sessions, the row shows one
 that is in motion first, then one that is waiting on you or that you have not looked at, then the
 newest.
@@ -155,7 +155,7 @@ is what all the pull request's sessions have cost together: "$3.20" as Claude Co
 **In the desktop window, the Claude tab says it too,** for the session the row shows, so you can
 tell from GitHub or the details when to switch. A mark before the tab's name pulses while Claude
 is at work (Checking out, Reviewing, Working). It is a dot in the row's highlight color for
-Review ready, Input needed and Finished, an amber ring for Stuck?, and a red dot for Failed. Idle
+Review ready, Input needed, and Finished, an amber ring for Stuck?, and a red dot for Failed. Idle
 and Stopped have none. While you can see the Claude panel, it does not pulse, since the terminal
 shows Claude at work. Point at the tab for the row's words. The tab hears of a change within a
 few seconds while a session is at work, and within 15 seconds otherwise.
@@ -195,12 +195,12 @@ you are in its terminal is seen as it ends.
 Click a row's session button, bring its **Claude** panel to the front, or press `c`, and Claude Code
 resumes that session in a terminal: the pull request's Claude panel in the desktop window, or
 a window of its own from a browser. It is the same Claude Code you would get from `claude --resume` in a terminal
-window, started in the notes folder with the model, effort and permissions of the first
+window, started in the notes folder with the model, effort, and permissions of the first
 pass. You can read what the first pass wrote, answer it, approve what it asks for, and
 use slash commands and skills.
 
 - **Claude works on the checkout's files, and takes nothing else from it.** The session can
-  read, change and run what is in the checkout. It does not load skills, commands or
+  read, change, and run what is in the checkout. It does not load skills, commands, or
   agents that the pull request brings in a `.claude` folder, so Claude Code has no need to
   ask whether you trust the checkout, and does not. See "Things to know" below.
 - **The row says when Claude is waiting on your answer.** While Claude waits for you to
@@ -237,7 +237,7 @@ use slash commands and skills.
   included, opens in your usual browser. The links you can click are the ones Claude Code marks
   as links; an address that is only text is not one. In a browser, a link opens in a new tab.
 - **Keys go to Claude Code.** While the terminal has the focus, every key is typed into
-  it, Ctrl+W, F5 and Ctrl+R included. Shift+Enter starts a new line, Ctrl+Shift+C copies what is
+  it, Ctrl+W, F5, and Ctrl+R included. Shift+Enter starts a new line, Ctrl+Shift+C copies what is
   selected, and Ctrl+Shift+V pastes. Click the list to use its keys again. On a Mac, ⌘C
   copies, ⌘V pastes, keys with Control are Claude Code's, and ⌘W still closes the
   panels: see [On a Mac](using.md#on-a-mac).
@@ -269,22 +269,22 @@ as soon as Claude writes in it.
   the terminal's window does the same. While another of the sessions is waiting on you, the
   count is in your theme's highlight color.
 - **A session's state is named only when there is something to say**: Reviewing, Checking
-  out, Working, Input needed, Review ready, Finished, Stuck?, Failed or
+  out, Working, Input needed, Review ready, Finished, Stuck?, Failed, or
   Stopped. An idle one says nothing; a dot before it means its terminal is running here.
 - **What a session is**: for a review started here, how it was started ("Full review, with
   claude-fable-5-2 at high effort"). For a blank session, the name you gave it. For a session
-  of yours from elsewhere, found on GitHub, connected or matched, the name Claude Code gives
+  of yours from elsewhere, found on GitHub, connected, or matched, the name Claude Code gives
   it: the one you gave it with `/rename`, else Claude's summary of it, else the first thing you
-  asked. While sensitive pull requests are masked, a session on one, or whose folder, branch or
+  asked. While sensitive pull requests are masked, a session on one, or whose folder, branch, or
   name mentions an advisory (`ghsa`), says only how it was set up ("A session of yours").
 - **The panel remembers the session you last had in front of you**, and shows it again when
   you come back to the pull request, the next day included. A session you start or connect
   counts as one you had in front of you. The row's button in the list still shows the session
   that matters most (see the table above), which can be another: click it and the panel shows
   that one, and remembers it.
-- **Add another from the panel.** The list ends with **New review…**, **Blank session…** and
+- **Add another from the panel.** The list ends with **New review…**, **Blank session…**, and
   **Connect a session you have…**. Each opens a dialog over the terminal: the same choices as
-  the Claude panel has for a review, a name, model, effort and environments for a blank
+  the Claude panel has for a review, a name, model, effort, and environments for a blank
   session (see below), and the searchable list of your sessions for connecting one (see
   [Connecting a session you have](#connecting-a-session-you-have)). What you start or connect
   takes the panel's place at once. Esc, or Cancel, leaves the terminal as it was.
@@ -316,8 +316,8 @@ request that has no session yet.
 
 - **It has what a review has to work with.** The app checks the pull request out as it does for
   a review, and Claude Code starts in your notes folder with the checkout's files to read,
-  change and run. As with a review, nothing else is taken from the checkout: not the hooks,
-  skills or settings in its `.claude` folder.
+  change, and run. As with a review, nothing else is taken from the checkout: not the hooks,
+  skills, or settings in its `.claude` folder.
 - **It starts in the terminal, waiting for you**, once the checkout is ready. Claude Code asks
   before anything that needs your permission, as it always does; nothing runs unattended.
 - **Its name** is the one you give it in the dialog, or "Work on widgets#7". It goes by that
@@ -398,7 +398,7 @@ start a [blank session](#blank-sessions); and a list of your Claude Code session
 machine, the 20 most recently worked in, newest first, to connect one. What each is for shows when the pointer rests on its heading. The
 list keeps itself current while you look at it: a session you start or work in elsewhere
 comes to the top within a few seconds. The search box above it narrows the list as you type,
-to the sessions with every word you give in their name, folder, branch or ID, and it looks
+to the sessions with every word you give in their name, folder, branch, or ID, and it looks
 through all of your sessions, not only the 20 listed without a search, for the 20 latest
 that match; `/` puts the keyboard in it, and `Esc` clears it. Each shows its name (the one you gave it
 with `/rename`, else Claude's summary of it, else the first thing you asked), the folder
@@ -413,7 +413,7 @@ and the panel carries it on in a terminal where it ran before, with the model it
   (or `$CLAUDE_CONFIG_DIR/projects`), on this machine only. A helper's (subagent's)
   transcript is not listed, and nor are the app's own readings, which keep no transcript.
 - **Sensitive ones are masked.** While sensitive pull requests are masked, a session on one,
-  or one whose folder, branch or name mentions a security advisory (`ghsa`), shows only when
+  or one whose folder, branch, or name mentions a security advisory (`ghsa`), shows only when
   it was last worked in, and a search finds it by its ID alone.
 - **A session you removed** from a pull request's list comes back if you connect it: you
   asked for it by name.
@@ -440,7 +440,7 @@ session matches a pull request by any one of three signs:
   into, nor `main` or `master`.
 
 What Claude Code loads into every session alike, such as your `CLAUDE.md` and memory files,
-and the notes, summaries and helpers' work it keeps beside the conversation, count as nothing
+and the notes, summaries, and helpers' work it keeps beside the conversation, count as nothing
 you typed and nothing the session did.
 
 It connects what it matches at once, and says what it connected and why. `--dry-run` says
@@ -471,7 +471,7 @@ to use, and how the unattended first pass treats permissions.
 [`config.example.toml`](../src/review_docket/config.example.toml), which `init` copies,
 documents every setting. The Claude panel's review form lists your profiles, each with
 its model and effort. For one review with another model and effort, choose **Other model and
-effort…** and then both of them: it is your default profile's review, its prompt, skills and
+effort…** and then both of them: it is your default profile's review, its prompt, skills, and
 permissions, with the model and effort you chose. Whichever you choose, the form's
 environment boxes add what they give on top.
 
@@ -495,8 +495,8 @@ checkout. Two settings let it see and run more:
   checks that it does. This setting is about where checkouts go, so it holds for every
   review of the repository, given an environment or not.
 
-An environment's folders are given the way the checkout is: Claude can read, change and
-run what is in them, and Claude Code loads nothing from them, no skills, hooks or
+An environment's folders are given the way the checkout is: Claude can read, change, and
+run what is in them, and Claude Code loads nothing from them, no skills, hooks, or
 settings. A review does not start if one of them is missing. A terminal that carries the
 session on has the same folders and tools, as the environment is set up then, and the
 session's menu says which environments it was given.
@@ -565,7 +565,7 @@ that reaches that amount.
   unattended. Starting beside the checkout instead means a pull request cannot bring its
   own hooks or instructions. (Checked with Claude Code 2.1.335.)
 - **The checkout is given as files, not as a folder to trust.** Claude Code's `--add-dir`
-  also loads the skills, commands and agents it finds in the folder it adds, and those can
+  also loads the skills, commands, and agents it finds in the folder it adds, and those can
   run commands. In a terminal it asks before it does, every time; unattended, it loads them
   without asking. A pull request's author decides what is in its checkout, so the app
   names the checkout under `permissions.additionalDirectories` instead, which gives the
@@ -583,7 +583,7 @@ that reaches that amount.
 - **Sessions belong to one machine.** The notes folder can be shared between machines; the
   list of sessions cannot.
 - **Removing a session from the list** only forgets it here. The Claude session, its
-  transcript and its notes stay, and a pull request that names it does not bring it back.
+  transcript, and its notes stay, and a pull request that names it does not bring it back.
 
 ## Your Claude usage
 
@@ -605,7 +605,7 @@ run, and the app takes them from two:
 
 - **A review's first pass**, whose output the app reads anyway, brings them for nothing.
 - **A check**, made each time you open the dial: one tiny run on Haiku, with no tools, none
-  of your settings and a one-word answer. It costs about 870 tokens, $0.0002 at list
+  of your settings, and a one-word answer. It costs about 870 tokens, $0.0002 at list
   prices, too little to move the figures. The dial shows the figures it has at once, and the
   check's a second or two later. A check made less than a minute before stands, so opening
   the dial again soon after makes no other. While the app syncs in the background, a check

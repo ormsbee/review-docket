@@ -5,7 +5,7 @@ how they group into epics and stacks, and which Claude review session goes with 
 
 This is early. What exists today is the GitHub sync, the rules that sort pull requests
 into lanes, Claude's reading of each conversation to correct those lanes, a web page that
-shows them, with what merged or closed lately kept a day at their foot, a command-line listing, starting, watching and opening Claude review
+shows them, with what merged or closed lately kept a day at their foot, a command-line listing, starting, watching, and opening Claude review
 sessions from the list, a list of where you were mentioned, on pull requests and
 issues the lanes do not show, a day-by-day history of where your pull requests moved, and
 a meter of how close you are to the limits of your Claude plan.
@@ -13,7 +13,7 @@ a meter of how close you are to the limits of your Claude plan.
 ## Setup
 
 Review Docket is made and tested on Linux. It works on a Mac too, where the window has a
-Mac's keys, menu bar and look (see [On a Mac](docs/using.md#on-a-mac)), but it is tried there
+Mac's keys, menu bar, and look (see [On a Mac](docs/using.md#on-a-mac)), but it is tried there
 less. It does not run on Windows: it runs Claude Code on a pseudo-terminal, which Windows
 does not have.
 
@@ -42,9 +42,9 @@ Qt's web view, which is about 700 MB. `uv tool upgrade review-docket` brings it 
 It is not on PyPI.
 
 To open it like any other app, `review-docket launcher` puts it where your desktop lists
-them. On Linux that is the list of applications GNOME, KDE and the rest show, with its own
+them. On Linux that is the list of applications GNOME, KDE, and the rest show, with its own
 icon, to search for and pin; on a Mac, the Applications folder, to open from Spotlight,
-Launchpad or the Dock. This installs it, writes the configuration file, and does that, on
+Launchpad, or the Dock. This installs it, writes the configuration file, and does that, on
 either:
 
 ```bash
@@ -94,7 +94,7 @@ Both of the app's uses of Claude are off until the configuration turns them on. 
 first:
 
 - **Readings send pull request conversations to Anthropic.** With `enabled = true` under
-  `[ai]`, Claude reads the description, reviews and recent comments of each pull request
+  `[ai]`, Claude reads the description, reviews, and recent comments of each pull request
   that changed, through your Claude Code login. A reading costs about a cent with the
   default model, and readings stop for the day at `daily_budget_usd`, $5 by default.
   Sensitive pull requests are left out unless `sensitive = true` is set
@@ -139,7 +139,7 @@ requests that changed since the last one; `sync --full` refetches everything. Th
 redraws the list only when a sync or a reading brings something new, or when you started
 it, and otherwise at most every ten minutes to bring its ages up to date. So a short
 `sync_minutes` does not keep moving the list under you. In the desktop window, a pull
-request you review, comment on or merge in its GitHub panel is fetched again on its own a
+request you review, comment on, or merge in its GitHub panel is fetched again on its own a
 few seconds later. Only one Review Docket serves over a data folder at a time: opening the
 desktop window stops a `serve` over the same data, since the window runs its own, and a
 second `serve` says which one is serving and stops.
@@ -149,9 +149,9 @@ second `serve` says which one is serving and stops.
 - [Getting started](docs/getting-started.md): from installing it to a list of your pull
   requests in about fifteen minutes, and then turning Claude on if you want it.
 - [Using Review Docket](docs/using.md): the desktop window, the web app in a browser, the
-  lanes, and how pull requests are found and grouped into epics, stacks and advisories.
+  lanes, and how pull requests are found and grouped into epics, stacks, and advisories.
 - [Claude in Review Docket](docs/claude.md): Claude's readings of conversations, and
-  starting, watching, carrying on and connecting Claude review sessions.
+  starting, watching, carrying on, and connecting Claude review sessions.
 - [Data and privacy](docs/data-and-privacy.md): where everything is kept, and how
   sensitive pull requests are kept to this machine.
 - [How the Claude integration works](docs/claude-integration.md): the Claude Code commands

@@ -94,7 +94,7 @@ fetches what changed.
   [In a browser](using.md#in-a-browser) for what differs.
 - **On a Linux desktop**, `review-docket launcher` adds the window to your list of
   applications, so that it starts and pins like any other. On a Mac it makes an app in your
-  Applications folder, for Spotlight, Launchpad and the Dock.
+  Applications folder, for Spotlight, Launchpad, and the Dock.
 - **The window has its own sign-in to GitHub**, apart from your browser's. The first pull
   request you open shows GitHub's page signed out. Sign in there once, and it is kept.
 
@@ -112,7 +112,7 @@ Every pull request is in one lane, named for who has the next move:
 | Stalled | Nobody has acted on it for four weeks. |
 
 Under them, set apart, **Recently finished** keeps what merged or closed while it was on
-your list for a day, with its Claude sessions, details and notes, in case you want to look
+your list for a day, with its Claude sessions, details, and notes, in case you want to look
 back. It marks each with GitHub's merged or closed picture in place of a lane marker.
 
 Your turn puts the longest wait first, so the place to begin is its top row.
@@ -125,8 +125,8 @@ A row has, from left to right:
   cell has the next move.
 - **The title**, and under it **a sentence that says why the row is in this lane**: "You
   started a review 5 days ago and have not submitted it."
-- **Where it belongs**: its repository and number, its author, and its epic, stack and
-  labels where it has them. The repository, author, epic and labels are links that narrow
+- **Where it belongs**: its repository and number, its author, and its epic, stack, and
+  labels where it has them. The repository, author, epic, and labels are links that narrow
   the list to them.
 - **Two times**, as `2d | 4h`: how long it has been waiting, then how long since a person
   last acted on it.
@@ -149,8 +149,8 @@ in full.
 ## 5. Work through it
 
 In the desktop window, press `Enter` on a row, or choose its title, and the pull request
-opens beside the list with three tabs: **GitHub**, **Claude** and **Details**. Review it in
-the GitHub tab as you would in a browser. A few seconds after you submit a review, comment
+opens beside the list with three tabs: **GitHub**, **Claude**, and **Details**. Review it in
+the GitHub tab as you would in a browser. A few seconds after you submit a review, comment,
 or merge there, the row moves to the lane it now belongs in: merged, to Recently finished.
 
 <!-- Picture: a pull request open beside the list, with its GitHub tab in front. -->
@@ -170,9 +170,9 @@ The list is made to be worked from the keyboard:
 | `h` | Show History: what happened to your pull requests, one day at a time |
 | `?` | Show every key |
 
-The filters down the left narrow the list to your part in it (reviewing, developing or
-watching), or to one epic, repository, person, label or type of change. **Group by**, above
-the lanes, gathers each lane's rows by epic, stack, advisory, label or repository.
+The filters down the left narrow the list to your part in it (reviewing, developing, or
+watching), or to one epic, repository, person, label, or type of change. **Group by**, above
+the lanes, gathers each lane's rows by epic, stack, advisory, label, or repository.
 
 Each pull request you open comes back as you left it, a half-written comment included, so
 moving between them costs nothing. [The desktop window](using.md#the-desktop-window) says
@@ -199,7 +199,7 @@ enabled = true
 Know this first:
 
 - **Conversations go to Anthropic.** Claude is shown each pull request's description,
-  reviews and recent comments, through your Claude Code sign-in.
+  reviews, and recent comments, through your Claude Code sign-in.
 - **A reading costs about a cent** with the default model, so a first pass over 60 pull
   requests is under a dollar. Later passes read only what changed. Readings stop for the
   day once they have cost `daily_budget_usd`, $5 unless you change it.
@@ -244,15 +244,15 @@ notes_dir = "~/reviews"
 ```
 
 Run `review-docket doctor` again to check it. A profile, further down the same file, is
-one way of starting a review: its prompt, model, effort and skills. Change the starter
+one way of starting a review: its prompt, model, effort, and skills. Change the starter
 profile, or add your own, to make reviews read like yours. See
-[Claude reviews](claude.md#claude-reviews), [Profiles](claude.md#profiles) and
+[Claude reviews](claude.md#claude-reviews), [Profiles](claude.md#profiles), and
 [Things to know](claude.md#things-to-know).
 
 ## Where to go next
 
 - [Using Review Docket](using.md): the desktop window, mentions, History, the lanes' rules,
-  and how pull requests are grouped into epics, stacks and advisories.
+  and how pull requests are grouped into epics, stacks, and advisories.
 - [Claude in Review Docket](claude.md): readings and reviews in full.
 - [Data and privacy](data-and-privacy.md): where everything is kept, and how sensitive pull
   requests are kept to this machine.

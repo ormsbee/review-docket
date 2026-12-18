@@ -38,7 +38,7 @@ out the room.
 **The panels can be rearranged.** They are drawn by the
 [Advanced Docking System](https://github.com/githubuser0xFFFF/Qt-Advanced-Docking-System)
 (through [PySide6-QtAds](https://github.com/mborgerson/pyside6_qtads)). Drag a panel by its tab
-and arrows appear: on the place under the pointer, to put it beside, above or below that
+and arrows appear: on the place under the pointer, to put it beside, above, or below that
 place, or in among its tabs, and at the edges of the panels, to give it a whole side. Let go
 on one. Put the details under Claude, say, beside GitHub. A place holds as many tabs as you
 drop on it, and each place keeps the one in front that you chose, underlined in your
@@ -49,7 +49,7 @@ have not been in yet, GitHub's comes first. The one you dragged is still the pan
 
 **To put them back as they started**, choose **Reset tabs**, the button near the right end of the
 strip, before the cross: a window with three tabs along its top and an arrow going round. The pull request's panels
-become tabs of one place again, GitHub, Claude, Details and Notes, with GitHub in front, and the
+become tabs of one place again, GitHub, Claude, Details, and Notes, with GitHub in front, and the
 arrangement you had for it is forgotten. Each panel's page stays as it was, and other pull
 requests keep their own arrangements.
 
@@ -124,7 +124,7 @@ waits. This matters most for Claude, whose page resumes the review's session in 
 - **A link to one comment** (in a pull request's details) brings its GitHub panel to the front
   and takes it to the comment. Nothing else moves a GitHub page that is already open.
 - **What you do in a GitHub panel shows in the list a few seconds later.** Review a pull
-  request there, comment on it or merge it, and once the panel has sent GitHub nothing more
+  request there, comment on it, or merge it, and once the panel has sent GitHub nothing more
   for four seconds, the window has that one pull request fetched again, without waiting for
   the next sync. Its row moves to the lane it now belongs in: merged or closed, to
   [Recently finished](#recently-finished), with its panels still beside the list. The window notices only that the page sent GitHub a change, not what it
@@ -139,7 +139,7 @@ waits. This matters most for Claude, whose page resumes the review's session in 
 - **The GitHub panels have their own sign-in.** Sign in to GitHub in one of them once. The
   sign-in is kept under `desktop/` in `data_dir`, on this machine only; delete that folder to
   sign out.
-- **Back, forward, reload and home** for the GitHub panel are above it (Alt+Left, Alt+Right,
+- **Back, forward, reload, and home** for the GitHub panel are above it (Alt+Left, Alt+Right,
   F5 or Ctrl+R, Alt+Home), with its address. **Home** takes it back to its pull request's own page,
   wherever you have wandered from it. **Open in browser**, the box with an arrow going out of
   it, after the address, hands the page to your usual browser. The keys are the panel's only
@@ -153,12 +153,12 @@ waits. This matters most for Claude, whose page resumes the review's session in 
   ignoring case, and says which match you are on and how many there are. Enter and
   Shift+Enter (or the box's arrows) go to the next match and the one before, and Escape
   closes it. Ctrl+F and Ctrl+L belong to the GitHub panel only while the keyboard is in it, so
-  they do nothing in the list, a terminal or the details. Moving to another pull request
+  they do nothing in the list, a terminal, or the details. Moving to another pull request
   closes the find box.
 - **Zoom is remembered.** Ctrl with `+` or `-` (or Ctrl and the mouse wheel) zooms the side
   you last clicked in, and Ctrl+0 puts it back. A pinch on a touchpad zooms the side it is
   over the same way, rather than magnifying the page until its next load. The list has one
-  zoom, and the GitHub panels, the terminals, the details and the notes each share another. All are
+  zoom, and the GitHub panels, the terminals, the details, and the notes each share another. All are
   saved as you change them and are there the next time you open the window.
 - **It serves itself, and only while it is open.** The window runs the web app on a thread
   of its own, and quitting stops it, and any reading Claude is doing, which picks up again
@@ -183,7 +183,7 @@ Review Docket to the applications GNOME (or any other desktop) lists, with its o
 it starts and pins like anything else. It writes
 `~/.local/share/applications/review-docket.desktop`, which records where this checkout and
 your configuration file are, and the `PATH` of the terminal you ran it from (a desktop starts
-applications with a shorter one, and the app needs `git`, `gh` and `claude`). A virtual
+applications with a shorter one, and the app needs `git`, `gh`, and `claude`). A virtual
 environment activated in that terminal is left out of the `PATH`, so that its `python` does
 not come first in the Claude sessions the app starts. It also puts
 the icon in `~/.local/share/icons/hicolor`, where the desktop finds the simpler drawing made
@@ -191,7 +191,7 @@ for small sizes. Run it again if you move the checkout or the configuration file
 `review-docket launcher --remove` takes both out.
 
 On a Mac, `review-docket launcher` makes an app, `Review Docket.app` in the Applications
-folder of your home, which Spotlight, Launchpad and the Finder find, and which you can keep
+folder of your home, which Spotlight, Launchpad, and the Finder find, and which you can keep
 in the Dock. It starts the window as the Linux launcher does, from this checkout with your
 configuration file and your terminal's `PATH`, so run it again in the same cases.
 `review-docket launcher --remove` takes it away; neither touches an app of that name it did
@@ -203,14 +203,14 @@ GitHub as its whole page, so that rule does not apply.
 
 ### On a Mac
 
-On a Mac the window has a Mac's keys, menu bar and look. (Review Docket is made and tested
+On a Mac the window has a Mac's keys, menu bar, and look. (Review Docket is made and tested
 on Linux; see [Setup](../README.md#setup).)
 
-- **Its Ctrl keys are ⌘ keys**: ⌘W, ⌘F, ⌘L, ⌘R, ⌘+, ⌘− and ⌘0, and ⌘S in your notes.
+- **Its Ctrl keys are ⌘ keys**: ⌘W, ⌘F, ⌘L, ⌘R, ⌘+, ⌘−, and ⌘0, and ⌘S in your notes.
 - **Back and forward are ⌘[ and ⌘]**, as in Safari, since the Option arrows move a word at
   a time in what you type. Home is ⇧⌘H, and ⌃⌘S shows and hides the list, as Finder does its
   sidebar, since a Mac's F keys need fn.
-- **It has a menu bar**, at the top of the screen: File, Edit, View, Go, Window and Help,
+- **It has a menu bar**, at the top of the screen: File, Edit, View, Go, Window, and Help,
   with the window's commands and their keys. An item is greyed while its command cannot be
   used, as its button is. Find and Open Location show their keys only while the keyboard is
   in the GitHub panel, where those keys work.
@@ -236,7 +236,7 @@ on Linux; see [Setup](../README.md#setup).)
   the width of their bar, the one in front a lighter pill. They are still tabs to drag a
   panel by.
 - **Your accent colour is the highlight**: of your turn, the row you are on, the box you
-  are typing in and the Claude tab's mark, in place of the indigo it has elsewhere. Where words are
+  are typing in, and the Claude tab's mark, in place of the indigo it has elsewhere. Where words are
   written in it, it is made a little darker or lighter, if it has to be, to read plainly.
   A new accent takes effect when you next open the window.
 - **A swipe goes back and forward** in a GitHub panel, if your trackpad is set to swipe
@@ -293,7 +293,7 @@ The search box narrows the list as you type. It only looks through the local cac
 it costs nothing and never calls GitHub.
 
 **Types**, in the filters on the left, narrows the list to one type of change, read from
-the start of each title as from a conventional commit's: `feat`, `fix`, `refactor` and the
+the start of each title as from a conventional commit's: `feat`, `fix`, `refactor`, and the
 rest of the types Open edX uses. `feat(api):` and `feat!:` are both `feat`, and the title
 GitHub gives a revert, `Revert "…"`, is `revert`. A title that starts with anything else,
 `WIP:` say, has no type. Neither does a masked row, whose title says nothing, until you
@@ -400,7 +400,7 @@ that was new keeps a dot for as long as the list is up. A pull request already o
 list counts as well: the mention may be what moved it to Your turn. Nothing is marked read
 on GitHub, and reading a notification there clears nothing here.
 
-**Each row says** what it is and where it stands (an open, draft, merged or closed pull
+**Each row says** what it is and where it stands (an open, draft, merged, or closed pull
 request, or an open or closed issue), its title, who mentioned you and where (in the
 description, a comment, a review, or a comment on a line of a file), how long ago, and how
 many earlier mentions it has. Below that are three lines of what was said, from a little
@@ -412,9 +412,9 @@ out, so a reply that quotes an old mention does not count it again.
 **Where its links go**:
 
 - **A pull request on your list**: its title, or **Show in list**, closes the list of
-  mentions, selects its row and opens it, as a click on its title does: beside the list in
+  mentions, selects its row, and opens it, as a click on its title does: beside the list in
   the desktop window, with the panel you were last in at the front, and in the details
-  drawer in a browser. The lane, group or fold it is in is opened, and a search or filter
+  drawer in a browser. The lane, group, or fold it is in is opened, and a search or filter
   that hides it is cleared. What was said goes to that comment in its GitHub panel, beside
   the list (in a browser, the window kept for GitHub), and the list stays up.
 - **Anything else**: its title, **GitHub**, or what was said opens it on GitHub, at the
@@ -463,7 +463,7 @@ readings to: see [Claude's readings](claude.md#claudes-readings).
 At the head of the day, two rows of counts say how it went. The first:
 
 - **Everything**: how many pull requests moved that day.
-- **Merged**, **Closed** and **Dropped**: how many pull requests the day took off your list
+- **Merged**, **Closed**, and **Dropped**: how many pull requests the day took off your list
   each way. Dropped is one that left it without being merged or closed: your review request
   was withdrawn, say, or you stopped watching it.
 
@@ -476,7 +476,7 @@ Apart from Everything, a count shows only its marker and its number; resting the
 one says what it counts. Each count is also a link that shows only what it counts, one at a
 time. A lane shows the
 pull requests that ended the day in it, and under them the ones that started the day there
-and left it, so that together they explain the change. Merged, Closed and Dropped show the
+and left it, so that together they explain the change. Merged, Closed, and Dropped show the
 pull requests the day ended that way, under a line that says so: "Merged today". Choose the count again, or **Everything**, to see the
 whole day.
 
@@ -513,7 +513,7 @@ that went stalled is written down when it did, and one that stands elsewhere onl
 the rules changed says so.
 
 History looks after every sync, after Claude reads conversations, and when you move a row or
-start, connect, stop or remove a Claude session. It sees only what the app sees, so while
+start, connect, stop, or remove a Claude session. It sees only what the app sees, so while
 the app is closed it sees nothing: a pull request that moved twice in that time shows one
 move, from where it was to where it is. Each move is dated by what caused it, as near as
 GitHub's record can say (the comment, the push, the review), not by when the app noticed.
@@ -576,7 +576,7 @@ Every lane opens and closes from its heading, and each row in Blocked starts wit
 names of who or what it waits on, set apart so that you can run an eye down the lane.
 Beside **Group by** are two chevron buttons. Expand all (chevrons pointing apart) opens every
 lane and group, but leaves snoozed rows folded away. Collapse all (chevrons pointing
-together) closes every lane, group and fold. Which lanes and folds you left open is
+together) closes every lane, group, and fold. Which lanes and folds you left open is
 remembered in the browser.
 
 A pull request nobody has acted on for four weeks (`stalled_after_days`) moves to Stalled,

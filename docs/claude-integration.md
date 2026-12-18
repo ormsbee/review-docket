@@ -37,7 +37,7 @@ figures, which are in `usage.py`.
   other. The socket is refused to any page that is not this app's own.
 - **Open in the desktop app**: `claude --desktop --resume <uuid>` hands the session over
   as `local_<uuid>`. It needs a terminal, so the app runs it under a pseudo-terminal. It
-  refuses `--session-id`, `--model`, `--effort` and `--name`, which is why the desktop app
+  refuses `--session-id`, `--model`, `--effort`, and `--name`, which is why the desktop app
   cannot start the session itself. On Linux it needs 2.1.335 or later; when the `claude`
   on the PATH is older, the app uses the copy inside the desktop app for this one step.
 - **Return to it**: opening `claude://claude.ai/epitaxy/local_<uuid>` (with `xdg-open`, or
@@ -45,10 +45,10 @@ figures, which are in `usage.py`.
 - **Afterwards**: the session's transcript under `~/.claude/projects/` says whether Claude
   is mid-turn or waiting, and carries the token counts that later costs are estimated from.
 - **Found on GitHub**: Claude Code sets `CLAUDE_CODE_SESSION_ID` for every command it runs,
-  in a terminal, in the desktop app and headless, which is how a session can name itself
+  in a terminal, in the desktop app, and headless, which is how a session can name itself
   in what it writes. A session is on this machine when `~/.claude/projects/*/<uuid>.jsonl`
   exists, and its transcript gives the folder it runs in and the model it used.
 
-The link format, the transcript format and the usage figures are not documented, so they
+The link format, the transcript format, and the usage figures are not documented, so they
 may change. All are read defensively: if one stops working, sessions still start and finish,
 and only the jump back, the live state after hand-off, or the usage meter's figures are lost.
