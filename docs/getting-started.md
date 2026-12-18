@@ -1,8 +1,8 @@
 # Getting started
 
 This page takes you from nothing to a list of your pull requests, sorted by whose turn it
-is. It takes about fifteen minutes. Claude stays off until the last part, and until then
-the app costs nothing and talks to nothing but GitHub.
+is. Claude stays off until the last part, and until then the app costs nothing and talks
+to nothing but GitHub.
 
 ## Before you start
 
@@ -232,8 +232,8 @@ watching), or to one epic, repository, person, label, or type of change. **Group
 the lanes, gathers each lane's rows by epic, stack, advisory, label, or repository.
 
 Each pull request you open comes back as you left it, a half-written comment included, so
-moving between them costs nothing. [The desktop window](desktop-window.md) says what else
-the window can do.
+you can move between them without losing your place. [The desktop window](desktop-window.md)
+says what else the window can do.
 
 ## 6. Turn Claude on, if you want it
 
@@ -300,15 +300,15 @@ with a `#`, and take the `#` off:
 notes_dir = "~/reviews"
 ```
 
-Run `review-docket doctor` again to check it. A profile, further down the same file, is
-one way of starting a review: its prompt, model, effort, and skills. Change the starter
-profile, or add your own, to make reviews read like yours. See
-[Claude reviews](claude.md#claude-reviews), [Profiles](claude.md#profiles), and
-[Things to know](claude.md#things-to-know).
+Run `review-docket doctor` again to check it. A profile, further down the same file, is one
+way of starting a review: its prompt, model, effort, and skills. Change the starter profile,
+or add your own, so that a review starts from your own prompt. See [Claude
+reviews](claude.md#claude-reviews), [Profiles](claude.md#profiles), and [Things to
+know](claude.md#things-to-know).
 
 ## Where to go next
 
-- [Why Review Docket](why.md): the problem it was made for, and the ideas it is built on.
+- [Why Review Docket](why.md): why it was made, and the choices behind it.
 - [Quick reference](quick-reference.md): every picture and key, on one page.
 - [Lanes](lanes.md): the rules that put each pull request in its lane, and pinning,
   snoozing, moving, and watching one.

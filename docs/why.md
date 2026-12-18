@@ -5,13 +5,14 @@ pages, a dozen pinned Claude sessions, and a text editor of scattered thoughts. 
 switching was messy and expensive, and even figuring out what things were ready for me to
 look at was a challenge. I made Review Docket to help preserve my sanity.
 
-These are the ideas it is built on.
+These are the principles I had in mind:
 
 ## Tracking reviews
 
 1. **A review is an exchange of turns, and you should be able to tell at a glance whose
-   turn it is and why.** Your attention is precious. Lanes separate "Your turn" from "Their
-   turn", so you can ignore pull request activity when it is not your turn.
+   turn it is and why.** Your attention is precious, and pull request activity is noisy.
+   Lanes separate "Your turn" from "Their turn", so you can ignore pull request activity
+   when it is not your turn.
 
 2. **Reviews in motion come before reviews not started, and quiet work steps aside.**
    A dozen new review requests should not bury the reviews already in motion. A pull
@@ -40,9 +41,11 @@ These are the ideas it is built on.
 
 ## Fitting how you work
 
-6. **It takes GitHub as people actually use it.** An epic is any issue with sub-issues,
-   whatever its label. Stacks are recognized however people make them. With readings on,
-   an author who says "ready" without clicking re-request is understood.
+6. **People won't always use GitHub "correctly".** Review Docket should be able to look at
+   pull requests more like a human would. An epic is any issue with sub-issues, whatever its
+   label. Stacks are recognized however people make them. With readings on, Review Docket
+   can infer the real lane status via conversation, like when an author says, "Updated,
+   please review again." without actually pressing the "re-review" button.
 
 7. **Switching is cheap.** A pull request's GitHub page, its Claude session, and your notes
    on it all stay with its row. You move between pull requests while Claude reviews run, so

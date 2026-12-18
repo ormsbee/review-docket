@@ -3,38 +3,40 @@
 Track the pull requests you review, write, or watch: which ones are waiting on you,
 how they group into epics and stacks, and which Claude review session goes with each.
 
+Review Docket is a simple tool that I made to help me deal with the stress of reviewing
+pull requests in this new LLM-driven development age that we're living in. I needed
+something to help me switch between the various review contexts that I was working on at
+any given moment, and this is the result.
+
+It is early, and it is built around how I work, so it may not suit your needs. It is made
+and tested on Linux, it works on a Mac though it is tried there less, and it does not run
+on Windows.
+
 ![The Review Docket window, showing made-up pull requests: the list in its lanes on the left, and one pull request's details open beside it.](docs/pictures/window.png)
 
-Reviewing many pull requests at once means a browser window for each, a Claude session for
-some, notes somewhere else, and no quick way to tell which ones are waiting on you. Review
-Docket is one list of them, sorted by whose turn it is, with everything about each one
-beside it.
+## What it does
 
-- **Lanes say whose turn it is.** Every pull request is in Your turn, Ready to merge, Their
-  turn, Blocked, Not started, or Stalled, and its row says why in a sentence. Plain rules
-  over GitHub's record decide, so the list costs nothing. What merged or closed lately
-  stays a day at its foot.
-- **Everything about a pull request is beside the list.** In the desktop window, its GitHub
-  page, its Claude session, its details, and your notes each have a tab, and each comes
-  back as you left it. The same list is a web page and a terminal command too.
-- **It groups them as the work is grouped**: by epic, stack, security advisory, label, or
-  repository.
-- **Claude is there if you want it, and off until you say.** Turned on, it reads each
-  conversation to correct a lane where the rules could not tell, and writes a first pass of
-  a review in your own style. That reaches GitHub as a draft only you can see, and nothing
-  is submitted for you.
-- **It also keeps** a list of where you were mentioned, on pull requests and issues the
-  lanes do not show, a day-by-day history of where your pull requests moved, and a meter of
-  how close you are to the limits of your Claude plan.
-- **It is yours, on your machine.** Nothing is hosted. Pull requests in private
-  repositories are masked until you ask to see them, and kept apart on disk.
+- It sorts pull requests into lanes by who has the next move: Your turn, Ready to merge,
+  Their turn, Blocked, Not started, and Stalled. Each row says in a sentence why it is where
+  it is. Plain rules over GitHub's record decide, so this part needs no AI. What merged or
+  closed lately stays at the foot of the list for a day.
+- In its desktop window, a pull request's GitHub page, its Claude session, its details, and
+  your notes each have a tab beside the list, and each comes back as you left it. The same
+  list is a web page and a terminal command too.
+- It groups pull requests by epic, stack, security advisory, label, or repository.
+- It can use Claude, which is off until you turn it on. Claude then reads each conversation
+  to correct a lane where the rules could not tell, and drafts a first pass of a review from
+  a prompt you write. The draft reaches GitHub as a pending review that only you can see,
+  and nothing is submitted for you.
+- It lists where you were mentioned, on pull requests and issues the lanes do not show. It
+  keeps a day-by-day history of where your pull requests moved, and shows how close you are
+  to the limits of your Claude plan.
+- It runs on your own machine, and nothing is hosted. Pull requests in private repositories
+  are masked until you ask to see them, and kept apart on disk.
 
-[Why Review Docket](docs/why.md) has the ideas it is built on.
+[Why Review Docket](docs/why.md) has more on why I made it, and the choices behind it.
 
-This is early. It is made and tested on Linux, it works on a Mac though it is tried there
-less, and it does not run on Windows.
-
-## Try it
+## Install
 
 You need Python 3.11 or later, [uv](https://docs.astral.sh/uv/), and the
 [GitHub CLI](https://cli.github.com), signed in with `gh auth login`.
@@ -47,16 +49,15 @@ review-docket app       # open the window, which syncs with GitHub by itself
 ```
 
 [Getting started](docs/getting-started.md) takes these one step at a time, from installing
-it to reading your list, in about fifteen minutes. Claude stays off until its last part.
-[Setup](#setup), below, has the detail: other ways to give it a GitHub token, running it
-without the desktop window, and adding it to your list of applications.
+it to reading your list. Claude stays off until its last part. [Setup](#setup), below, has
+the detail: other ways to give it a GitHub token, running it without the desktop window, and
+adding it to your list of applications.
 
 ## Documentation
 
-- [Why Review Docket](docs/why.md): the problem it was made for, and the ideas it is built
-  on.
+- [Why Review Docket](docs/why.md): why I made it, and the choices behind it.
 - [Getting started](docs/getting-started.md): from installing it to a list of your pull
-  requests in about fifteen minutes, and then turning Claude on if you want it.
+  requests, and then turning Claude on if you want it.
 - [Quick reference](docs/quick-reference.md): every picture and key, on one page.
 - [Lanes](docs/lanes.md): the rules that put each pull request in its lane, and pinning,
   snoozing, moving, and watching one.
@@ -76,7 +77,7 @@ without the desktop window, and adding it to your list of applications.
 
 ## Setup
 
-This is the detail behind [Try it](#try-it).
+This is the detail behind [Install](#install).
 
 Review Docket is made and tested on Linux. It works on a Mac too, where the window has a
 Mac's keys, menu bar, and look (see [On a Mac](docs/desktop-window.md#on-a-mac)), but it is tried there
