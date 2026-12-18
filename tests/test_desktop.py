@@ -365,12 +365,14 @@ def in_front(window) -> list[str]:
 
 
 def tab_order(window, panel: str = "github") -> list[str]:
-    """The panels that are tabs of one panel's place, in the order of their tabs."""
+    """The panels that are tabs of one panel's place, in the order of their tabs: those it has open, not the closed
+    tabs every place may have of tabs of your own that the pull request on show does not have."""
     area = window.docks[panel].dockAreaWidget()
-    return [area.dockWidget(index).property("panel") for index in range(area.dockWidgetsCount())]
+    return [dock.property("panel") for dock in area.openedDockWidgets()]
 
 
 ALL = ["github", "claude", "details", "notes"]
+EXTRAS = [f"extra-{number}" for number in range(1, 9)]
 
 
 def asking(page, qt=None):
@@ -434,7 +436,8 @@ def test_the_window_has_the_list_on_the_left_and_a_pull_requests_panels_on_the_r
         assert window.splitter.widget(0) is window.list
         # Beside it, the panels: tabs in a dock manager of their own, so that arranging them never moves the list.
         assert window.splitter.widget(1) is window.beside and window.dock_manager.parentWidget() is window.beside
-        assert list(window.docks) == ALL and window.slots == window.docks
+        assert list(window.docks) == ALL + EXTRAS and window.slots == window.docks
+        assert on_show(window) == ["github"]          # with nothing on show, only GitHub's panel, as the pane for odds and ends
         assert all(together(window, "github", panel) for panel in ("claude", "details"))     # one place, to begin with
         assert window.list.url().toString().rstrip("/") == BASE
         assert window.profile.persistentStoragePath().startswith(str(tmp_path))    # kept with this machine's data
@@ -1101,7 +1104,7 @@ def test_each_panel_has_a_tab_with_its_name_readable_whatever_the_theme(qt, tmp_
 
 
 @needs_qt
-def test_no_tab_can_be_closed_by_a_button_or_a_middle_click(qt, tmp_path):
+def test_none_of_the_four_panels_can_be_closed_by_a_button_or_a_middle_click(qt, tmp_path):
     import PySide6QtAds as ads
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QCursor
@@ -1120,7 +1123,7 @@ def test_no_tab_can_be_closed_by_a_button_or_a_middle_click(qt, tmp_path):
     window = a_shown_window(qt, tmp_path)
     try:
         window.show_row("PR1", "details")
-        for dock in window.docks.values():
+        for dock in window.docks.values():               # nor tabs of your own, by ADS's button: see the cross of their own
             assert not dock.features() & closable
             button = dock.tabWidget().findChild(QAbstractButton, "tabCloseButton")
             assert button is None or button.isHidden()
@@ -1465,6 +1468,358 @@ def test_the_reset_button_puts_a_pull_requests_tabs_back_as_they_started(qt, tmp
         window.release()
 
 
+# ------------------------------------------------------ tabs of your own
+
+
+@needs_qt
+def test_a_tab_of_your_own_is_named_for_the_page_it_is_on():
+    from review_docket.desktop import tab_name
+
+    pull = "https://github.com/openedx/openedx-core/pull/102"
+    named = {
+        pull: "Conversation", pull + "/": "Conversation", pull + "#issuecomment-5": "Conversation",
+        pull + "/files": "Files changed", pull + "/files#diff-0123": "Files changed", pull + "/changes": "Files changed",
+        pull + "/commits": "Commits", pull + "/commits/0123456789abcdef": "Commit 0123456", pull + "/checks?check_run_id=5": "Checks",
+        "https://github.com/OpenEdX/OpenEdX-Core/pull/102/files": "Files changed",     # the repository goes by any case
+        "https://github.com/openedx/openedx-core/issues/88": "Issue #88",
+        "https://github.com/openedx/openedx-core/pull/95/files": "PR #95",
+        "https://github.com/openedx/openedx-platform/pull/2001": "openedx-platform#2001",
+        "https://github.com/openedx/openedx-platform/issues/7": "openedx-platform#7",
+        "https://github.com/openedx/openedx-core/commit/abcdef0123456": "Commit abcdef0",
+        "https://github.com/openedx/openedx-core/blob/main/src/importer/dates.py": "dates.py",
+        "https://github.com/openedx/openedx-core/tree/main": "openedx-core",
+        "https://github.com/openedx/openedx-core": "openedx-core",
+        "https://docs.openedx.org/en/latest/": "docs.openedx.org",
+        "https://www.example.com/x": "example.com",
+        "": "New tab", "about:blank": "New tab",
+    }
+    for address, name in named.items():
+        assert tab_name(address, pull) == name, address
+    # Any other page of GitHub's goes by the first part of its title, cut short if it is long; with none yet, by its address.
+    run = "https://github.com/openedx/openedx-core/actions/runs/5"
+    assert tab_name(run, pull, "Run tests · openedx/openedx-core@abc1234") == "Run tests"
+    assert tab_name(run, pull, "A title much longer than any tab should be · openedx/openedx-core") == "A title much longer than an…"
+    assert tab_name(run, pull) == "5"
+    # Until where the pull request is known, its own pages are told from no others.
+    assert tab_name(pull + "/files", "") == "openedx-core#102"
+
+
+def plus_of(window, panel: str):
+    """The plus of a panel's place, which opens a new tab of your own there."""
+    from PySide6.QtWidgets import QToolButton
+
+    return window.docks[panel].dockAreaWidget().titleBar().findChild(QToolButton, "newTab")
+
+
+def cross_of(window, panel: str):
+    """The cross on a panel's tab, which closes it. None for the four panels every pull request has."""
+    from PySide6.QtWidgets import QToolButton
+
+    return window.docks[panel].tabWidget().findChild(QToolButton, "closeTab")
+
+
+@needs_qt
+def test_a_places_plus_opens_a_tab_of_your_own_as_its_last_with_the_keyboard_in_its_address(qt, tmp_path):
+    import PySide6QtAds as ads
+
+    from review_docket.desktop import GitHubPage
+
+    window = a_shown_window(qt, tmp_path)
+    try:
+        plus = plus_of(window, "github")
+        # Just after the last tab, a picture that says what it does when the pointer rests on it.
+        strip = plus.parentWidget()
+        assert strip.layout().indexOf(plus) == strip.layout().indexOf(strip.tabBar()) + 1
+        assert plus.text() == "" and not plus.icon().isNull() and plus.toolTip() == "New tab (Ctrl+T)"
+        assert not plus.isEnabled() and not window.new_tab_action.isEnabled()       # no pull request to open one for
+        window.show_row("PR1", "details")
+        window.activateWindow()
+        qt.processEvents()
+        plus = plus_of(window, "github")               # the place's own: putting an arrangement back makes places anew
+        assert plus.isEnabled() and window.new_tab_action.isEnabled()
+        plus.click()
+        qt.processEvents()
+        # The last tab of the place it was asked in, in front, and the one you are in: a browser of its own, blank, on no
+        # page yet, with the keyboard in its address to type where to go. Its Home is the pull request's own page.
+        assert tab_order(window) == [*ALL, "extra-1"] and window.tab() == "extra-1" and window.visible() == ["extra-1"]
+        view = window.view()
+        assert isinstance(view.page(), GitHubPage) and view.page().requestedUrl().isEmpty() and view.url().isEmpty()
+        assert window.extras == {"PR1": {"extra-1": ""}} and window.docks["extra-1"].windowTitle() == "New tab"
+        tab = window.browsers["extra-1"]
+        assert tab is not window.browsers["github"] and tab.bar is not window.bar          # a strip of its own
+        assert has_keyboard(window, tab.address) and tab.address.text() == "" and not tab.address.isReadOnly()
+        assert view.property("home") == github("PR1") and tab.home.isEnabled() and not tab.back.isEnabled()
+        tab.address.setText("docs.openedx.org/en/latest/")
+        tab.address.returnPressed.emit()
+        assert view.page().requestedUrl().toString() == "https://docs.openedx.org/en/latest/" and has_keyboard(window, view)
+        # Only it has a cross, to close it: the four panels never do.
+        assert cross_of(window, "extra-1").isVisible() and not any(cross_of(window, panel) for panel in ALL)
+        assert not cross_of(window, "extra-1").icon().isNull()
+
+        # Each place has a plus of its own, and opens its tab there, as blank. Ctrl+T opens one in the place you are in.
+        window.addresses["PR1"] = "https://github.com/openedx/openedx-core/pull/102"
+        window.dock_manager.addDockWidget(ads.DockWidgetArea.RightDockWidgetArea, window.docks["details"], window.docks["github"].dockAreaWidget())
+        qt.processEvents()
+        plus_of(window, "details").click()
+        qt.processEvents()
+        assert tab_order(window, "details") == ["details", "extra-2"] and window.tab() == "extra-2"
+        assert window.view().page().requestedUrl().isEmpty()
+        window.show_row("PR1", "github")
+        window.panes["github:PR1"].setFocus()
+        qt.processEvents()
+        window.new_tab_action.trigger()
+        assert tab_order(window) == ["github", "claude", "notes", "extra-1", "extra-3"] and window.tab() == "extra-3"
+        # With the keyboard in no panel, in the place of the panel in front.
+        window.show_row("PR1", "details")
+        window.list.setFocus()
+        window.new_tab_action.trigger()
+        assert tab_order(window, "details") == ["details", "extra-2", "extra-4"]
+
+        # So many to a pull request, and no more: each is a live page. Another pull request has room for its own.
+        while window.new_tab() is not None:
+            pass
+        assert list(window.extras["PR1"]) == EXTRAS and not window.new_tab_action.isEnabled()
+        assert not plus.isEnabled() and "at most 8" in plus.toolTip()
+        window.show_row("PR2")
+        assert plus_of(window, "github").isEnabled() and plus_of(window, "github").toolTip() == "New tab (Ctrl+T)"
+        # A page that is no pull request's has no tabs of its own.
+        window.show_other("https://example.invalid/docs")
+        assert not plus_of(window, "github").isEnabled() and window.new_tab() is None
+    finally:
+        window.close()
+        window.release()
+
+
+@needs_qt
+def test_a_link_asked_to_open_in_a_new_tab_opens_in_a_tab_of_your_own(qt, tmp_path):
+    """Ctrl+click, a middle click, "Open link in new tab", or a link GitHub opens in a new tab itself."""
+    import PySide6QtAds as ads
+    from PySide6.QtWebEngineCore import QWebEnginePage
+
+    kinds = QWebEnginePage.WebWindowType
+    window = a_shown_window(qt, tmp_path)
+    try:
+        window.show_row("PR1")
+        github_pane = window.view()
+        # Asked for behind: a tab behind the one it came from, as the last of its place. GitHub stays in front, and the
+        # one you are in; the new tab is the least recently shown of all, never yet in front.
+        made = github_pane.page().createWindow(kinds.WebBrowserBackgroundTab)
+        assert made is window.panes["extra-1:PR1"].page()
+        assert tab_order(window) == [*ALL, "extra-1"] and window.tab() == "github" and window.visible() == ["github"]
+        assert list(window.panes)[0] == "extra-1:PR1"
+        assert window.stacks["extra-1"].currentWidget() is window.panes["extra-1:PR1"]       # its page, loading behind
+        # Asked for any other way: a tab in front.
+        made = github_pane.page().createWindow(kinds.WebBrowserTab)
+        assert made is window.panes["extra-2:PR1"].page() and window.tab() == "extra-2"
+        # From a tab of your own in a place of its own, in that place.
+        window.dock_manager.addDockWidget(ads.DockWidgetArea.RightDockWidgetArea, window.docks["extra-2"], window.docks["github"].dockAreaWidget())
+        qt.processEvents()
+        window.panes["extra-2:PR1"].page().createWindow(kinds.WebBrowserWindow)
+        assert tab_order(window, "extra-2") == ["extra-2", "extra-3"] and window.tab() == "extra-3"
+
+        # A page that is no pull request's has no tabs of its own: the link opens where it was asked, as it always did.
+        window.show_other("https://example.invalid/docs")
+        other = window.view()
+        assert other.page().createWindow(kinds.WebBrowserTab) is other.page()
+        # Nor does a pull request's page that is not on show, or one with as many tabs as it may have.
+        assert github_pane.page().createWindow(kinds.WebBrowserTab) is github_pane.page()
+        window.show_row("PR1")
+        while window.new_tab() is not None:
+            pass
+        assert github_pane.page().createWindow(kinds.WebBrowserBackgroundTab) is github_pane.page()
+    finally:
+        window.close()
+        window.release()
+
+
+@needs_qt
+def test_a_tab_of_your_own_closes_by_its_cross_or_a_middle_click_and_the_tab_you_were_in_comes_back(qt, tmp_path):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    window = a_shown_window(qt, tmp_path)
+    try:
+        window.show_row("PR1", "details")
+        first = window.new_tab()
+        window.new_tab()
+        window.show_row("PR1", "details")
+        window.show_row("PR1", "extra-1")
+        window.activateWindow()
+        first.setFocus()
+        qt.processEvents()
+        assert window.tab() == "extra-1" and has_keyboard(window, first)
+        cross_of(window, "extra-1").click()
+        qt.processEvents()
+        # The tab is gone, and its page and its place in the window's notes; the details, which you were in before it,
+        # are in front again and the one you are in, and the keyboard went with them.
+        assert tab_order(window) == [*ALL, "extra-2"] and window.tab() == "details" and has_keyboard(window, window.view())
+        assert "extra-1:PR1" not in window.panes and window.extras == {"PR1": {"extra-2": ""}}
+        # A middle click on a tab behind closes it, and leaves the one in front where it is. Its panel is free again.
+        QTest.mouseClick(window.docks["extra-2"].tabWidget(), Qt.MouseButton.MiddleButton)
+        qt.processEvents()
+        assert tab_order(window) == ALL and window.tab() == "details" and window.extras == {} and window.panes.keys() == {"details:PR1"}
+        window.new_tab()
+        assert window.tab() == "extra-1" and tab_order(window) == [*ALL, "extra-1"]
+        # Closing the only tab of a place of its own brings back the panel you were in most recently of all.
+        window.show_row("PR1", "github")
+        window.show_row("PR1", "extra-1")
+        import PySide6QtAds as ads
+
+        window.dock_manager.addDockWidget(ads.DockWidgetArea.RightDockWidgetArea, window.docks["extra-1"], window.docks["github"].dockAreaWidget())
+        qt.processEvents()
+        window.close_tab("extra-1")
+        qt.processEvents()
+        assert window.tab() == "github" and window.extras == {}
+        window.close_tab("extra-1")                    # asked again, nothing happens
+        window.close_tab("github")                     # nor to one of the four
+        assert on_show(window) == ALL
+    finally:
+        window.close()
+        window.release()
+
+
+@needs_qt
+def test_each_pull_request_has_its_own_tabs_and_they_come_back_with_it(qt, tmp_path):
+    window = a_shown_window(qt, tmp_path)
+    try:
+        window.show_row("PR1")
+        tab = window.new_tab()
+        window.show_row("PR2")
+        assert on_show(window) == ALL and tab_order(window) == ALL and window.shown() == ALL
+        assert window.panes["extra-1:PR1"] is tab                   # kept, as its other panes are
+        theirs = window.new_tab()                                # PR2's own, in the same panel: each pull request's are its own
+        assert window.extras == {"PR1": {"extra-1": ""}, "PR2": {"extra-1": ""}} and theirs is not tab
+        window.show_row("PR1")                                   # back with the tab you were in at the front
+        assert tab_order(window) == [*ALL, "extra-1"] and window.tab() == "extra-1" and window.view() is tab
+        assert window.stacks["extra-1"].currentWidget() is tab
+        # Gone with its pull request's other panes, to make room for others' (see keep_open), but not forgotten: its
+        # pull request comes back with it, and its page is made again once it is in front.
+        window.keep_open = 1
+        window.show_row("PR3")
+        assert not any(key.endswith(":PR1") for key in window.panes) and "PR1" in window.extras
+        window.show_row("PR1")
+        assert tab_order(window) == [*ALL, "extra-1"] and "extra-1:PR1" not in window.panes
+        window.show_row("PR1", "extra-1")
+        assert window.view() is not tab and window.view().property("tab") == "extra-1"
+        assert window.view().page().requestedUrl().isEmpty()                # left blank, it comes back blank
+    finally:
+        window.close()
+        window.release()
+
+
+@needs_qt
+def test_tabs_of_your_own_are_remembered_from_one_run_to_the_next(qt, tmp_path):
+    issue = "https://github.com/openedx/openedx-core/issues/88"
+    files = "https://github.com/openedx/openedx-core/pull/102/files"
+    first = a_shown_window(qt, tmp_path)
+    one, two = None, None
+    try:
+        first.show_row("PR1")
+        one, two = first.new_tab(), first.new_tab()
+        first.new_tab()                              # left blank: no page to open it on again, and so not remembered
+        qt.processEvents()
+        first._note_tab_page(one, issue)             # where each page has got to, as its pane says
+        first._note_tab_page(two, files)
+        first._note_tab_page(two, github("PR1"))     # this app's way to GitHub is passed through on the way, not noted
+        first.show_row("PR1", "extra-1")
+    finally:
+        first.close()
+        first.release()
+    kept = json.loads((tmp_path / "desktop" / "window.json").read_text())
+    assert kept["extra_tabs"] == {"PR1": {"extra-1": issue, "extra-2": files}}
+    assert kept["beside"] == {"row": "PR1", "tab": "extra-1"}
+
+    again = a_shown_window(qt, tmp_path)
+    try:
+        assert again.extras == {"PR1": {"extra-1": issue, "extra-2": files}}
+        again.addresses["PR1"] = "https://github.com/openedx/openedx-core/pull/102"
+        again.show_row("PR1", "extra-2")
+        qt.processEvents()
+        assert tab_order(again) == [*ALL, "extra-1", "extra-2"]
+        # Each opens on the page it was left on once it is in front, and not before; each is named for it meanwhile.
+        assert again.view().page().requestedUrl().toString() == files and "extra-1:PR1" not in again.panes
+        assert again.docks["extra-1"].windowTitle() == "Issue #88" and again.docks["extra-1"].tabWidget().toolTip() == issue
+        again.show_row("PR1", "extra-1")
+        assert again.view().page().requestedUrl().toString() == issue
+    finally:
+        again.close()
+        again.release()
+
+    # A damaged note of them is ignored, not fatal: only today's panels, on pages a tab may open on again.
+    (tmp_path / "desktop" / "window.json").write_text(json.dumps({"extra_tabs": {
+        "PR1": {
+            "extra-1": issue, "extra-9": issue, "github": issue, "extra-2": 5, "extra-3": github("PR1"),
+            "extra-4": "javascript:alert(1)", "extra-5": "",
+        },
+        "PR2": "not tabs", "PR3": {}, "": {"extra-1": issue},
+    }}))
+    fresh = a_window(tmp_path)
+    assert fresh.extras == {"PR1": {"extra-1": issue}}
+    fresh.release()
+    (tmp_path / "desktop" / "window.json").write_text('{"extra_tabs": ["PR1"]}')
+    fresh = a_window(tmp_path)
+    assert fresh.extras == {}
+    fresh.release()
+
+
+@needs_qt
+def test_reset_tabs_puts_your_tabs_after_notes_and_keeps_them(qt, tmp_path):
+    import PySide6QtAds as ads
+
+    window = a_shown_window(qt, tmp_path)
+    try:
+        window.show_row("PR1")
+        tab = window.new_tab()
+        window.new_tab()
+        window.dock_manager.addDockWidget(ads.DockWidgetArea.RightDockWidgetArea, window.docks["extra-1"], window.docks["github"].dockAreaWidget())
+        qt.processEvents()
+        assert beside(window, "github", "extra-1")
+        assert "with your own tabs after them" in window.reset_tabs.toolTip()
+        window.reset_tabs.click()
+        qt.processEvents()
+        assert tab_order(window) == [*ALL, "extra-1", "extra-2"] and window.tab() == "github"
+        assert window.panes["extra-1:PR1"] is tab and window.extras == {"PR1": {"extra-1": "", "extra-2": ""}}
+    finally:
+        window.close()
+        window.release()
+
+
+@needs_qt
+def test_the_keys_for_browsing_act_on_the_browser_panel_you_are_in(qt, tmp_path):
+    import PySide6QtAds as ads
+
+    window = a_shown_window(qt, tmp_path)
+    try:
+        window.show_row("PR1")
+        tab = window.new_tab()
+        window.dock_manager.addDockWidget(ads.DockWidgetArea.RightDockWidgetArea, window.docks["extra-1"], window.docks["github"].dockAreaWidget())
+        qt.processEvents()
+        window.activateWindow()
+        assert window.visible() == ["github", "extra-1"]
+        # In GitHub's page, Ctrl+L is GitHub's address, and Ctrl+F finds in GitHub's page; in your tab's, your tab's.
+        window.panes["github:PR1"].setFocus()
+        qt.processEvents()
+        window.address_action.trigger()
+        assert window.focusWidget() is window.address
+        tab.setFocus()
+        qt.processEvents()
+        assert window.browser() is window.browsers["extra-1"]
+        window.address_action.trigger()
+        assert window.focusWidget() is window.browsers["extra-1"].address
+        tab.setFocus()
+        window.find_action.trigger()
+        assert window.browsers["extra-1"].finder.view is tab and window.finder.isHidden()
+        # With the keyboard in the list, they act on the browser panel you were last in, while you can see it; then on GitHub's.
+        window.list.setFocus()
+        qt.processEvents()
+        assert window.browser() is window.browsers["extra-1"]
+        window.close_tab("extra-1")
+        assert window.browser() is window.browsers["github"]
+    finally:
+        window.close()
+        window.release()
+
+
 @needs_qt
 def test_the_close_button_puts_the_panels_away_and_their_row_brings_them_back_as_they_were(qt, tmp_path):
     import PySide6QtAds as ads
@@ -1603,14 +1958,18 @@ def test_the_github_strip_looks_like_chromes_and_its_address_shows_a_text_cursor
 
     window = a_window(tmp_path)
     try:
-        buttons = (window.back, window.forward, window.reload, window.home, window.outside)
+        strip = window.browsers["github"]
+        buttons = (strip.back, strip.forward, strip.reload, strip.home, strip.outside)
         for action in buttons:
             # Pictures of our own, a little quieter than the words, and fainter while the button cannot be used.
             assert 0 < strongest(action, QIcon.Mode.Disabled) < strongest(action, QIcon.Mode.Normal) < 255, action.text()
             assert "border-radius: 15px" in window.bar.widgetForAction(action).styleSheet()      # a circle on hover
+        # The buttons are the strip's own, for its own page; the window's commands, with the keys, have the same pictures.
+        assert strip.back.toolTip() == window.back.toolTip() == "Back (Alt+Left)" and strip.back not in window.actions()
+        assert all(not command.icon().isNull() for command in (window.back, window.forward, window.reload, window.home, window.outside))
         # Open in browser is a picture like the rest, with its words in its tooltip. Closing has a key and no button.
-        assert window.bar.widgetForAction(window.outside).toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly
-        assert window.outside.toolTip() == "Open this page in your usual browser"
+        assert window.bar.widgetForAction(strip.outside).toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly
+        assert strip.outside.toolTip() == window.outside.toolTip() == "Open this page in your usual browser"
         assert window.bar.widgetForAction(window.close_action) is None and window.close_action in window.actions()
         # The desktop goes from light to dark: the pictures are drawn again, in the words' new color.
         before = [action.icon().cacheKey() for action in buttons]
@@ -2242,21 +2601,21 @@ def test_the_strips_keys_are_not_taken_from_a_terminal_or_the_details(qt, tmp_pa
         window.show_row("PR1", "claude")            # all three tabs of one place, the keyboard in the terminal
         qt.processEvents()
         assert has_keyboard(window, window.panes[CLAUDE])
-        keys = (window.back, window.forward, window.reload, window.home, window.close_action)
+        keys = (window.back, window.forward, window.reload, window.home, window.close_action, window.new_tab_action)
 
         def shortcuts():
             return [[key.toString() for key in action.shortcuts()] for action in keys]
 
-        assert shortcuts() == [[], [], [], [], []]       # Ctrl+R too: it is Claude Code's search of what you typed before
+        assert shortcuts() == [[], [], [], [], [], []]   # Ctrl+R and Ctrl+T too: Claude Code's search and its list of tasks
         assert all(action.isEnabled() for action in (window.reload, window.home))   # the buttons still work
 
         window.show_row("PR1", "details")            # in front of the terminal, which lets the keyboard go to it
         qt.processEvents()
         assert has_keyboard(window, window.panes["details:PR1"])
-        assert shortcuts() == [[], [], [], [], ["Ctrl+W"]]
+        assert shortcuts() == [[], [], [], [], ["Ctrl+W"], ["Ctrl+T"]]
         window.list.setFocus()
         qt.processEvents()
-        assert shortcuts() == [["Alt+Left"], ["Alt+Right"], ["F5", "Ctrl+R"], ["Alt+Home"], ["Ctrl+W"]]
+        assert shortcuts() == [["Alt+Left"], ["Alt+Right"], ["F5", "Ctrl+R"], ["Alt+Home"], ["Ctrl+W"], ["Ctrl+T"]]
     finally:
         window.close()
         window.release()
@@ -2274,7 +2633,7 @@ def test_a_mac_has_its_own_keys_for_what_its_option_arrows_and_f_keys_cannot_do(
     linux = keys()
     assert linux == {
         "back": ["Alt+Left"], "forward": ["Alt+Right"], "reload": ["F5", "Ctrl+R"], "home": ["Alt+Home"],
-        "close": ["Ctrl+W"], "find": ["Ctrl+F"], "address": ["Ctrl+L"], "list": ["F9"],
+        "close": ["Ctrl+W"], "find": ["Ctrl+F"], "address": ["Ctrl+L"], "list": ["F9"], "new tab": ["Ctrl+T"],
         "zoom in": ["Ctrl++", "Ctrl+="], "zoom out": ["Ctrl+-"], "actual size": ["Ctrl+0"],
     }
     monkeypatch.setattr(desktop, "MAC", True)
@@ -2352,7 +2711,7 @@ def test_only_a_mac_has_a_menu_bar_and_its_items_are_the_windows_own_commands(qt
             return [action.text() for action in menus[menu].actions() if not action.isSeparator()]
 
         # Settings is moved to the app's menu on a Mac, as About is; here, with no Mac's menu bar, it stays put.
-        assert items("File") == ["Open Location…", "Open in Browser", "Close Panels", "Settings…"]
+        assert items("File") == ["New Tab", "Open Location…", "Open in Browser", "Close Panels", "Settings…"]
         assert items("Edit") == [
             "Undo", "Redo", "Cut", "Copy", "Paste", "Select All", "Find…", "Find Next", "Find Previous", "Use Selection for Find",
         ]
@@ -3732,7 +4091,7 @@ def test_a_claude_panel_is_a_terminal_beside_github_started_only_once_it_is_seen
 
 
 @needs_qt
-def test_a_link_clicked_in_a_terminal_goes_to_the_github_tab_if_it_is_the_pull_requests_and_to_the_browser_if_not(qt, tmp_path, monkeypatch):
+def test_a_link_clicked_in_a_terminal_goes_to_the_github_tab_if_it_is_the_pull_requests_and_to_a_new_tab_if_not(qt, tmp_path, monkeypatch):
     from review_docket import desktop
 
     opened = []
@@ -3751,19 +4110,28 @@ def test_a_link_clicked_in_a_terminal_goes_to_the_github_tab_if_it_is_the_pull_r
         assert (window.row, window.tab()) == ("PR1", "github") and opened == []
         assert window.view().url().toString() == pull + "/files#diff-0123"
         assert CLAUDE in window.panes                    # the terminal is left as it was, behind
-        # Anywhere else, GitHub's other pages included: your usual browser, and nothing beside the list moves.
+        # Anywhere else, GitHub's other pages included: a new tab of your own, the last of GitHub's place, in front, at
+        # that page. The GitHub panel keeps its page, and the terminal is left as it was.
+        elsewhere = ["https://docs.openedx.org/en/latest/", "https://github.com/openedx/openedx-core/pull/2",
+                     "https://github.com/openedx/openedx-core/commit/abc123"]
+        for number, address in enumerate(elsewhere, start=1):
+            window.show_row("PR1", "claude")
+            click("link", id="PR1", url=address)
+            assert window.tab() == f"extra-{number}" and window.view().page().requestedUrl().toString() == address
+        assert tab_order(window) == [*ALL, "extra-1", "extra-2", "extra-3"] and opened == []
+        assert window.panes["github:PR1"].url().toString() == pull + "/files#diff-0123" and CLAUDE in window.panes
+        assert "(other)" not in window.panes
+        # With no room for another tab, your usual browser, and nothing beside the list moves.
+        while window.new_tab() is not None:
+            pass
         window.show_row("PR1", "claude")
-        for elsewhere in ("https://docs.openedx.org/en/latest/", "https://github.com/openedx/openedx-core/pull/2",
-                          "https://github.com/openedx/openedx-core/commit/abc123"):
-            click("link", id="PR1", url=elsewhere)
-        assert opened == ["https://docs.openedx.org/en/latest/", "https://github.com/openedx/openedx-core/pull/2",
-                          "https://github.com/openedx/openedx-core/commit/abc123"]
-        assert (window.row, window.tab()) == ("PR1", "claude") and "(other)" not in window.panes
+        click("link", id="PR1", url="https://docs.openedx.org/en/latest/")
+        assert opened == ["https://docs.openedx.org/en/latest/"] and window.tab() == "claude"
         # Nothing but web addresses is followed, and only a pane's page may ask: the list has its own links.
         for nothing in ("file:///etc/passwd", "javascript:alert(1)", "", "mailto:someone@example.com"):
             click("link", id="PR1", url=nothing)
         asking(window.list.page())("link", id="PR1", url="https://docs.openedx.org/")
-        assert len(opened) == 3
+        assert len(opened) == 1 and len(window.extras["PR1"]) == 8
     finally:
         window.release()
         del guard
@@ -3812,7 +4180,8 @@ def test_a_link_clicked_before_the_window_knows_where_the_pull_request_is_waits_
         assert window.tab() == "claude"                  # not before the server has said
         assert wait_for(lambda: window.tab() == "github")
         assert window.view().url().toString() == pull + "/files" and window.addresses["PR1"] == pull
-        # A server that cannot say: the link is taken for one to somewhere else.
+        # A server that cannot say: the link is taken for one to somewhere else. Its pull request is not the one on
+        # show, so it has no tab to open in here: your usual browser.
         window.base = "http://127.0.0.1:9"
         other = "https://github.com/openedx/openedx-core/pull/2"
         window.answer(f"{window.base}/shell/link?id=PR2&url={other}", CLAUDE)

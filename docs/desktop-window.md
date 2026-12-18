@@ -22,9 +22,10 @@ begin with, in this order, with GitHub in front:
 | Details | Where it stands and why, Claude's reading, and its recent activity. Its Claude sessions are the Claude panel's. |
 | Notes | Your own notes on it, in plain text or Markdown, saved as you type: see [Your notes](#your-notes) below. |
 
-No panel can be closed, and every pull request has all four. To read the code and talk to
-Claude at once, drag Claude's tab out beside GitHub, and drag the divider between them to
-share out the room.
+None of the four can be closed, and every pull request has all four. To read the code and
+talk to Claude at once, drag Claude's tab out beside GitHub, and drag the divider between
+them to share out the room. A pull request can have browser tabs of your own as well, after
+the four: see [Tabs of your own](#tabs-of-your-own) below.
 
 **A panel's page is made the first time you see it**, not before: when its tab comes to the
 front, or when it has a place of its own in the arrangement you left. A tab behind another
@@ -55,8 +56,9 @@ in.
 **To put them back as they started**, choose **Reset tabs**, the button near the right end
 of the strip, before the cross: a window with three tabs along its top and an arrow going
 round. The pull request's panels become tabs of one place again, GitHub, Claude, Details,
-and Notes, with GitHub in front, and the arrangement you had for it is forgotten. Each
-panel's page stays as it was, and other pull requests keep their own arrangements.
+and Notes, with GitHub in front and any tabs of your own after them, and the arrangement you
+had for it is forgotten. Each panel's page stays as it was, and so do your tabs. Other pull
+requests keep their own arrangements.
 
 No panel can be dragged out of the window into one of its own. Let go of one outside the
 window and it stays where it was. On Wayland the drag stops at the window's edge instead:
@@ -110,7 +112,7 @@ still on the list, and opens again. The filters and which pull request it was ar
 the window's size, under `desktop/` in `data_dir`, on this machine only.
 
 **Each pull request comes back as you left it**: with its panels arranged and sized as you
-left them, and the panel you were last in at the front. Each panel's page is kept as you
+left them, its tabs of your own, and the panel you were last in at the front. Each panel's page is kept as you
 left it, too. Open one, go to "Files changed", start a comment, then choose another row: the
 first is not closed, only hidden. Choose it again and it is exactly as it was, the
 half-written comment included. Each pull request's arrangement is remembered from one run of
@@ -136,8 +138,8 @@ other row with panes kept open carries a fainter one.
 - **The GitHub panels have their own sign-in.** Sign in to GitHub in one of them once. The
   sign-in is kept under `desktop/` in `data_dir`, on this machine only; delete that folder
   to sign out.
-- **What you do in a GitHub panel shows in the list a few seconds later.** Review a pull
-  request there, comment on it, or merge it, and once the panel has sent GitHub nothing more
+- **What you do in a GitHub panel shows in the list a few seconds later**, and in a tab of
+  your own too. Review a pull request there, comment on it, or merge it, and once the panel has sent GitHub nothing more
   for four seconds, the window has that one pull request fetched again, without waiting for
   the next sync. Its row moves to the lane it now belongs in: merged or closed, to [Recently
   finished](lanes.md#recently-finished), with its panels still beside the list. The window
@@ -146,7 +148,8 @@ other row with panes kept open carries a fainter one.
   that is not in the list is not fetched: if what you did puts it there, the next sync adds
   it.
 - **Back, forward, reload, and home** for the GitHub panel are above it (Alt+Left,
-  Alt+Right, F5 or Ctrl+R, Alt+Home), with its address. **Home** takes it back to its pull
+  Alt+Right, F5 or Ctrl+R, Alt+Home), with its address. Each tab of your own has the same
+  strip, and the keys act on the one you are in: see [Tabs of your own](#tabs-of-your-own). **Home** takes it back to its pull
   request's own page, wherever you have wandered from it. **Open in browser**, the box with
   an arrow going out of it, after the address, hands the page to your usual browser. The
   keys are the panel's only while you are not typing in a terminal, where every key is
@@ -159,9 +162,9 @@ other row with panes kept open carries a fainter one.
 - **Ctrl+F finds in the GitHub page**, in a box at its top right. It finds as you type,
   ignoring case, and says which match you are on and how many there are. Enter and
   Shift+Enter (or the box's arrows) go to the next match and the one before, and Escape
-  closes it. Ctrl+F and Ctrl+L belong to the GitHub panel only while the keyboard is in it,
-  so they do nothing in the list, a terminal, or the details. Moving to another pull request
-  closes the find box.
+  closes it. Ctrl+F and Ctrl+L belong to the GitHub panel only while the keyboard is in it
+  (or to a tab of your own, while it is there), so they do nothing in the list, a terminal,
+  or the details. Moving to another pull request closes the find box.
 - **A GitHub panel opens again on the page you left it on** once its pane is gone: closed to
   make room for others, or gone with the window. Leave a pull request on its files, say, and
   that is where its GitHub panel opens next time, even after a restart. The page loads
@@ -170,6 +173,46 @@ other row with panes kept open carries a fainter one.
   arrangements, for the 400 pull requests you looked at last.
 - **A link to one comment** (in a pull request's details) brings its GitHub panel to the
   front and takes it to the comment. Nothing else moves a GitHub page that is already open.
+
+## Tabs of your own
+
+A pull request can have browser tabs of your own beside its four panels: its files beside
+its conversation, say, or the issue it fixes, or a page of documentation. They are panels
+like the others, so you can drag one beside GitHub, or anywhere else.
+
+- **The plus after the last tab of a place opens one there**, blank, with the keyboard in
+  its address to type where to go. Its Home goes to the pull request's own page. **Ctrl+T**
+  does the same in the place you are in, or with the keyboard in the list, in the place of
+  the panel in front. In a terminal, Ctrl+T is Claude Code's.
+- **A link you ask to open in a new tab opens in one**, as the last tab of the place you
+  clicked it in. Ctrl+click or a middle click opens it behind the tab you are in, and so does
+  "Open link in new tab" from a link's menu. Ctrl+Shift+click, and a link that GitHub itself
+  opens in a new tab, open it in front. A plain click stays in the tab, as it always did.
+- **A link Claude prints opens in one too**, unless it is to the pull request, which goes to
+  its GitHub panel: see [Carrying a review on](claude.md#carrying-a-review-on). It is the
+  last tab of the GitHub panel's place, in front.
+- **Each has a strip of its own**, with back, forward, reload, home, its address, and Open
+  in browser, so two side by side can each be got about in. Home goes to the pull request's
+  own page. The keys (Alt+Left, Alt+Right, F5, Alt+Home, Ctrl+L, Ctrl+F) act on the browser
+  panel you are in; or else on the one you were last in, while you can still see it; or
+  else on GitHub's.
+- **Each is named for the page it is on.** A page of the pull request goes by GitHub's own
+  name for it, such as "Files changed" or "Checks". Another issue or pull request goes by
+  its number, such as "Issue #88", with its repository's name when that is not this one's.
+  A file goes by its name, and a page of another site by the site. Rest the pointer on the
+  tab for the page's whole title.
+- **The cross on a tab closes it**, and so does a middle click on the tab. Its page goes
+  with it. If it was the tab you were in, the one you were in before it comes back to the
+  front. The four panels have no cross, and Ctrl+W still closes the panels, not a tab.
+- **They are the pull request's own.** Choose another row, and its own tabs, if it has any,
+  take their place. Come back, and these are as you left them. A pull request has at most
+  eight. With eight, the plus is grayed, a link you ask to open in a new tab opens in the
+  tab you clicked it in, and a link Claude prints opens in your usual browser.
+- **They come back from one run to the next**, each on the page it was left on, with the
+  rest of the pull request's arrangement. As for the other panels, a tab's page is made
+  only once you see it. A tab left blank, on no page, is not kept. Each is a live page, as a
+  GitHub panel is, and goes with its pull request's other panes when those are closed to make
+  room (see `keep_open` above).
 
 ## How it runs
 
@@ -225,14 +268,15 @@ not write.
 On a Mac the window has a Mac's keys, menu bar, and look. (Review Docket is made and tested
 on Linux; see [Setup](../README.md#setup).)
 
-- **Its Ctrl keys are ⌘ keys**: ⌘W, ⌘F, ⌘L, ⌘R, ⌘+, ⌘−, and ⌘0, and ⌘S in your notes.
+- **Its Ctrl keys are ⌘ keys**: ⌘W, ⌘T, ⌘F, ⌘L, ⌘R, ⌘+, ⌘−, and ⌘0, and ⌘S in your notes.
+  ⌘+click on a link opens it in a tab of your own, behind, as Ctrl+click does elsewhere.
 - **Back and forward are ⌘[ and ⌘]**, as in Safari, since the Option arrows move a word at a
   time in what you type. Home is ⇧⌘H, and ⌃⌘S shows and hides the list, as Finder does its
   sidebar, since a Mac's F keys need fn.
 - **It has a menu bar**, at the top of the screen: File, Edit, View, Go, Window, and Help,
   with the window's commands and their keys. An item is grayed while its command cannot be
-  used, as its button is. Find and Open Location show their keys only while the keyboard is
-  in the GitHub panel, where those keys work.
+  used, as its button is. File has New Tab (⌘T). Find and Open Location show their keys
+  only while the keyboard is in the GitHub panel or a tab of your own, where those keys work.
 - **Settings… (⌘,)**, in the Review Docket menu, opens your configuration file in your text
   editor. Review Docket reads it as it starts, so what you change takes effect when you next
   open the window.

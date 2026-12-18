@@ -69,10 +69,12 @@ Above the lanes, beside **Group by**:
 | Where | Picture | What it does |
 |---|---|---|
 | The strip over the panels, at its left end | A window with its side pane | Hides the list, and brings it back. |
-| The strip, near its right end | A window with three tabs and an arrow going round | **Reset tabs.** Puts the pull request's panels back as tabs of one place. |
+| The strip, near its right end | A window with three tabs and an arrow going round | **Reset tabs.** Puts the pull request's panels back as tabs of one place, with your own tabs after them. |
 | The strip, at its right end | A cross | **Close panels.** Gives the list the whole window. Nothing is closed for good. |
-| Over the GitHub panel | Arrows, a house, and the address | Back, forward, reload, and home, which goes to the pull request's own page. |
-| Over the GitHub panel, after the address | A box with an arrow going out of it | **Open in browser.** Hands the page to your usual browser. |
+| After the last tab of a place | A plus | **New tab.** Opens a blank browser tab of your own there. |
+| On a tab of your own | A cross | Closes the tab. A middle click on the tab does too. |
+| Over the GitHub panel, and each tab of your own | Arrows, a house, and the address | Back, forward, reload, and home, which goes to the pull request's own page. |
+| Over the GitHub panel, and each tab of your own, after the address | A box with an arrow going out of it | **Open in browser.** Hands the page to your usual browser. |
 | The Claude tab | A mark that pulses | Claude is at work. |
 | The Claude tab | A dot in the highlight color | Review ready, Input needed, or Finished: something is there for you. |
 | The Claude tab | An amber ring, or a red dot | Stuck?, or Failed. |
@@ -116,11 +118,13 @@ box to the first pull request it found.
 | `Ctrl` `0` | `⌘` `0` | Put that side back to its usual size |
 | `F9` | `⌃` `⌘` `S` | Hide the list, and bring it back |
 | `Ctrl` `W` | `⌘` `W` | Close the panels |
-| `Alt` `←`, `Alt` `→` | `⌘` `[`, `⌘` `]` | Go back and forward in the GitHub panel |
-| `F5` or `Ctrl` `R` | `⌘` `R` | Reload the GitHub panel |
-| `Alt` `Home` | `⇧` `⌘` `H` | Take the GitHub panel back to the pull request's own page |
-| `Ctrl` `L` | `⌘` `L` | Go to the GitHub panel's address, to type one in |
-| `Ctrl` `F` | `⌘` `F` | Find in the GitHub page |
+| `Ctrl` `T` | `⌘` `T` | Open a blank browser tab of your own in the place you are in |
+| `Ctrl`+click or a middle click on a link | `⌘`+click on a link | Open the link in a tab of your own, behind |
+| `Alt` `←`, `Alt` `→` | `⌘` `[`, `⌘` `]` | Go back and forward in the browser panel you are in: GitHub's, or a tab of your own |
+| `F5` or `Ctrl` `R` | `⌘` `R` | Reload that panel |
+| `Alt` `Home` | `⇧` `⌘` `H` | Take that panel back to the pull request's own page |
+| `Ctrl` `L` | `⌘` `L` | Go to that panel's address, to type one in |
+| `Ctrl` `F` | `⌘` `F` | Find in that panel's page |
 | `Ctrl` `S` | `⌘` `S` | In your notes: save at once |
 | | `⌘` `,` | Open your configuration file |
 

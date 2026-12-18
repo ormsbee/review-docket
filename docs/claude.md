@@ -233,9 +233,12 @@ use slash commands and skills.
   open in both at once: each would write to the same transcript.
 - **Links Claude prints go where they belong.** In the desktop window, a link to the pull
   request or any page of it on GitHub (its files, its commits, one comment) brings its GitHub
-  panel to the front, at that page; any other link, other pull requests and other GitHub pages
-  included, opens in your usual browser. The links you can click are the ones Claude Code marks
-  as links; an address that is only text is not one. In a browser, a link opens in a new tab.
+  panel to the front, at that page. Any other link, other pull requests and other GitHub pages
+  included, opens in a new browser tab of your own, the last of the GitHub panel's place, in
+  front: see [Tabs of your own](desktop-window.md#tabs-of-your-own). With eight tabs of your
+  own already, it opens in your usual browser instead. The links you can click are the ones
+  Claude Code marks as links; an address that is only text is not one. In a browser, a link
+  opens in a new tab.
 - **Keys go to Claude Code.** While the terminal has the focus, every key is typed into
   it, Ctrl+W, F5, and Ctrl+R included. Shift+Enter starts a new line, Ctrl+Shift+C copies what is
   selected, and Ctrl+Shift+V pastes. Click the list to use its keys again. On a Mac, ⌘C
