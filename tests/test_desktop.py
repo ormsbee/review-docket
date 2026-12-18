@@ -1784,6 +1784,157 @@ def test_reset_tabs_puts_your_tabs_after_notes_and_keeps_them(qt, tmp_path):
         window.release()
 
 
+def name_box(window, panel: str):
+    """The box a tab's name is being typed in, if it is."""
+    from review_docket.desktop import TabNameBox
+
+    return window.docks[panel].tabWidget().findChild(TabNameBox)
+
+
+@needs_qt
+def test_a_tab_of_your_own_is_named_yourself_with_a_double_click(qt, tmp_path):
+    from PySide6.QtCore import Qt, QUrl
+    from PySide6.QtTest import QTest
+
+    issue = "https://github.com/openedx/openedx-core/issues/88"
+    docs = "https://docs.openedx.org/en/latest/"
+
+    def go(view, address: str) -> None:
+        """Send a tab to a page, as a link would. Nothing is fetched: it is on that page all the same."""
+        view.setUrl(QUrl(address))
+        assert wait_for(lambda: view.url().toString() == address)
+
+    window = a_shown_window(qt, tmp_path)
+    guard = offline(window)
+    try:
+        window.show_row("PR1")
+        window.addresses["PR1"] = "https://github.com/openedx/openedx-core/pull/102"
+        tab = window.new_tab()
+        window.new_tab()
+        window.show_row("PR1", "extra-1")
+        go(tab, issue)
+        window.activateWindow()
+        qt.processEvents()                             # the window active, the keyboard where it was put
+        dock = window.docks["extra-1"]
+        assert dock.windowTitle() == "Issue #88"
+
+        # A double click: a box in place of its name, with the name picked out to type over, and the keyboard in it.
+        # Empty, the box says the page's own name. The window's keys are for typing there.
+        QTest.mouseDClick(dock.tabWidget(), Qt.MouseButton.LeftButton)
+        box = name_box(window, "extra-1")
+        assert box is not None and box.text() == box.selectedText() == "Issue #88" and box.placeholderText() == "Issue #88"
+        assert window.focusWidget() is box and window.address_action.shortcuts() == [] and window.back.shortcuts() == []
+        QTest.keyClicks(box, "  Date   parsing bug ")
+        QTest.keyClick(box, Qt.Key.Key_Return)
+        # Kept, spaces and all tidied away; the box is gone, and the keyboard is back in the tab's page.
+        assert dock.windowTitle() == "Date parsing bug" and window.tab_titles == {"PR1": {"extra-1": "Date parsing bug"}}
+        assert name_box(window, "extra-1") is None and has_keyboard(window, tab)
+        # It stays as the tab goes from page to page; its tooltip still says where it is.
+        go(tab, docs)
+        assert dock.windowTitle() == "Date parsing bug" and "docs.openedx.org" in dock.tabWidget().toolTip()
+
+        # Escape leaves the name as it was.
+        QTest.mouseDClick(dock.tabWidget(), Qt.MouseButton.LeftButton)
+        QTest.keyClicks(name_box(window, "extra-1"), "Something else")
+        QTest.keyClick(name_box(window, "extra-1"), Qt.Key.Key_Escape)
+        assert dock.windowTitle() == "Date parsing bug" and name_box(window, "extra-1") is None
+        # Going anywhere else keeps what was typed, as a browser's own does.
+        QTest.mouseDClick(dock.tabWidget(), Qt.MouseButton.LeftButton)
+        QTest.keyClicks(name_box(window, "extra-1"), "Dates")
+        window.list.setFocus()
+        assert dock.windowTitle() == "Dates" and name_box(window, "extra-1") is None and has_keyboard(window, window.list)
+        # Emptied, it goes by its page's name again, and follows its page from name to name.
+        QTest.mouseDClick(dock.tabWidget(), Qt.MouseButton.LeftButton)
+        assert name_box(window, "extra-1").placeholderText() == "docs.openedx.org"
+        name_box(window, "extra-1").clear()
+        QTest.keyClick(name_box(window, "extra-1"), Qt.Key.Key_Return)
+        assert dock.windowTitle() == "docs.openedx.org" and window.tab_titles == {}
+        go(tab, issue)
+        assert wait_for(lambda: dock.windowTitle() == "Issue #88")
+        # A name left as it was is not one of yours: the tab still follows its page.
+        QTest.mouseDClick(dock.tabWidget(), Qt.MouseButton.LeftButton)
+        QTest.keyClick(name_box(window, "extra-1"), Qt.Key.Key_Return)
+        assert window.tab_titles == {}
+
+        # The four panels keep their own names.
+        for panel in ALL:
+            QTest.mouseDClick(window.docks[panel].tabWidget(), Qt.MouseButton.LeftButton)
+            assert name_box(window, panel) is None and window.docks[panel].windowTitle() == desktop_panels()[panel]
+        window.rename_tab("github")
+        assert name_box(window, "github") is None
+
+        # Each pull request's tabs have their own names, though they share their panels.
+        window.set_tab_title("PR1", "extra-2", "Second")
+        window.show_row("PR2")
+        window.new_tab()
+        window.new_tab()
+        assert window.docks["extra-2"].windowTitle() == "New tab"
+        window.show_row("PR1")
+        assert window.docks["extra-2"].windowTitle() == "Second"
+        # A tab closed takes its name with it: one opened in its panel afterwards is a new tab.
+        window.close_tab("extra-2")
+        assert window.tab_titles == {}
+        window.new_tab()
+        assert window.docks["extra-2"].windowTitle() == "New tab"
+    finally:
+        window.close()
+        window.release()
+        del guard
+
+
+def desktop_panels() -> dict[str, str]:
+    from review_docket.desktop import PANELS
+
+    return PANELS
+
+
+@needs_qt
+def test_the_names_you_gave_tabs_are_remembered_from_one_run_to_the_next(qt, tmp_path):
+    issue = "https://github.com/openedx/openedx-core/issues/88"
+    first = a_shown_window(qt, tmp_path)
+    try:
+        first.show_row("PR1")
+        tab = first.new_tab()
+        blank = first.new_tab()
+        first._note_tab_page(tab, issue)
+        first.set_tab_title("PR1", "extra-1", "Date parsing bug")
+        first.set_tab_title("PR1", "extra-2", "Never anywhere")       # blank, and so not kept, nor its name
+        first.set_tab_title("PR1", "extra-3", "No such tab")           # nothing to name
+        assert blank is not None and first.tab_titles == {"PR1": {"extra-1": "Date parsing bug", "extra-2": "Never anywhere"}}
+    finally:
+        first.close()
+        first.release()
+    kept = json.loads((tmp_path / "desktop" / "window.json").read_text())
+    assert kept["tab_titles"] == {"PR1": {"extra-1": "Date parsing bug"}}
+
+    again = a_shown_window(qt, tmp_path)
+    try:
+        assert again.tab_titles == {"PR1": {"extra-1": "Date parsing bug"}}
+        again.show_row("PR1")
+        assert again.docks["extra-1"].windowTitle() == "Date parsing bug"
+    finally:
+        again.close()
+        again.release()
+
+    # A damaged note of them is ignored, not fatal: only names of words, as long as a name may be, for tabs that are kept.
+    (tmp_path / "desktop" / "window.json").write_text(json.dumps({
+        "extra_tabs": {"PR1": {"extra-1": issue, "extra-2": issue}},
+        "tab_titles": {
+            "PR1": {"extra-1": "  Two   words ", "extra-2": "   ", "extra-3": "No tab", "github": "GitHub's own"},
+            "PR2": {"extra-1": "No such pull request's"}, "PR3": "not names",
+        },
+    }))
+    fresh = a_window(tmp_path)
+    assert fresh.tab_titles == {"PR1": {"extra-1": "Two words"}}
+    fresh.release()
+    (tmp_path / "desktop" / "window.json").write_text(json.dumps({
+        "extra_tabs": {"PR1": {"extra-1": issue}}, "tab_titles": {"PR1": {"extra-1": "x" * 101}},
+    }))
+    fresh = a_window(tmp_path)
+    assert fresh.tab_titles == {}
+    fresh.release()
+
+
 @needs_qt
 def test_the_keys_for_browsing_act_on_the_browser_panel_you_are_in(qt, tmp_path):
     import PySide6QtAds as ads

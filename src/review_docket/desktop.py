@@ -303,6 +303,7 @@ EXTRA = "extra-"
 MOST_TABS = 8
 EXTRAS = tuple(f"{EXTRA}{number}" for number in range(1, MOST_TABS + 1))
 TAB_NAME_LONGEST = 28      # characters: a page's own title, as a tab's name, is cut short past this
+TAB_TITLE_LONGEST = 100    # characters: the most a name you give a tab of your own may have
 # What GitHub calls each page of a pull request, by the part of its address after the number: a tab of your own on
 # one of them goes by it.
 PULL_PAGES = {"": "Conversation", "files": "Files changed", "changes": "Files changed", "commits": "Commits", "checks": "Checks"}
@@ -1103,22 +1104,61 @@ class Browser(QWidget):
             self.bar.widgetForAction(action).setStyleSheet(circle + under_pointer)
 
 
-class MiddleClick(QObject):
-    """Closes a tab of your own clicked with the middle button, as a browser does. The tab closes as the button is let
-    go over it, so a click can still be taken back by moving off the tab first."""
+class TabClicks(QObject):
+    """What a click does to a tab of your own that it does not do to the four panels' tabs.
 
-    def __init__(self, close, parent=None) -> None:
+    A middle click closes it, as in a browser: as the button is let go over it, so a click can still be
+    taken back by moving off the tab first. A double click names it yourself (see DocketWindow.rename_tab).
+    """
+
+    def __init__(self, close, rename, parent=None) -> None:
         super().__init__(parent)
         self._close = close        # called with the tab's panel
+        self._rename = rename      # so is this
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 (Qt's naming)
+        kind = event.type()
         if (
-            event.type() == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.MiddleButton
+            kind == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.MiddleButton
             and watched.rect().contains(event.position().toPoint())
         ):
             self._close(watched.property("panel"))
             return True
+        if kind == QEvent.Type.MouseButtonDblClick and event.button() == Qt.MouseButton.LeftButton:
+            self._rename(watched.property("panel"))
+            return True
         return False
+
+
+class TabNameBox(QLineEdit):
+    """Where you type a name for a tab of your own, in place of its name on the tab: see DocketWindow.rename_tab.
+
+    Enter keeps what you typed, and so does going anywhere else: a click on the page, say. Escape leaves
+    the name as it was. Either way the box goes, and `done` is told, with the box and whether to keep it.
+    """
+
+    def __init__(self, done, parent=None) -> None:
+        super().__init__(parent)
+        self._done = done
+        self._finished = False
+        self.returnPressed.connect(lambda: self.finish(True))
+
+    def finish(self, keep: bool) -> None:
+        if not self._finished:
+            self._finished = True
+            self._done(self, keep)
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802 (Qt's naming)
+        if event.key() == Qt.Key.Key_Escape:
+            self.finish(False)
+            return
+        super().keyPressEvent(event)
+
+    def focusOutEvent(self, event) -> None:  # noqa: N802
+        super().focusOutEvent(event)
+        # Not for the box's own menu, or a while in another window: you are still naming the tab then.
+        if event.reason() not in (Qt.FocusReason.PopupFocusReason, Qt.FocusReason.ActiveWindowFocusReason):
+            self.finish(True)
 
 
 class KeepInside(QObject):
@@ -1239,6 +1279,23 @@ def _kept_extras(kept: dict, base: str) -> dict[str, dict[str, str]]:
     return found
 
 
+def _kept_titles(kept: dict, extras: dict[str, dict[str, str]]) -> dict[str, dict[str, str]]:
+    """The names you gave tabs of your own, as an earlier run wrote them down under "tab_titles", by pull request and
+    panel: only for tabs that are kept (see _kept_extras), and only names of words, as long as a name may be."""
+    titles = kept.get("tab_titles")
+    found: dict[str, dict[str, str]] = {}
+    for row, named in (titles.items() if isinstance(titles, dict) else ()):
+        if row not in extras or not isinstance(named, dict):
+            continue
+        kept_names = {
+            panel: " ".join(title.split()) for panel, title in named.items()
+            if panel in extras[row] and isinstance(title, str) and 0 < len(" ".join(title.split())) <= TAB_TITLE_LONGEST
+        }
+        if kept_names:
+            found[row] = kept_names
+    return found
+
+
 def _kept_beside(kept: dict) -> tuple[str, str] | None:
     """The pull request that was beside the list when the window last closed, and the panel that was in front of it,
     as that run wrote them down under "beside". None if nothing was, or if what was written is damaged. A panel
@@ -1318,6 +1375,8 @@ class DocketWindow(QMainWindow):
         # Each pull request's browser tabs of your own: the panel each is in, and the page it was left on, in the order
         # they were opened; least recently shown pull request first. See new_tab.
         self.extras: dict[str, dict[str, str]] = _kept_extras(self._kept, base)
+        # The names you gave some of them yourself, by pull request and panel, in place of the names of their pages.
+        self.tab_titles: dict[str, dict[str, str]] = _kept_titles(self._kept, self.extras)
         # The pull request that was beside the list when the window last closed, and its panel in front, to open
         # again once the server says it is still on the list: see reopen. None once anything has been shown.
         self._reopening: tuple[str, str] | None = _kept_beside(self._kept)
@@ -1718,6 +1777,7 @@ class DocketWindow(QMainWindow):
         # all of them while it puts an arrangement back; with nothing on show, all of them go. Anything
         # of the panels' that has the keyboard and may be hidden lets go of it first, and what is in
         # front takes it after.
+        self._finish_naming()                              # what was typed for a tab's name is kept
         focused = QApplication.focusWidget()
         handing = (
             focused is not None
@@ -1967,6 +2027,7 @@ class DocketWindow(QMainWindow):
             self._place_tabs()                      # no line beside the tab in front: see _safari_tabs
         if self._arranging or not isValid(area):
             return
+        self._finish_naming()                       # another tab chosen: what was typed for one's name is kept
         if left:
             self._bring_back(area)
         dock = area.currentDockWidget()
@@ -2129,6 +2190,7 @@ class DocketWindow(QMainWindow):
         del tabs[panel]
         if not tabs:
             del self.extras[row]
+        self._forget_title(row, panel)              # a tab opened in its panel later is a new tab, with a name of its own
         view = self.panes.pop(key, None)
         typing_there = view is not None and self._has_keyboard(view)
         if typing_there:
@@ -2200,10 +2262,102 @@ class DocketWindow(QMainWindow):
         if same_site(address, self.base):
             address, title = "", ""
         dock = self.docks[panel]
-        name = tab_name(address, self.addresses.get(self.row or "", ""), title)
+        own = tab_name(address, self.addresses.get(self.row or "", ""), title)
+        dock.setProperty("page_name", own)                 # what an empty name goes back to: see rename_tab
+        name = self.tab_titles.get(self.row or "", {}).get(panel) or own
         if dock.windowTitle() != name:
             dock.setWindowTitle(name)
         dock.setTabToolTip(title or address)
+
+    def rename_tab(self, panel: str) -> None:
+        """Name a tab of your own of the pull request on show yourself, as a double click on it asks.
+
+        A box takes the place of its name on the tab, with the name in it picked out, to type another over
+        it; empty, it says the name of the tab's page, which an empty name goes back to. Enter, or going
+        anywhere else, keeps what you typed, and Escape leaves the name as it was: see _renamed. The four
+        panels every pull request has keep their own names.
+        """
+        row = self.row
+        if row is None or panel not in self.extras.get(row, {}):
+            return
+        dock = self.docks[panel]
+        tab = dock.tabWidget()
+        if tab.findChild(TabNameBox) is not None:
+            return                                          # being named already
+        name = tab.findChild(QLabel, "dockWidgetTabLabel")
+        box = TabNameBox(self._renamed, tab)
+        box.setObjectName("tabName")
+        box.setProperty("row", row)
+        box.setProperty("panel", panel)
+        box.setProperty("was", dock.windowTitle())
+        box.setText(dock.windowTitle())
+        box.setPlaceholderText(dock.property("page_name") or "")
+        box.setMaxLength(TAB_TITLE_LONGEST)
+        box.setAccessibleName("Name of this tab")
+        box.setToolTip("Enter keeps this name. Empty, the tab goes by its page's name again. Escape leaves it as it was")
+        if name is not None:
+            box.setFont(name.font())
+            box.setMinimumWidth(max(name.width(), 120))
+            box.setStyleSheet(
+                f"QLineEdit {{ border: 1px solid {self._highlight}; border-radius: 3px; padding: 0 3px;"
+                " background: palette(base); }"
+            )
+            layout = tab.layout()
+            layout.insertWidget(layout.indexOf(name), box)
+            name.hide()
+        box.show()                         # now, not a moment later as the layout would: a hidden box cannot take the keyboard
+        box.selectAll()
+        box.setFocus(Qt.FocusReason.OtherFocusReason)
+
+    def _renamed(self, box: TabNameBox, keep: bool) -> None:
+        """Put a tab's name back in place of the box it was being named in, keeping what was typed there if `keep`.
+
+        A name with nothing but spaces in it is none: the tab goes by its page's name again. A name left as it was
+        changes nothing, so a tab named for its page, and left so, still follows its page from name to name.
+        """
+        tab = box.parentWidget()
+        name = tab.findChild(QLabel, "dockWidgetTabLabel") if tab is not None else None
+        typing_there = box.hasFocus()
+        row, panel = box.property("row"), box.property("panel")
+        typed = " ".join(box.text().split())
+        if tab is not None and tab.layout() is not None:
+            tab.layout().removeWidget(box)
+        box.hide()
+        box.setParent(None)              # no longer the tab's at once, so that the tab can be named again
+        box.deleteLater()
+        if name is not None:
+            name.show()
+        if keep and typed != box.property("was") and panel in self.extras.get(row, {}):
+            self.set_tab_title(row, panel, typed)
+        if typing_there and row == self.row and self.current in self.panes:
+            self.view().setFocus()                          # back to the page, as from a browser's own tab name
+
+    def set_tab_title(self, row: str, panel: str, title: str) -> None:
+        """Give a tab of your own a name of your own, in place of its page's, or with an empty `title`, take yours away.
+
+        Yours stays as the tab goes from page to page, and from one run of the window to the next. It is
+        written down a moment later.
+        """
+        title = " ".join(title.split())[:TAB_TITLE_LONGEST]
+        if panel not in self.extras.get(row, {}):
+            return
+        if title:
+            self.tab_titles.setdefault(row, {})[panel] = title
+        else:
+            self._forget_title(row, panel)
+        if row == self.row:
+            self._name_tabs()
+        self._save_soon.start()
+
+    def _forget_title(self, row: str, panel: str) -> None:
+        named = self.tab_titles.get(row)
+        if named is not None and named.pop(panel, None) is not None and not named:
+            del self.tab_titles[row]
+
+    def _finish_naming(self) -> None:
+        """Keep what was typed in any tab's name box, as going anywhere else does: another tab chosen, another pull request."""
+        for box in self.dock_manager.findChildren(TabNameBox):
+            box.finish(True)
 
     def _watch_area(self, area) -> None:
         """Follow a place the panels can be in: which of its tabs is in front, and drags of the whole place by its strip.
@@ -3117,7 +3271,7 @@ class DocketWindow(QMainWindow):
         self.dock_manager.dockAreasRemoved.connect(self._dock_moved)
         self.dock_manager.floatingWidgetCreated.connect(self._floated)
         self.docks: dict[str, ads.CDockWidget] = {}
-        self.middle_click = MiddleClick(self.close_tab, self)
+        self.tab_clicks = TabClicks(self.close_tab, self.rename_tab, self)
         first_place = None
         # The four panels every pull request has, and then a panel for each tab of your own that one may have. Those
         # are closed until a pull request has the tab: each pull request's tabs of your own are its own, as its other
@@ -3167,7 +3321,7 @@ class DocketWindow(QMainWindow):
         return side
 
     def _closable(self, dock) -> None:
-        """Give a tab of your own its cross, which closes it, as a middle click on the tab does (see MiddleClick).
+        """Give a tab of your own its cross, which closes it, as a middle click on the tab does (see TabClicks).
 
         ADS's own close button is not used: its picture is set by ADS's style sheet, a dark grey that a dark desktop
         all but hides, and ADS sets it again whenever the tab is polished. This one is drawn as the strip's buttons are.
@@ -3184,7 +3338,7 @@ class DocketWindow(QMainWindow):
         closer.clicked.connect(lambda _checked=False, panel=panel: self.close_tab(panel))
         layout = tab.layout()
         layout.insertWidget(layout.count() - 1, closer)     # after the name, before the room at the tab's end
-        tab.installEventFilter(self.middle_click)
+        tab.installEventFilter(self.tab_clicks)
 
     def _style_tab_buttons(self, area=None) -> None:
         """Draw the plus of each place, or of one, and the cross of each tab of your own, as the strip's buttons are drawn:
@@ -3455,7 +3609,8 @@ class DocketWindow(QMainWindow):
             if focused is not None and slot.isAncestorOf(focused):
                 side = self.stacks[panel].currentWidget().property("side")
         in_terminal = side == "claude"
-        in_details = side in ("details", "notes")      # the details or the notes, or a Claude panel with no review
+        # The details or the notes, or a Claude panel with no review; or a tab's name being typed: the keys are for typing.
+        in_details = side in ("details", "notes") or isinstance(focused, TabNameBox)
         anywhere = (self.close_action, self.new_tab_action)
         for action, keys in self._keys:
             if action in self._panel_keys:
@@ -3745,6 +3900,16 @@ class DocketWindow(QMainWindow):
             state["extra_tabs"] = kept_tabs
         else:
             state.pop("extra_tabs", None)
+        # The names you gave them, for those kept.
+        kept_titles = {
+            row: {panel: title for panel, title in named.items() if panel in kept_tabs.get(row, {})}
+            for row, named in self.tab_titles.items()
+        }
+        kept_titles = {row: named for row, named in kept_titles.items() if named}
+        if kept_titles:
+            state["tab_titles"] = kept_titles
+        else:
+            state.pop("tab_titles", None)
         if self.filters:
             state["filters"] = dict(self.filters)
         else:

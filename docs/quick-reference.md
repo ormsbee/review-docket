@@ -73,6 +73,7 @@ Above the lanes, beside **Group by**:
 | The strip, at its right end | A cross | **Close panels.** Gives the list the whole window. Nothing is closed for good. |
 | After the last tab of a place | A plus | **New tab.** Opens a blank browser tab of your own there. |
 | On a tab of your own | A cross | Closes the tab. A middle click on the tab does too. |
+| A tab of your own, double-clicked | A box in place of its name | Name the tab yourself. Empty the box to go back to the page's name. |
 | Over the GitHub panel, and each tab of your own | Arrows, a house, and the address | Back, forward, reload, and home, which goes to the pull request's own page. |
 | Over the GitHub panel, and each tab of your own, after the address | A box with an arrow going out of it | **Open in browser.** Hands the page to your usual browser. |
 | The Claude tab | A mark that pulses | Claude is at work. |

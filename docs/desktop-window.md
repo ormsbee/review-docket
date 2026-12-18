@@ -201,6 +201,12 @@ like the others, so you can drag one beside GitHub, or anywhere else.
   its number, such as "Issue #88", with its repository's name when that is not this one's.
   A file goes by its name, and a page of another site by the site. Rest the pointer on the
   tab for the page's whole title.
+- **Double-click a tab to name it yourself.** Its name becomes a box, with the name picked
+  out to type over. Enter keeps what you typed, and so does clicking anywhere else; Escape
+  leaves the name as it was. Your name stays as the tab goes from page to page, and from one
+  run to the next. To go back to the page's own name, double-click the tab, empty the box
+  (it shows the page's name while it is empty), and press Enter. The four panels keep their
+  own names.
 - **The cross on a tab closes it**, and so does a middle click on the tab. Its page goes
   with it. If it was the tab you were in, the one you were in before it comes back to the
   front. The four panels have no cross, and Ctrl+W still closes the panels, not a tab.
@@ -208,8 +214,8 @@ like the others, so you can drag one beside GitHub, or anywhere else.
   take their place. Come back, and these are as you left them. A pull request has at most
   eight. With eight, the plus is grayed, a link you ask to open in a new tab opens in the
   tab you clicked it in, and a link Claude prints opens in your usual browser.
-- **They come back from one run to the next**, each on the page it was left on, with the
-  rest of the pull request's arrangement. As for the other panels, a tab's page is made
+- **They come back from one run to the next**, each on the page it was left on and with any
+  name you gave it, along with the rest of the pull request's arrangement. As for the other panels, a tab's page is made
   only once you see it. A tab left blank, on no page, is not kept. Each is a live page, as a
   GitHub panel is, and goes with its pull request's other panes when those are closed to make
   room (see `keep_open` above).
