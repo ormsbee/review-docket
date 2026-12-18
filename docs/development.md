@@ -18,6 +18,19 @@ calls GitHub, or runs Claude. `review-docket serve` is not a stand-in for it: th
 own data, syncs and has Claude read in the background, and holds your data folder, so it
 will not start while the desktop window is open.
 
+The pictures in the README and in Getting started are of that demo. This takes them again,
+after a change to how the app looks:
+
+```bash
+uv run --extra desktop python -m tests.demo_pictures
+```
+
+It opens the app's own window over a demo server of its own, without drawing it on any
+screen, and writes `list.png`, `row.png`, and `window.png` to `docs/pictures/`. They show
+the app as it is on a dark desktop, or on a light one with `--light`. The GitHub panel is
+in none of them: the demo's pull requests are made up, so GitHub's page for one of their
+numbers would be some other pull request's.
+
 The tests point `XDG_CONFIG_HOME` and `XDG_DATA_HOME` at temporary folders
 (`tests/conftest.py`), so they never read your configuration or write to your data. The
 desktop window's tests are skipped unless the `desktop` extra is installed

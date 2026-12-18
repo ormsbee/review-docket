@@ -6,8 +6,8 @@ the app costs nothing and talks to nothing but GitHub.
 
 ## Before you start
 
-- **A Linux machine.** Review Docket is made and tested on Linux. It should work on a Mac,
-  but nobody has tried it there yet. It does not run on Windows.
+- **A Linux machine, or a Mac.** Review Docket is made and tested on Linux. It works on a
+  Mac too, but it is tried there less. It does not run on Windows.
 - **Python 3.11 or later, and [uv](https://docs.astral.sh/uv/).**
 - **The [GitHub CLI](https://cli.github.com), signed in.** Run `gh auth login` if you have
   not. The app uses that sign-in to read GitHub, and its usual scopes are the ones the app
@@ -29,6 +29,30 @@ new terminal. To bring the app up to date later:
 ```bash
 uv tool upgrade review-docket
 ```
+
+### To work on the code
+
+If you mean to change Review Docket, and not only use it, run it from a clone instead of
+installing it as a tool:
+
+```bash
+git clone https://github.com/ormsbee/review-docket.git
+cd review-docket
+uv sync --extra desktop
+```
+
+`uv sync` makes a virtual environment in the clone, `.venv`, with the app, the desktop
+window, and what the tests and the linter need. The app there runs from the clone's own
+files, so a change you make is what runs the next time you start it.
+
+From the clone, put `uv run` in front of every `review-docket` command on this page:
+`uv run review-docket init`, `uv run review-docket app`, and so on. To bring the clone up
+to date, run `git pull`, and then `uv sync --extra desktop` again.
+
+A clone reads the same configuration file and keeps the same data as an installed copy, so
+it shows your own pull requests, and only one window can be open at a time. To try a change
+on made-up pull requests instead, there is a demo. [Development](development.md) has it,
+with the tests, the linter, and how commit messages are written.
 
 ## 2. Set it up
 
@@ -87,16 +111,47 @@ on the top bar, turn, and the list fills in when it ends. Fifty pull requests ta
 half a minute. After that the app syncs every ten minutes while it is open, and only
 fetches what changed.
 
-<!-- Picture: the window after the first sync, with the list alone. -->
+![The window with the list alone: pull requests in each lane, and Recently finished at the foot.](pictures/list.png)
+
+The pictures on this page are of made-up pull requests, on a dark desktop. On a light one,
+the window is light.
 
 - **Without the desktop window**, run `review-docket serve` and open
   <http://127.0.0.1:8642> in a browser. It is the same list. See
   [In a browser](using.md#in-a-browser) for what differs.
-- **On a Linux desktop**, `review-docket launcher` adds the window to your list of
-  applications, so that it starts and pins like any other. On a Mac it makes an app in your
-  Applications folder, for Spotlight, Launchpad, and the Dock.
 - **The window has its own sign-in to GitHub**, apart from your browser's. The first pull
   request you open shows GitHub's page signed out. Sign in there once, and it is kept.
+
+### Add it to your applications
+
+So far the window opens from a terminal. To open it as you open any other application, run
+this once, in a terminal:
+
+```bash
+review-docket launcher
+```
+
+- **On Linux**, it adds Review Docket, with its icon, to the list of applications that
+  GNOME, KDE, and other desktops show. Search for it there by name, and pin it as you would
+  anything else.
+- **On a Mac**, it makes `Review Docket.app` in the Applications folder of your home. Open
+  it from Spotlight, Launchpad, or the Finder, and keep it in the Dock if you like.
+
+It starts the desktop window, so it needs the `[desktop]` install from step 1, and the
+configuration file from step 2.
+
+What it adds records three things as they were when you ran it: where the app is installed,
+where your configuration file is, and your terminal's `PATH`, which is how the app finds
+`git`, `gh`, and `claude`. Run it again if one of them changes. To take Review Docket out
+of your applications again:
+
+```bash
+review-docket launcher --remove
+```
+
+From a clone, run `uv run review-docket launcher`. Review Docket then starts from the
+clone, with whatever code the clone holds at the time, a half-finished change included. Run
+it again if you move the clone.
 
 ## 4. Read the list
 
@@ -117,7 +172,7 @@ back. It marks each with GitHub's merged or closed picture in place of a lane ma
 
 Your turn puts the longest wait first, so the place to begin is its top row.
 
-<!-- Picture: one row, with its parts named. -->
+![One row of the list, in Your turn.](pictures/row.png)
 
 A row has, from left to right:
 
@@ -155,7 +210,7 @@ review, comment, or merge there, the row moves to the lane it now belongs in: me
 Recently finished. The Notes tab is for whatever you want to remember as you review, saved
 as you type: see [Your notes](using.md#your-notes).
 
-<!-- Picture: a pull request open beside the list, with its GitHub tab in front. -->
+![A pull request open beside the list, with its Details tab in front.](pictures/window.png)
 
 The list is made to be worked from the keyboard:
 
@@ -253,6 +308,7 @@ profile, or add your own, to make reviews read like yours. See
 
 ## Where to go next
 
+- [Why Review Docket](why.md): the problem it was made for, and the ideas it is built on.
 - [Using Review Docket](using.md): the desktop window, mentions, History, the lanes' rules,
   and how pull requests are grouped into epics, stacks, and advisories.
 - [Claude in Review Docket](claude.md): readings and reviews in full.

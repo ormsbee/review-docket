@@ -3,14 +3,74 @@
 Track the pull requests you review, write, or watch: which ones are waiting on you,
 how they group into epics and stacks, and which Claude review session goes with each.
 
-This is early. What exists today is the GitHub sync, the rules that sort pull requests
-into lanes, Claude's reading of each conversation to correct those lanes, a web page that
-shows them, with what merged or closed lately kept a day at their foot, a command-line listing, starting, watching, and opening Claude review
-sessions from the list, a list of where you were mentioned, on pull requests and
-issues the lanes do not show, a day-by-day history of where your pull requests moved, and
-a meter of how close you are to the limits of your Claude plan.
+![The Review Docket window, showing made-up pull requests: the list in its lanes on the left, and one pull request's details open beside it.](docs/pictures/window.png)
+
+Reviewing many pull requests at once means a browser window for each, a Claude session for
+some, notes somewhere else, and no quick way to tell which ones are waiting on you. Review
+Docket is one list of them, sorted by whose turn it is, with everything about each one
+beside it.
+
+- **Lanes say whose turn it is.** Every pull request is in Your turn, Ready to merge, Their
+  turn, Blocked, Not started, or Stalled, and its row says why in a sentence. Plain rules
+  over GitHub's record decide, so the list costs nothing. What merged or closed lately
+  stays a day at its foot.
+- **Everything about a pull request is beside the list.** In the desktop window, its GitHub
+  page, its Claude session, its details, and your notes each have a tab, and each comes
+  back as you left it. The same list is a web page and a terminal command too.
+- **It groups them as the work is grouped**: by epic, stack, security advisory, label, or
+  repository.
+- **Claude is there if you want it, and off until you say.** Turned on, it reads each
+  conversation to correct a lane where the rules could not tell, and writes a first pass of
+  a review in your own style. That reaches GitHub as a draft only you can see, and nothing
+  is submitted for you.
+- **It also keeps** a list of where you were mentioned, on pull requests and issues the
+  lanes do not show, a day-by-day history of where your pull requests moved, and a meter of
+  how close you are to the limits of your Claude plan.
+- **It is yours, on your machine.** Nothing is hosted. Pull requests in private
+  repositories are masked until you ask to see them, and kept apart on disk.
+
+[Why Review Docket](docs/why.md) has the ideas it is built on.
+
+This is early. It is made and tested on Linux, it works on a Mac though it is tried there
+less, and it does not run on Windows.
+
+## Try it
+
+You need Python 3.11 or later, [uv](https://docs.astral.sh/uv/), and the
+[GitHub CLI](https://cli.github.com), signed in with `gh auth login`.
+
+```bash
+uv tool install "review-docket[desktop] @ git+https://github.com/ormsbee/review-docket"
+review-docket init      # write a starter configuration file
+review-docket doctor    # check the rest of this machine's setup
+review-docket app       # open the window, which syncs with GitHub by itself
+```
+
+[Getting started](docs/getting-started.md) takes these one step at a time, from installing
+it to reading your list, in about fifteen minutes. Claude stays off until its last part.
+[Setup](#setup), below, has the detail: other ways to give it a GitHub token, running it
+without the desktop window, and adding it to your list of applications.
+
+## Documentation
+
+- [Why Review Docket](docs/why.md): the problem it was made for, and the ideas it is built
+  on.
+- [Getting started](docs/getting-started.md): from installing it to a list of your pull
+  requests in about fifteen minutes, and then turning Claude on if you want it.
+- [Using Review Docket](docs/using.md): the desktop window, the web app in a browser, the
+  lanes, and how pull requests are found and grouped into epics, stacks, and advisories.
+- [Claude in Review Docket](docs/claude.md): Claude's readings of conversations, and
+  starting, watching, carrying on, and connecting Claude review sessions.
+- [Data and privacy](docs/data-and-privacy.md): where everything is kept, and how
+  sensitive pull requests are kept to this machine.
+- [How the Claude integration works](docs/claude-integration.md): the Claude Code commands
+  and files the app relies on, and which of them are undocumented.
+- [Development](docs/development.md): tests, linting, commit messages, CI, and what each
+  module does.
 
 ## Setup
+
+This is the detail behind [Try it](#try-it).
 
 Review Docket is made and tested on Linux. It works on a Mac too, where the window has a
 Mac's keys, menu bar, and look (see [On a Mac](docs/using.md#on-a-mac)), but it is tried there
@@ -29,17 +89,9 @@ You need:
   with. Both features are off until the configuration turns them on, and the rest of the
   app works without either tool.
 
-To use it, install it as a tool with uv, then set it up:
-
-```bash
-uv tool install "review-docket[desktop] @ git+https://github.com/ormsbee/review-docket"
-review-docket init      # write a starter configuration file
-review-docket doctor    # check the rest of this machine's setup
-```
-
-Leave out `[desktop]` for the web app and the command line alone: the desktop window needs
-Qt's web view, which is about 700 MB. `uv tool upgrade review-docket` brings it up to date.
-It is not on PyPI.
+In the install command, leave out `[desktop]` for the web app and the command line alone:
+the desktop window needs Qt's web view, which is about 700 MB. `uv tool upgrade
+review-docket` brings it up to date. It is not on PyPI.
 
 To open it like any other app, `review-docket launcher` puts it where your desktop lists
 them. On Linux that is the list of applications GNOME, KDE, and the rest show, with its own
@@ -143,21 +195,6 @@ request you review, comment on, or merge in its GitHub panel is fetched again on
 few seconds later. Only one Review Docket serves over a data folder at a time: opening the
 desktop window stops a `serve` over the same data, since the window runs its own, and a
 second `serve` says which one is serving and stops.
-
-## Documentation
-
-- [Getting started](docs/getting-started.md): from installing it to a list of your pull
-  requests in about fifteen minutes, and then turning Claude on if you want it.
-- [Using Review Docket](docs/using.md): the desktop window, the web app in a browser, the
-  lanes, and how pull requests are found and grouped into epics, stacks, and advisories.
-- [Claude in Review Docket](docs/claude.md): Claude's readings of conversations, and
-  starting, watching, carrying on, and connecting Claude review sessions.
-- [Data and privacy](docs/data-and-privacy.md): where everything is kept, and how
-  sensitive pull requests are kept to this machine.
-- [How the Claude integration works](docs/claude-integration.md): the Claude Code commands
-  and files the app relies on, and which of them are undocumented.
-- [Development](docs/development.md): tests, linting, commit messages, CI, and what each
-  module does.
 
 ## License
 
