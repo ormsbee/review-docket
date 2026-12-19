@@ -25,7 +25,7 @@ cell has the next move. [Lanes](lanes.md) has the rules.
 |---|---|
 | <img src="pictures/legend/your-turn.png" width="30" height="26" alt="Two cells, the left one filled."> | **The lane marker**, at the left end. Choose it, or press `m`, to move the row to another lane. |
 | <img src="pictures/legend/binoculars.png" width="30" height="26" alt="Binoculars."> | **Binoculars**, before the row's sentence: you only watch this pull request. You are neither its author nor one of its reviewers. |
-| <img src="pictures/legend/checks-pass.png" width="30" height="26" alt="A green check."> | **Checks pass**, before the row's times: what GitHub's status checks say. Rest the pointer on any of these four for the words. |
+| <img src="pictures/legend/checks-pass.png" width="30" height="26" alt="A green check."> | **Checks pass**, right after the pull request's number: what GitHub's status checks say. Rest the pointer on any of these four for the words. |
 | <img src="pictures/legend/checks-fail.png" width="30" height="26" alt="A red cross."> | **Checks fail.** |
 | <img src="pictures/legend/checks-running.png" width="30" height="26" alt="A ring of dots."> | **Checks running.** |
 | <img src="pictures/legend/checks-disabled.png" width="30" height="26" alt="A circle struck through."> | **Checks disabled.** The pull request is in a security advisory's private fork, where GitHub runs no checks. |

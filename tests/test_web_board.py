@@ -404,11 +404,11 @@ def test_a_rows_repository_shows_only_the_pull_requests_in_it(tmp_path):
     client, _, _ = a_board(tmp_path)
     html = client.get("/").text
     link = '<a class="ref-repo" href="/?repo=openedx%2Fopenedx-core" title="Show only pull requests in openedx/openedx-core">'
-    assert f'<span class="ref">{link}openedx/openedx-core</a>#1</span>' in row_of(html, "PR1")
+    assert f'<span class="ref">{link}openedx/openedx-core</a>#1<span class="ci ci-pass"' in row_of(html, "PR1")
     # Another filter stays as it was.
     assert 'href="/?role=reviewer&amp;repo=openedx%2Fopenedx-core"' in row_of(client.get("/?role=reviewer").text, "PR1")
     # A masked row's repository is a secret, so its reference stays words.
-    assert '<span class="ref">(sensitive)</span>' in row_of(html, "PR7") and "ref-repo" not in row_of(html, "PR7")
+    assert '<span class="ref">(sensitive)<' in row_of(html, "PR7") and "ref-repo" not in row_of(html, "PR7")
 
     shown = client.get("/?repo=openedx%2Fopenedx-core").text
     assert 'data-id="PR1"' in shown and 'data-id="PR7"' not in shown
@@ -1098,17 +1098,21 @@ def test_your_part_names_what_you_are_doing_on_each(tmp_path):
     assert "Yours" not in part
 
 
-def test_checks_that_pass_are_a_green_check_on_the_line_of_the_times(tmp_path):
+def test_checks_that_pass_are_a_green_check_right_after_the_pull_requests_number(tmp_path):
     client, _, _ = a_board(tmp_path)
     row = row_of(client.get("/").text, "PR1")
-    line = row.split('<span class="meta-line">', 1)[1]
-    # The mark comes first on the line, then the times, with the words for the pointer and a screen reader only.
-    assert line.startswith('<span class="ci ci-pass" role="img" aria-label="Checks pass" title="Checks pass">'
-                           '<svg class="icon icon-check"')
-    assert line.index('<span class="age"') > line.index("</svg></span>")
+    ref = row.split('<span class="ref">', 1)[1].split("</span></span>", 1)[0]
+    # The mark ends the reference, with the words for the pointer and a screen reader only.
+    assert ref.endswith('>openedx/openedx-core</a>#1<span class="ci ci-pass" role="img" aria-label="Checks pass" '
+                        'title="Checks pass"><svg class="icon icon-check" viewBox="0 0 16 16" width="16" height="16" '
+                        'fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" '
+                        'aria-hidden="true" focusable="false"><path d="M3 8.5 6.5 12 13 4.5"/></svg>')
     assert ">checks pass<" not in row
+    # The times are on their own again.
+    meta = row.split('<div class="meta">', 1)[1].split("</div>", 1)[0]
+    assert 'class="ci' not in meta and '<span class="age"' in meta
     css = (Path(__file__).parent.parent / "src" / "review_docket" / "static" / "app.css").read_text()
-    assert ".meta-line { display: inline-flex; align-items: center;" in css
+    assert ".ci { display: inline-flex; vertical-align: -0.15em; margin-left: 0.3rem;" in css
     assert ".ci-pass { color: var(--green); }" in css and ".ci-fail { color: var(--red); }" in css
 
 

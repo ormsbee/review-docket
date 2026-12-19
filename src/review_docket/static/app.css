@@ -425,11 +425,11 @@ details.lane:not([open]) > summary.lane-head .hint { display: none; }
 .ref { overflow-wrap: anywhere; }
 
 .meta { display: grid; gap: 0.05rem; justify-items: end; color: var(--ink-3); white-space: nowrap; }
-/* What the checks say is a mark before the times, on their line: a green check for a pass, a red cross for a failure,
-   drawn a little heavier, and the times' own grey for checks still running. The pointer has the words. */
-.meta-line { display: inline-flex; align-items: center; gap: 0.35rem; }
-.ci { display: inline-flex; cursor: default; }
-.ci .icon { width: 15px; height: 15px; }
+/* What the checks say is a mark right after the pull request's number, as one more part of its reference: a green
+   check for a pass, a red cross for a failure, drawn a little heavier, and the reference's own grey for checks still
+   running. The pointer has the words. */
+.ci { display: inline-flex; vertical-align: -0.15em; margin-left: 0.3rem; cursor: default; }
+.ci .icon { width: 14px; height: 14px; }
 .ci-pass { color: var(--green); }
 .ci-fail { color: var(--red); }
 .ci-fail .icon { stroke-width: 1.9; }
