@@ -180,10 +180,9 @@ A row has, from left to right:
   cell has the next move.
 - **The title**, and under it **a sentence that says why the row is in this lane**: "You
   started a review 5 days ago and have not submitted it."
-- **Where it belongs**: its repository and number, then a mark for what its checks say,
-  then its author, and its epic, stack, and labels where it has them. The repository goes
-  by its short name unless two owners have one of that name. The repository, author, epic,
-  and labels are links that narrow the list to them.
+- **Where it belongs**: its repository and number, its author, and its epic, stack, and
+  labels where it has them. The repository, author, epic, and labels are links that narrow
+  the list to them.
 - **Two times**, as `2d | 4h`: how long it has been waiting, then how long since a person
   last acted on it.
 - **"Zz" and a pushpin**, to snooze it and to pin it.

@@ -402,10 +402,9 @@
          that is left under the title. The stylesheet shows one pair or the other. #}
       {% if row.watching %}<span class="watching watching-sub" role="img" aria-label="Watching" title="Watching. {{ row.watching }}">{{ icon("binoculars") }}</span>{% endif %}
       {# The repository's name shows only those in it, as the rail's Repositories does. A masked row's is a secret.
-         It goes by its short name where that is unambiguous, as in the rail; the pointer has the whole.
          Right after the number, what the checks say, as a mark: a green check, a red cross, a ring of dots while they
          run, or a struck circle where GitHub runs none. The words are for the pointer and a screen reader. #}
-      <span class="ref">{% if row.hidden %}{{ row.ref }}{% else %}<a class="ref-repo" href="{{ link(repo=row.repo) }}" title="Show only pull requests in {{ row.repo }}">{{ row.repo_label or row.repo }}</a>{{ row.ref[row.repo|length:] }}{% endif %}
+      <span class="ref">{% if row.hidden %}{{ row.ref }}{% else %}<a class="ref-repo" href="{{ link(repo=row.repo) }}" title="Show only pull requests in {{ row.repo }}">{{ row.repo }}</a>{{ row.ref[row.repo|length:] }}{% endif %}
         {%- if row.ci and not row.finished %}<span class="ci ci-{{ row.ci }}" role="img" aria-label="Checks {{ row.ci }}" title="{% if row.ci == 'disabled' %}Checks disabled. {{ checks_disabled_words }}{% else %}Checks {{ row.ci }}{% endif %}">{{ icon("check" if row.ci == "pass" else "checks-" ~ row.ci) }}</span>{% endif %}</span>
       {% if row.author %}<a class="chip" href="{{ link(author=row.author) }}">@{{ row.author }}</a>{% endif %}
       {% for epic in row.epics %}<a class="chip" href="{{ link(epic=epic.key) }}" title="{{ epic.ref }}{% if epic.inferred %} (inferred from a mention){% endif %}">{{ epic.title }}{% if epic.inferred %}?{% endif %}</a>{% endfor %}

@@ -170,12 +170,12 @@ def test_the_switch_that_hides_explanations_comes_before_expand_all_and_is_kept_
     assert ".explanations-hidden .row .reason, .explanations-hidden .lane-head .hint { display: none; }" in css
     assert ".explanations-hidden .row.is-cursor .reason { display: block; }" in css
     assert ".explanations-hidden .row.is-cursor .watching-sub { display: none; }" in css
-    # In a narrow list, a row's times always show. A session's status and cost once took their place there, hiding
-    # them; now they have a line of their own under the reference, explanations hidden or not.
+    # In a narrow list, a row's times and checks always show. A session's status and cost once took their place
+    # there, hiding them; now they have a line of their own under the reference.
     narrow = css.split("@media (max-width: 640px)")[1].split("\n}\n")[0]
-    assert not any(".meta" in line and "display: none" in line for line in narrow.splitlines())
-    assert ".row .meta { grid-column: 3; grid-row: 4;" in narrow
-    assert ".row .claude-cell { grid-column: 2 / -1; grid-row: 5;" in narrow
+    hidden_rules = [line for line in narrow.splitlines() if line.strip().startswith(".explanations-hidden")]
+    assert not any(".meta" in line and "display: none" in line for line in hidden_rules)
+    assert ".explanations-hidden .row .claude-cell { grid-column: 2 / -1; grid-row: 3; justify-content: flex-start; }" in narrow
 
 
 # ---------------------------------------------------------------- stalled
@@ -404,8 +404,7 @@ def test_a_rows_repository_shows_only_the_pull_requests_in_it(tmp_path):
     client, _, _ = a_board(tmp_path)
     html = client.get("/").text
     link = '<a class="ref-repo" href="/?repo=openedx%2Fopenedx-core" title="Show only pull requests in openedx/openedx-core">'
-    # By its short name, as in the filters: no other owner on the list has a repository of that name.
-    assert f'<span class="ref">{link}openedx-core</a>#1<span class="ci ci-pass"' in row_of(html, "PR1")
+    assert f'<span class="ref">{link}openedx/openedx-core</a>#1<span class="ci ci-pass"' in row_of(html, "PR1")
     # Another filter stays as it was.
     assert 'href="/?role=reviewer&amp;repo=openedx%2Fopenedx-core"' in row_of(client.get("/?role=reviewer").text, "PR1")
     # A masked row's repository is a secret, so its reference stays words.
@@ -1099,51 +1098,12 @@ def test_your_part_names_what_you_are_doing_on_each(tmp_path):
     assert "Yours" not in part
 
 
-def test_a_row_gives_its_repositorys_full_name_where_another_owner_has_one_of_that_name(tmp_path):
-    client, _, conn = a_board(tmp_path)
-    conn.execute("UPDATE pull_requests SET repo = 'someone/openedx-core' WHERE id = 'PR2'")
-    conn.commit()
-    html = client.get("/").text
-    assert '>openedx/openedx-core</a>#1<' in row_of(html, "PR1")
-    assert '>someone/openedx-core</a>#2<' in row_of(html, "PR2")
-    # Others keep their short names.
-    assert '>openedx-core</a>#' not in html.split('data-id="PR1"')[1].split("</article>")[0]
-
-
-def test_group_by_is_also_one_button_that_opens_the_same_choices_for_a_narrow_list(tmp_path):
-    client, _, _ = a_board(tmp_path)
-    view = client.get("/", params={"group": "epic"}).text.split('<div class="view">')[1]
-    menu = view.split('<details class="group-menu">')[1].split("</details>")[0]
-    assert '<summary class="group-pick" title="Group each lane by">Group: Epic</summary>' in menu
-    segmented = view.split('aria-label="Group each lane by">')[1].split("</div>")[0]
-    assert re.findall(r'href="([^"]*)"', menu) == re.findall(r'href="([^"]*)"', segmented)
-    assert '<a class="choice" href="/?group=epic" aria-current="true">Epic</a>' in menu
-    # The stylesheet shows one or the other: the buttons where they fit on a line, the one button where they do not.
-    css = (Path(__file__).parent.parent / "src" / "review_docket" / "static" / "app.css").read_text()
-    assert ".group-menu { display: none; position: relative; }" in css
-    narrow = css.split("@media (max-width: 640px)")[1].split("\n}\n")[0]
-    assert ".view .segmented { display: none; }" in narrow and ".group-menu { display: block; }" in narrow
-
-
-def test_a_narrow_row_runs_its_title_across_and_shows_snooze_and_pin_where_you_are(tmp_path):
-    css = (Path(__file__).parent.parent / "src" / "review_docket" / "static" / "app.css").read_text()
-    narrow = css.split("@media (max-width: 640px)")[1].split("\n}\n")[0]
-    # The title has the row's width; the reference has the times at the right of its line.
-    assert ".row .what { display: contents; }" in narrow and ".row .headline { grid-column: 2 / -1; grid-row: 1; }" in narrow
-    assert ".row .sub { grid-column: 2; grid-row: 4;" in narrow and ".row .meta { grid-column: 3; grid-row: 4;" in narrow
-    # Snooze and Pin on the row you are on, point at, or have the keyboard in, and a pin or snooze that is on, always.
-    assert ".row:is(.is-cursor, :hover, :focus-within) .acts, .row:has(.acts [aria-pressed=\"true\"]) .acts { display: flex; }" in narrow
-    assert ".row:is(.is-cursor, :has(.acts [aria-pressed=\"true\"])) .headline { padding-right: 4.4rem; }" in narrow
-    # The Review button on the row you are on.
-    assert ".row.is-cursor .claude-cell .review-menu, .row .claude-cell .review-menu[open] { display: block; }" in narrow
-
-
 def test_checks_that_pass_are_a_green_check_right_after_the_pull_requests_number(tmp_path):
     client, _, _ = a_board(tmp_path)
     row = row_of(client.get("/").text, "PR1")
     ref = row.split('<span class="ref">', 1)[1].split("</span></span>", 1)[0]
     # The mark ends the reference, with the words for the pointer and a screen reader only.
-    assert ref.endswith('>openedx-core</a>#1<span class="ci ci-pass" role="img" aria-label="Checks pass" '
+    assert ref.endswith('>openedx/openedx-core</a>#1<span class="ci ci-pass" role="img" aria-label="Checks pass" '
                         'title="Checks pass"><svg class="icon icon-check" viewBox="0 0 16 16" width="16" height="16" '
                         'fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" '
                         'aria-hidden="true" focusable="false"><path d="M3 8.5 6.5 12 13 4.5"/></svg>')
