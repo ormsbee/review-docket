@@ -98,6 +98,37 @@ def test_every_lane_with_rows_can_be_collapsed_and_remembers_itself_by_name(tmp_
     assert '<details class="lane lane-your_turn"' not in html
 
 
+def test_hidden_labels_are_kept_but_leave_the_rows_and_the_labels_to_filter_and_group_by(tmp_path):
+    """Labels a bot puts on every pull request, say: still fetched and kept, but the list does not show them."""
+    client, _, conn = a_board(tmp_path, status={"hidden_labels": ["open-source-*", "Core Contributor", "blocked-*"]})
+    conn.executemany(
+        "INSERT INTO pr_labels (pr_id, name, color) VALUES (?, ?, '')",
+        [("PR1", "open-source-contribution"), ("PR1", "core contributor"), ("PR1", "bug"), ("PR2", "core contributor"),
+         ("PR2", "blocked-upstream")],
+    )
+    conn.commit()
+    html = client.get("/").text
+    # Not on the rows, and not among the labels to filter by: the one left on show is.
+    assert '<a class="chip chip-label" href="/?label=bug">bug</a>' in row_of(html, "PR1")
+    for hidden in ("open-source-contribution", "core contributor", "core+contributor"):
+        assert hidden not in html
+    assert html.count('href="/?label=bug"') == 2          # the row's chip and the filter's entry
+    # A hidden label that says blocked is no chip or filter either, but the row still says it is why.
+    blocked = row_of(html, "PR2")
+    assert "label=blocked-upstream" not in html and 'class="chip chip-label"' not in blocked
+    assert "Labeled “blocked-upstream”." in blocked and 'data-id="PR2"' in lane(html, "blocked", "not_started")
+    # Nor a group of its own: a row with only hidden labels has none.
+    grouped = client.get("/", params={"group": "label"}).text
+    assert "core contributor" not in grouped and "No labels" in grouped
+    # Still kept: the details give every label, and a hidden one still says blocked.
+    details = client.get("/pr/PR1?partial=1").text
+    assert all(name in details.split("<dt>Labels</dt>")[1].split("</dd>")[0]
+               for name in ("bug", "core contributor", "open-source-contribution"))
+    # And an address that names one, from before it was hidden, still lets its rows through.
+    named = client.get("/", params={"label": "core contributor"}).text
+    assert 'data-id="PR1"' in named and 'data-id="PR2"' in named and 'data-id="PR4"' not in named
+
+
 def test_expand_all_and_collapse_all_are_pictures_beside_group_by(tmp_path):
     client, _, _ = a_board(tmp_path)
     html = client.get("/").text

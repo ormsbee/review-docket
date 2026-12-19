@@ -69,7 +69,8 @@
     <dd>{% for login, what, when in detail.reviews %}@{{ login }} {{ what }} {{ when }} ago{% if not loop.last %}<br>{% endif %}{% endfor %}</dd>
     {% endif %}
     {% if detail.requested %}<dt>Asked to review</dt><dd>{{ detail.requested | join(", ") }}</dd>{% endif %}
-    {% if view.labels %}<dt>Labels</dt><dd>{{ view.labels | join(", ") }}</dd>{% endif %}
+    {# Every label, those the list leaves out too: the details are the whole account. #}
+    {% if view.all_labels %}<dt>Labels</dt><dd>{{ view.all_labels | join(", ") }}</dd>{% endif %}
     {% for inferred, path in detail.epic_paths %}
     <dt>Epic{% if inferred %} <span class="fine">(inferred)</span>{% endif %}</dt>
     <dd>{% for step in path %}<span class="path-step">{{ step }}</span>{% endfor %}</dd>

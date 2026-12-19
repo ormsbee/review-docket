@@ -50,6 +50,10 @@ snooze_days = 7
 finished_days = 1
 # Labels that mean "blocked on something outside this review" (glob patterns).
 blocked_labels = ["*blocked*"]
+# Labels the list leaves out (glob patterns, case ignored): off its rows, and out of the
+# labels to filter and group by. They are still fetched and kept, a pull request's details
+# still give them, and blocked_labels still goes by them.
+hidden_labels = []        # e.g. ["open-source-contribution", "core contributor"] for Open edX
 # Accounts to treat as bots, on top of the ones GitHub already marks as bots.
 bots = []                 # e.g. ["openedx-webhooks", "edx-status-bot"] for Open edX
 
