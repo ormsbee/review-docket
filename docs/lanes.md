@@ -44,10 +44,23 @@ start of the line under its title. The **unsure** and **Claude's reading** tags 
 explanation, and the pull request's details still give it in full (`d`).
 
 In a narrow list, as beside GitHub in the desktop window, a row's times and buttons come up
-beside its title, so that it is two lines there too. Where the list is narrowest, a row with
-a Claude session gives the session's status and its cost on a line of their own, under the
-reference, and a row with no session has no **Review** button: `c` shows the ways to start
-one.
+beside its title, so that it is two lines there too. Where the list is narrowest, a row is
+two lines in any case: see [A narrow list](#a-narrow-list).
+
+## A narrow list
+
+Where the list is narrowest, 640 pixels or less, as when it sits beside GitHub with the
+divider pulled toward it, each row is laid out to keep its title from wrapping:
+
+- The title runs across the whole row. Under it come the explanation, then the reference,
+  with the row's times at the right of that line, then a Claude session's status and cost,
+  if it has one.
+- Snooze and Pin show on the row you are on, the row you point at, and the row the keyboard
+  is in. A pin or snooze that is on always shows. `s` and `p` work on any row.
+- The **Review** button shows on the row you are on, and `c` shows the ways to start a
+  review from any row.
+- **Group by** is one button, saying how the lanes are grouped, that opens the same
+  choices, so that the bar over the lanes is one line.
 
 ## How long a row has waited
 

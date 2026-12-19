@@ -282,6 +282,22 @@ select {
 .segmented a { padding: 0.15rem 0.55rem; border-radius: 5px; text-decoration: none; color: var(--ink-2); }
 .segmented a:hover { color: var(--ink); }
 .segmented a[aria-current="true"] { background: var(--ink); color: var(--paper); }
+/* The same choices behind one button, where the list is too narrow for them on one line. */
+.group-menu { display: none; position: relative; }
+.group-menu > summary {
+  list-style: none; cursor: pointer; white-space: nowrap;
+  padding: 0.15rem 0.55rem; border: 1px solid var(--rule); border-radius: 5px; color: var(--ink-2);
+}
+.group-menu > summary::-webkit-details-marker { display: none; }
+.group-menu > summary::after { content: " ▾"; }
+.group-menu > summary:hover, .group-menu[open] > summary { color: var(--ink); border-color: var(--ink-3); }
+.group-choices {
+  position: absolute; right: 0; top: calc(100% + 0.25rem); z-index: 4;
+  display: grid; min-width: 11rem; padding: 0.3rem;
+  background: var(--surface); border: 1px solid var(--rule); border-radius: 8px;
+  box-shadow: 0 0.6rem 1.6rem rgb(0 0 0 / 0.18);
+}
+.group-choices .choice[aria-current="true"] { font-weight: 650; }
 .view { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
 /* Expand all and collapse all are pictures, like Sync now: out of the way until the pointer is on them. */
 .fold-all { display: flex; gap: 0.1rem; }
@@ -906,8 +922,11 @@ a.history-title:hover { text-decoration: underline; }
   .bar { gap: 0.5rem 0.75rem; }
   .mention { grid-template-columns: 1.15rem minmax(0, 1fr); row-gap: 0.5rem; }
   .mention-acts { grid-column: 2; flex-direction: row; flex-wrap: wrap; }
-  /* Explanations hidden, the times come up beside the title, and a Claude session's status and cost beside the
-     reference, under them, so that a row is two lines here too. The buttons stand beside both. */
+}
+
+/* Between the two, with explanations hidden, the times come up beside the title, and a Claude session's status and cost
+   beside the reference, under them, so that a row is two lines here too. The buttons stand beside both. */
+@media (min-width: 641px) and (max-width: 960px) {
   .explanations-hidden .row { grid-template-columns: 1.4rem minmax(0, 1fr) auto auto; }
   .explanations-hidden .row .what { grid-column: 2; grid-row: 1 / 3; }
   .explanations-hidden .row .meta { grid-column: 3; grid-row: 1; display: grid; gap: 0.05rem; justify-items: end; }
@@ -1011,27 +1030,39 @@ a.history-title:hover { text-decoration: underline; }
   .rail { margin: 0 0.8rem 3rem; }
   .bar { padding: 0.4rem 0.8rem; }
   .sync { gap: 0.4rem; font-size: 0.93rem; }
-  .row { grid-template-columns: 1.4rem auto minmax(0, 1fr); column-gap: 0.6rem; }
-  .row .what, .row .meta { grid-column: 2 / -1; grid-row: auto; }
-  .row .meta { justify-content: flex-start; }
-  /* The Claude control and the row's own buttons share the last line. */
-  .row .claude-cell { grid-column: 2; grid-row: auto; display: flex; align-items: baseline; gap: 0.5rem; margin-left: -0.5rem; }
-  .review-choices { right: auto; left: 0; }
-  .row .acts { grid-column: 3; grid-row: auto; justify-content: flex-start; flex-wrap: wrap; gap: 0.1rem 0.4rem; }
+  /* A row runs its title across its whole width, with nothing beside it to make it wrap. Under it come the
+     explanation, then the reference with the times at the right of that line, then a Claude session's status and its
+     cost, where it has one. The row's .what is no box here, so that each of its parts takes a line of the row's own
+     grid. With explanations hidden, it is the same with no explanation. */
+  .row { grid-template-columns: 1.4rem minmax(0, 1fr) auto; column-gap: 0.6rem; row-gap: 0; position: relative; }
+  .row .what { display: contents; }
+  .row > .move-menu, .row > .finished-mark { grid-column: 1; grid-row: 1; }
+  .row .headline { grid-column: 2 / -1; grid-row: 1; }
+  .row .blockers { grid-column: 2 / -1; grid-row: 2; }
+  .row .reason { grid-column: 2 / -1; grid-row: 3; }
+  .row .sub { grid-column: 2; grid-row: 4; align-self: baseline; }
+  .row .meta { grid-column: 3; grid-row: 4; align-self: baseline; display: flex; gap: 0.5rem; justify-content: flex-end; margin-top: 0.15rem; }
+  .row .claude-cell { grid-column: 2 / -1; grid-row: 5; display: flex; align-items: baseline; gap: 0.5rem; margin-left: -0.5rem; }
   .claude-cell .cost { padding-right: 0; }
-  .controls { align-items: flex-start; }
-  .segmented { flex-wrap: wrap; }
+  /* Snooze and Pin show on the row you are on, the one you point at, and the one the keyboard is in: over the end of
+     its title, which the row you are on makes room for. A pin or snooze that is on always shows, alone. The Review
+     button shows on the row you are on; c shows the ways to start a review from any. */
+  .row .acts {
+    display: none; position: absolute; top: 0.3rem; right: 0.4rem; z-index: 1; flex-wrap: nowrap; gap: 0.1rem;
+    padding-left: 1.4rem; background: linear-gradient(to right, transparent, var(--paper) 1.2rem);
+  }
+  .row.is-cursor .acts { background: linear-gradient(to right, transparent, var(--iris-wash) 1.2rem); }
+  .row:is(.is-cursor, :hover, :focus-within) .acts, .row:has(.acts [aria-pressed="true"]) .acts { display: flex; }
+  .row:not(.is-cursor, :hover, :focus-within) .acts > :not(:has([aria-pressed="true"])) { display: none; }
+  .row:is(.is-cursor, :has(.acts [aria-pressed="true"])) .headline { padding-right: 4.4rem; }
+  .row .claude-cell .review-menu { display: none; }
+  .row.is-cursor .claude-cell .review-menu, .row .claude-cell .review-menu[open] { display: block; }
+  .review-choices { right: auto; left: 0; }
+  /* Group by is one button, so that the list's bar is one line. */
+  .view .segmented { display: none; }
+  .group-menu { display: block; }
   .lane-head h2 { font-size: 1.2rem; }
   summary.lane-head .hint { display: none; }
-  /* Explanations hidden, the row's buttons come back up beside its title, over the times and checks, which always
-     show. A Claude session's status, and what the row's sessions cost, take a line of their own under the reference,
-     as they take the last line with explanations on. The Review button, for a row with no session, is left to c and
-     the Claude tab, so that a row with none is two lines. */
-  .explanations-hidden .row { grid-template-columns: 1.4rem minmax(0, 1fr) auto; row-gap: 0; }
-  .explanations-hidden .row .acts { grid-column: 3; grid-row: 1; flex-wrap: nowrap; justify-content: flex-end; }
-  .explanations-hidden .row .meta { grid-column: 3; grid-row: 2; display: flex; gap: 0.5rem; justify-content: flex-end; }
-  .explanations-hidden .row .claude-cell { grid-column: 2 / -1; grid-row: 3; justify-content: flex-start; }
-  .explanations-hidden .row .claude-cell .review-menu { display: none; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

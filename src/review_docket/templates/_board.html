@@ -45,6 +45,16 @@
           <a href="{{ link(group=None if name == 'none' else name) }}"{% if filters.group_by == name %} aria-current="true"{% endif %}>{{ group_names[name] }}</a>
           {% endfor %}
         </div>
+        {# Where the list is too narrow for the buttons above to fit on one line, they give way to this: one button that
+           says how the lanes are grouped, and opens the same choices. The stylesheet shows one or the other. #}
+        <details class="group-menu">
+          <summary class="group-pick" title="Group each lane by">Group: {{ group_names[filters.group_by] }}</summary>
+          <div class="group-choices" role="group" aria-label="Group each lane by">
+            {% for name in groupings %}
+            <a class="choice" href="{{ link(group=None if name == 'none' else name) }}"{% if filters.group_by == name %} aria-current="true"{% endif %}>{{ group_names[name] }}</a>
+            {% endfor %}
+          </div>
+        </details>
         {# Pictures, not words, as Sync now is. Expanding opens every lane and group, but leaves the folds of long-quiet
            rows shut, since they are folded to keep out of the way. Collapsing shuts the lot. The page's script does it.
            Before them, the switch that hides each row's explanation, and each lane's line under its name, to fit more

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from urllib.parse import quote
 
@@ -188,6 +188,9 @@ class PrView:
     finished: str = ""
     leaves: tuple[str, str] = ("", "")
     ended_words: str = ""
+    # The repository's name as the row gives it: its short name ("openedx-core") where no other owner on the list has
+    # one of that name, and empty for the full one.
+    repo_label: str = ""
 
     @property
     def lane(self) -> str:
@@ -471,6 +474,15 @@ def _load_views(
             leaves=_leaving(finish, now) if finish is not None else ("", ""),
             ended_words=_ended_words(viewer, finish, now) if finish is not None else "",
         )
+    # A row names its repository by its short name, as the filters do, unless two owners have one of that name.
+    owners: dict[str, set[str]] = {}
+    for view in views.values():
+        if not view.hidden:
+            owners.setdefault(view.repo.split("/")[-1].lower(), set()).add(view.repo.lower())
+    for pr_id, view in views.items():
+        short = view.repo.split("/")[-1]
+        if not view.hidden and len(owners[short.lower()]) == 1:
+            views[pr_id] = replace(view, repo_label=short)
     return views, groups
 
 
