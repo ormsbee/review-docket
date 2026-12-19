@@ -87,7 +87,7 @@ for each environment you have set up gives the review that environment as well (
 4. posts the review that first pass wrote to the pull request, as a pending review.
 
 The row shows what is happening, and in the desktop window the pull request's **Claude**
-panel shows it at once. Click the row's session button, or bring the panel to the front, to
+panel shows it at once. Click the row's **Claude** button, or bring the panel to the front, to
 watch the first pass as Claude works. When it ends, the row turns to **Review ready**, and the same
 panel carries the session on in a terminal beside the list. The row stays **Review ready** until
 you look at it (see [What counts as looking](#what-counts-as-looking)).
@@ -137,24 +137,27 @@ to, and submit or discard.
 - **Afterwards the row says so.** Once GitHub has it, the next sync puts the pull request
   in Your turn: you have a review you have not submitted.
 
+A row with a session has a **Claude** button, which shows the session, and under it (beside it
+in a narrow list) words that say what the session is doing:
+
 | On the row | Meaning |
 |---|---|
-| Checking out, Reviewing | The first pass is under way. Click it to watch, and to stop it if you want. |
+| Checking out, Reviewing | The first pass is under way. Click **Claude** to watch, and to stop it if you want. |
 | Review ready | The first pass finished, and you have not looked at it yet. |
 | Working | You carried the session on, and Claude is mid-turn. |
 | Input needed | Claude asked you something and is waiting for your answer: a question, a plan to approve, or, in the Claude desktop app, a turn it ended saying its work cannot go on until you answer. A turn that ends on an offer, such as "Commit this?", is not one. |
 | Stuck? | Claude was mid-task but has written nothing for three minutes. It may be waiting for an approval. If you know it is not (it finished, or you closed it), **Not stuck** in the Claude panel's bar sets it back to Idle until Claude next writes. Claude Code compacting a session while it sits idle does not count as Claude writing. |
 | Finished | You carried the session on, and Claude has finished a turn you have not looked at since. A turn taken in the Claude desktop app never shows this: the desktop app marks what you have not read there itself. |
-| Idle | The session is there to carry on, nothing is going on in it, and there is nothing new to look at: you have looked at what Claude last finished, it is a blank session, it is a session of yours from elsewhere, or you said one that read Stuck? was not. Point at it to see which. |
-| Stopped, Failed | Nothing is waiting. Click a failed one for why. |
+| Idle | The session is there to carry on, nothing is going on in it, and there is nothing new to look at: you have looked at what Claude last finished, it is a blank session, it is a session of yours from elsewhere, or you said one that read Stuck? was not. Point at **Claude** to see which. |
+| Stopped, Failed | Nothing is waiting. Click **Claude** on a failed one for why. |
 
-Review ready, Input needed, and Finished are in your theme's highlight color, and count
-toward "ready for you" over the list. When a pull request has several sessions, the row shows one
-that is in motion first, then one that is waiting on you or that you have not looked at, then the
-newest.
+Review ready, Input needed, and Finished are in your theme's highlight color, and so is the
+outline of the **Claude** button beside them. They count toward "ready for you" over the list.
+When a pull request has several sessions, the row shows one that is in motion first, then one
+that is waiting on you or that you have not looked at, then the newest.
 
-A dot before the label means the session is running in a terminal here now. Beside the button
-is what all the pull request's sessions have cost together: "$3.20" as Claude Code reported it,
+A dot before the words means the session is running in a terminal here now. After them is
+what all the pull request's sessions have cost together: "$3.20" as Claude Code reported it,
 "~$3.20" where some of it is estimated. A session on several pull requests counts toward each.
 
 **In the desktop window, the Claude tab says it too,** for the session the row shows, so you can

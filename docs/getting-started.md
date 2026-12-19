@@ -188,15 +188,17 @@ And at its right:
 
 - **Two times**, as `2d | 4h`, level with the title: how long it has been waiting, then how
   long since a person last acted on it.
-- **"Zz" and a pushpin**, beside the times, to snooze it and to pin it.
-- **Its Claude session's status**, level with the repository and number, with what its
-  sessions have cost before it. With Claude on, a row with no session has a button there to
-  start a review.
+- **Claude**, when the pull request has a Claude session: a button that shows the session in
+  its Claude tab, outlined in the highlight color when Claude is waiting on you. Under it, in
+  small type, is what the session is doing ("Input needed") and what its sessions have cost.
+  With Claude on, a row with no session has a **Review** button there instead, to start one.
+- **"Zz" and a pushpin**, to snooze it and to pin it.
 
 In a list 640 pixels wide or less, as beside GitHub with the divider pulled in, a row is laid
 out to save width. The Zz and pushpin keep its top right corner, and the title runs across
 the row and wraps around them. Last comes one line: the two times at the left, and at the
-right the Claude session's cost and status, or the button to start a review.
+right what the Claude session is doing and its cost, then the Claude button, or the button
+to start a review.
 
 Three more things you may see on a row:
 

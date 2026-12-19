@@ -380,18 +380,16 @@ details.lane:not([open]) > summary.lane-head .hint { display: none; }
 
 /* ---------------------------------------------------------------- rows */
 
-/* A row: its lane marker, then its words; at the right of the title's line the times, then Snooze and Pin; and at the
-   right of the reference's line, under them, a Claude session's status at the edge with its cost before it, or the
-   Review button. The words have the row's width but for that right end. The words' wrapper lets each of its lines
-   be a part of the row's grid, so that the times share the title's baseline and Claude's status the reference's,
-   however many lines come between. Snooze and Pin are no taller than the title's line, and centered on it.
-   The times take only the room they need, and keep well left of the buttons: far enough that most of Claude's
-   statuses, with a cost of two figures before the point, end to the right of them, and the times can be read down
-   the list as a column of their own. The widest statuses, which come seldom, reach under them. Claude's cell spans
-   the words' column too, so that a wide status reaches left without widening the times' column on its row. */
+/* A row: its lane marker, then its words; at the right of the title's line the times, the Claude button, and Snooze
+   and Pin. The words have the row's width but for that right end. The words' wrapper lets each of its lines be a part
+   of the row's grid, so that the times and the Claude button share the title's baseline however many lines come
+   under it. Snooze and Pin are no taller than the title's line, and centered on it. The times take only the room
+   they need, and line up down the list against the Claude button's column, which is as wide as its widest button.
+   Under the button, a caption says what the session is doing and what it has cost. It takes no room: it runs under
+   Snooze and Pin, on the line below the title, which never has anything of the row's own at its right. */
 .row {
   display: grid;
-  grid-template-columns: 1.4rem minmax(0, 1fr) auto auto;
+  grid-template-columns: 1.4rem minmax(0, 1fr) auto 5.1rem auto;
   column-gap: 0.75rem;
   align-items: start;
   padding: 0.55rem 0.4rem 0.6rem 0;
@@ -403,12 +401,12 @@ details.lane:not([open]) > summary.lane-head .hint { display: none; }
 .row .blockers { grid-column: 2; grid-row: 2; }
 .row .reason { grid-column: 2; grid-row: 3; }
 .row .sub { grid-column: 2; grid-row: 4; align-self: last baseline; }
-/* A finished row's times have a second line, for when it leaves the list. It goes beside the sentence, or beside the
-   reference where the row shows nothing of Claude's there. */
-.row .meta { grid-column: 3; grid-row: 1 / span 3; align-self: baseline; margin-right: 4.75rem; }
-.row:not(:has(.claude-cell .claude)) .meta { grid-row: 1 / span 4; }
-.row .acts { grid-column: 4; grid-row: 1; }
-.row .claude-cell { grid-column: 2 / -1; grid-row: 4; align-self: last baseline; justify-self: end; }
+/* A finished row's times have a second line, for when it leaves the list, beside the lines under the title. */
+.row .meta { grid-column: 3; grid-row: 1 / span 4; align-self: baseline; }
+/* The Claude button's cell spans Snooze and Pin's column too, so that its caption may use the room under them. They
+   stand over it. */
+.row .claude-cell { grid-column: 4 / -1; grid-row: 1; align-self: baseline; justify-self: stretch; position: relative; }
+.row .acts { grid-column: 5; grid-row: 1; position: relative; z-index: 1; }
 .row.is-cursor { background: var(--iris-wash); box-shadow: -0.5rem 0 0 var(--iris-wash), 0.5rem 0 0 var(--iris-wash); }
 .row > .move-menu { margin-top: 0.28rem; }        /* the lane marker, level with the title beside it */
 /* What stands in its place on a row in Recently finished: GitHub's picture of a merged or closed pull request, in its
@@ -547,10 +545,23 @@ details.lane:not([open]) > summary.lane-head .hint { display: none; }
  * colour when it is waiting on you. One that is working shows a slow pulse and
  * nothing else.
  */
-.claude-cell { display: flex; flex-direction: row-reverse; align-items: baseline; gap: 0.6rem; }
 .claude-cell .cost { font-size: 0.93rem; white-space: nowrap; }
-/* On a row, the status's box is no taller than the reference's line it shares, so that the line keeps its height. */
+/* On a row, the button's box is no taller than the line it is on, so that the line keeps its height. It shows the
+   session's state by its outline and color alone: the dot of one at work or in a terminal is in the caption, by the
+   words it goes with. */
 .row .claude-cell .claude { padding: 0 0.35rem; line-height: 1.25; }
+.row .claude-cell > .claude::before { display: none; }
+/* What the session is doing and what it has cost: small, and quiet but for the state's own color. In a wide list it
+   hangs under the button, starting at its left edge, and takes no room; so does the cost of a row with no session,
+   by the Review button. */
+.claude-caption {
+  display: inline-flex; align-items: baseline; gap: 0.35rem; white-space: nowrap;
+  font-size: 0.85rem; color: var(--ink-3);
+}
+.claude-caption .claude-mark { gap: 0.3rem; }
+.claude-caption .cost { font-size: inherit; }
+.row .claude-caption, .row .claude-cell > .cost { position: absolute; top: calc(100% + 0.3rem); left: 0; }
+.row .claude-cell > .cost { font-size: 0.85rem; }
 /* A session's status: its words, after the dot of one at work or in a terminal. The words give it its baseline, so
    that it sits level with the words beside it, as a row's cost; the dot, which has none, is centered on them. Were
    the dot to give it, the status would sit on the dot's foot, and its words a pixel or two low. */
@@ -1070,9 +1081,9 @@ a.history-title:hover { text-decoration: underline; }
     grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
     gap: 0.1rem 0.9rem; margin-top: 0.2rem; font-size: 0.93rem; color: var(--ink-3);
   }
-  .row .meta { display: flex; gap: 0.6rem; align-self: auto; margin-right: 0; }
-  .row .claude-cell { align-self: auto; }
-  .row .claude-cell .cost { font-size: inherit; }
+  .row .meta { display: flex; gap: 0.6rem; align-self: auto; }
+  .row .claude-cell { display: flex; flex-direction: row-reverse; align-items: baseline; gap: 0.6rem; position: static; align-self: auto; }
+  .row .claude-caption, .row .claude-cell > .cost { position: static; font-size: inherit; }
   .controls { align-items: flex-start; }
   .lane-head h2 { font-size: 1.2rem; }
   summary.lane-head .hint { display: none; }

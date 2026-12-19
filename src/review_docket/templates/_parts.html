@@ -257,12 +257,17 @@
 {%- endmacro %}
 
 {# The row's way into Claude: start a review, or show the session that matters most in its Claude tab: as Claude
-   works, in a terminal, or, for one that never began, why. The cost beside it is all its sessions' together. #}
+   works, in a terminal, or, for one that never began, why. The button is named for what it shows, Claude, and takes
+   the session's outline and color, so that a row whose session waits on you stands out. What the session is doing,
+   in words with the dot of one at work or in a terminal, and what all its sessions have cost, are a caption: under
+   the button in a wide list, beside it in a narrow one. #}
 {% macro session_control(row, launch) -%}
 {% set session = row.session %}
 {% if session %}
 {% set where = " Opens it in a terminal beside the list." if session.can_open and not session.in_terminal else " Shows it beside the list as Claude works." if session.kind in ("preparing", "running") else " Shows it beside the list." %}
-{{ terminal_link(session, "claude claude-" ~ session.kind ~ (" in-terminal" if session.in_terminal else ""), session.label, session.sentence ~ where, row.id) }}
+{% set state = " claude-" ~ session.kind ~ (" in-terminal" if session.in_terminal else "") %}
+{{ terminal_link(session, "claude" ~ state, "Claude", session.label ~ ". " ~ session.sentence ~ where, row.id) }}
+<span class="claude-caption"><span class="claude-mark{{ state }}">{{ session.label }}</span>{% if row.cost %}<span class="sep" aria-hidden="true">·</span><span class="cost" title="{{ row.cost_detail }}">{{ row.cost }}</span>{% endif %}</span>
 {% elif launch.enabled and not row.finished %}
 {# Nothing is started on a row in Recently finished: its sessions are there to look back at.
    The button opens a short list of the ways to start a review: what to give it on top of its profile, if there is
@@ -282,7 +287,7 @@
   </form>
 </details>
 {% endif %}
-{% if row.cost %}<span class="cost" title="{{ row.cost_detail }}">{{ row.cost }}</span>{% endif %}
+{% if row.cost and not session %}<span class="cost" title="{{ row.cost_detail }}">{{ row.cost }}</span>{% endif %}
 {%- endmacro %}
 
 {# What a review or a blank session can be given on top of its profile, from [environments] in config.toml: a box

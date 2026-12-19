@@ -441,6 +441,26 @@ def test_a_review_has_its_claude_tab_from_the_moment_it_starts(plain_site):
     assert 'class="term term-auto"' in client.get(f"/session/{session.id}/terminal").text
 
 
+def test_a_rows_claude_button_says_claude_and_its_caption_says_what_the_session_is_doing(plain_site):
+    client, world = plain_site
+    client.post("/pr/PR2/session", headers=FETCH)
+    session = only_session(world)
+    row = client.get("/").text.split('data-id="PR2"')[1].split("</article>")[0]
+    cell = row.split('<div class="claude-cell">')[1].split('<div class="acts">')[0]
+    # One button, named for what it shows, in the session's look: here, a first pass under way.
+    link = cell.split("<a ", 1)[1].split("</a>", 1)[0]
+    assert link.startswith('class="claude claude-running" href="/session/') and f'data-terminal="{session.id}"' in link
+    assert link.endswith(">Claude") and 'title="Reviewing. Claude started a first pass' in link
+    # Under it, or beside it in a narrow list, the session's state in words. They are not a button of their own: the
+    # c key, which clicks the row's Claude button, finds the link alone.
+    caption = cell.split('<span class="claude-caption">', 1)[1]
+    assert caption.startswith('<span class="claude-mark claude-running">Reviewing</span>')
+    assert 'class="claude ' not in caption
+    # A row with no session still has the Review button, and no caption.
+    other = client.get("/").text.split('data-id="PR4"')[1].split("</article>")[0]
+    assert 'summary class="claude claude-start"' in other and "claude-caption" not in other
+
+
 def test_a_review_that_never_began_says_why_in_its_claude_tab(plain_site):
     client, world = plain_site
     world.checkout_error = "`git fetch` failed"

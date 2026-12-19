@@ -1153,35 +1153,36 @@ def test_a_narrow_row_keeps_its_buttons_at_the_top_right_and_its_times_and_claud
     assert '.row .headline::before { content: ""; float: right; width: 7.8rem; height: 1.45rem; }' in narrow
     assert ".in-desktop .row .headline::before { width: 4.1rem; }" in narrow
     assert "grid-column: 3; grid-row: 1; position: relative; z-index: 1;" in narrow
-    # Last, one line: the times at the left, and at the right edge Claude's status, with its cost before it.
+    # Last, one line: the times at the left, and at the right edge the Claude button, with what its session is doing
+    # and what it has cost before it, beside it rather than under it.
     assert "grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;" in narrow
-    assert ".claude-cell { display: flex; flex-direction: row-reverse; align-items: baseline; gap: 0.6rem; }" in css
-    assert ".row .claude-cell { align-self: auto; }" in narrow      # a part of the last line, not the bottom of a grid
-    assert ".row .meta { display: flex; gap: 0.6rem; align-self: auto; margin-right: 0; }" in narrow
+    assert (".row .claude-cell { display: flex; flex-direction: row-reverse; align-items: baseline; gap: 0.6rem; "
+            "position: static; align-self: auto; }") in narrow
+    assert ".row .claude-caption, .row .claude-cell > .cost { position: static; font-size: inherit; }" in narrow
+    assert ".row .meta { display: flex; gap: 0.6rem; align-self: auto; }" in narrow
     # The Review button's list hangs from its right edge there, as it does elsewhere.
     assert ".review-choices { right: auto; left: 0; }" not in narrow
 
 
-def test_a_wide_row_has_its_times_beside_snooze_and_pin_and_claude_at_its_bottom_right():
+def test_a_wide_row_has_its_times_and_claude_button_beside_snooze_and_pin_and_what_claude_is_doing_under_it():
     css = (Path(__file__).parent.parent / "src" / "review_docket" / "static" / "app.css").read_text()
     wide = css.split("@media (max-width: 960px)")[0]
-    # The words take the row's width but for its right end: no column of Claude's own between them and the times, and
-    # the times take only the room they need.
-    assert "grid-template-columns: 1.4rem minmax(0, 1fr) auto auto;" in wide and "9.5rem auto" not in css
-    # Each line of the words is a part of the row's grid: the times share the title's baseline, beside Snooze and Pin,
-    # and Claude's status and cost the reference's, at the bottom right.
+    # The words take the row's width but for its right end: the times, as wide as they are, then the Claude button's
+    # column, as wide as its widest button, so the times line up down the list, then Snooze and Pin.
+    assert "grid-template-columns: 1.4rem minmax(0, 1fr) auto 5.1rem auto;" in wide and "9.5rem auto" not in css
+    # Each line of the words is a part of the row's grid: the times and the button share the title's baseline.
     assert ".row .what { display: contents; }" in wide
     assert ".row .headline { grid-column: 2; grid-row: 1; align-self: baseline; }" in wide
     assert ".row .sub { grid-column: 2; grid-row: 4; align-self: last baseline; }" in wide
-    # The times keep well left of the buttons, so that most statuses and their costs end to the right of them.
-    assert ".row .meta { grid-column: 3; grid-row: 1 / span 3; align-self: baseline; margin-right: 4.75rem; }" in wide
-    assert ".row .acts { grid-column: 4; grid-row: 1; }" in wide
-    # Claude's cell spans the words' column too, so a wide status reaches left without widening the times' column.
-    assert ".row .claude-cell { grid-column: 2 / -1; grid-row: 4; align-self: last baseline; justify-self: end; }" in wide
-    # The status at the edge, its cost before it, as in a narrow list.
-    assert ".claude-cell { display: flex; flex-direction: row-reverse; align-items: baseline; gap: 0.6rem; }" in wide
-    # A finished row's second line of times runs beside the reference where Claude shows nothing there.
-    assert ".row:not(:has(.claude-cell .claude)) .meta { grid-row: 1 / span 4; }" in wide
+    # A finished row's second line of times runs beside the lines under the title.
+    assert ".row .meta { grid-column: 3; grid-row: 1 / span 4; align-self: baseline; }" in wide
+    assert ":has(.claude-cell .claude)" not in css
+    # The button's cell spans Snooze and Pin's column, which stand over it, so the caption may use the room under them.
+    assert ".row .claude-cell { grid-column: 4 / -1; grid-row: 1; align-self: baseline; justify-self: stretch; position: relative; }" in wide
+    assert ".row .acts { grid-column: 5; grid-row: 1; position: relative; z-index: 1; }" in wide
+    # The button has no dot: it is in the caption, which hangs under the button and takes no room.
+    assert ".row .claude-cell > .claude::before { display: none; }" in wide
+    assert ".row .claude-caption, .row .claude-cell > .cost { position: absolute; top: calc(100% + 0.3rem); left: 0; }" in wide
     # Neither the lane marker nor Snooze and Pin make the title's line taller than the title.
     assert ".row > .move-menu, .row > .finished-mark { grid-column: 1; grid-row: 1 / span 4; }" in wide
     assert ".acts form { display: flex; }" in wide

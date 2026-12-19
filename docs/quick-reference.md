@@ -46,7 +46,8 @@ Pin and Snooze are outlined when off and colored when on.
 | Waiting on, and names | In Blocked: who or what the pull request waits on. |
 | leaves in 22h, kept by your pin | In Recently finished: when the row leaves the list. |
 | Review | Starts a Claude review, and lets you choose how. It is there once reviews are on. |
-| Reviewing, Review ready, Input needed, and the like, with a cost | The row's Claude session, and what all its sessions have cost. [Claude reviews](claude.md#claude-reviews) has what each label means. |
+| Claude | Shows the row's Claude session in its Claude tab. It is outlined in the highlight color when Claude is waiting on you. |
+| Reviewing, Review ready, Input needed, and the like, with a cost, under Claude | What the row's Claude session is doing, and what all its sessions have cost. [Claude reviews](claude.md#claude-reviews) has what each label means. |
 
 ## The top bar
 
