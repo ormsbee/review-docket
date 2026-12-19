@@ -126,16 +126,17 @@
 
   // ------------------------------------------------------ explanations
 
-  // The switch before them, and w, hide each row's explanation and the line under each lane's name, to fit more on
-  // the screen. This browser remembers which, as it remembers the folds: list-view.js says so before the page is
-  // drawn, and this keeps the switch in step with it, after each redraw of the list too.
+  // The switch before them, and w, show or hide each row's explanation and the line under each lane's name. They show
+  // to begin with, the switch pressed, so that a newcomer sees why each pull request is where it is; hidden, the list
+  // fits more on the screen. This browser remembers which, as it remembers the folds: list-view.js says so before the
+  // page is drawn, and this keeps the switch in step with it, after each redraw of the list too.
   const EXPLANATIONS = "view:explanations";
   const explanationsHidden = () => document.documentElement.classList.contains("explanations-hidden");
 
   function markExplainSwitch() {
     const hidden = explanationsHidden();
     for (const button of document.querySelectorAll("[data-explain]")) {
-      button.setAttribute("aria-pressed", hidden ? "true" : "false");
+      button.setAttribute("aria-pressed", hidden ? "false" : "true");
       button.title = hidden
         ? "Show explanations (w): why each pull request is in its lane"
         : "Hide explanations (w): only the title and reference on each row, to fit more on the screen";

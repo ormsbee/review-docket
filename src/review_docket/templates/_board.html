@@ -47,11 +47,12 @@
         </div>
         {# Pictures, not words, as Sync now is. Expanding opens every lane and group, but leaves the folds of long-quiet
            rows shut, since they are folded to keep out of the way. Collapsing shuts the lot. The page's script does it.
-           Before them, the switch that hides each row's explanation, and each lane's line under its name, to fit more
-           on the screen. Pressed, they are hidden. The page's script sets it as this browser last left it. #}
+           Before them, the switch for each row's explanation, and each lane's line under its name. Pressed, they show,
+           as they do to begin with; let go, they are hidden, to fit more on the screen. The page's script sets it as
+           this browser last left it. #}
         {% if board.shown or board.finished_shown %}
         <div class="fold-all" role="group" aria-label="How the lanes are shown">
-          <button type="button" class="explain-switch" data-explain aria-pressed="false" aria-label="Hide explanations" title="Hide explanations (w): only the title and reference on each row, to fit more on the screen">{{ icon("explained") }}{{ icon("terse") }}</button>
+          <button type="button" class="explain-switch" data-explain aria-pressed="true" aria-label="Explanations" title="Hide explanations (w): only the title and reference on each row, to fit more on the screen">{{ icon("explained") }}{{ icon("terse") }}</button>
           <button type="button" data-fold-all="open" aria-label="Expand all" title="Expand all: open every lane and group">{{ icon("expand-all") }}</button>
           <button type="button" data-fold-all="closed" aria-label="Collapse all" title="Collapse all: close every lane and group">{{ icon("collapse-all") }}</button>
         </div>

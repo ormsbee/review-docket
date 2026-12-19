@@ -146,13 +146,13 @@ def test_expand_all_and_collapse_all_are_pictures_beside_group_by(tmp_path):
     assert "data-fold-all" not in client.get("/", params={"q": "no such pull request"}).text
 
 
-def test_the_switch_that_hides_explanations_comes_before_expand_all_and_is_kept_by_the_browser(tmp_path):
+def test_the_switch_for_explanations_comes_before_expand_all_pressed_and_is_kept_by_the_browser(tmp_path):
     client, _, _ = a_board(tmp_path)
     html = client.get("/").text
     group = html.split('<div class="fold-all" role="group" aria-label="How the lanes are shown">')[1].split("</div>")[0]
-    # A switch, drawn unpressed: the page's script presses it if this browser hides them. Both of its pictures are
-    # there, for the stylesheet to show one.
-    assert group.index('class="explain-switch" data-explain aria-pressed="false" aria-label="Hide explanations"') < (
+    # A switch, drawn pressed, since explanations show to begin with: the page's script lets it go if this browser
+    # hides them. Both of its pictures are there, for the stylesheet to show one.
+    assert group.index('class="explain-switch" data-explain aria-pressed="true" aria-label="Explanations"') < (
         group.index('data-fold-all="open"')
     )
     assert '<svg class="icon icon-explained"' in group and '<svg class="icon icon-terse"' in group
@@ -165,8 +165,10 @@ def test_the_switch_that_hides_explanations_comes_before_expand_all_and_is_kept_
     assert "<dt><kbd>w</kbd></dt><dd>Hide why each pull request is in its lane" in html
     # With no rows on show, there is nothing to hide.
     assert "data-explain" not in client.get("/", params={"q": "no such pull request"}).text
-    # While they are hidden, the selected row still gives its own, with its binoculars back in the sentence.
+    # The switch takes the highlight while they show, from the page's class, so it is right before the script runs.
     css = (Path(__file__).parent.parent / "src" / "review_docket" / "static" / "app.css").read_text()
+    assert ":root:not(.explanations-hidden) .fold-all .explain-switch { color: var(--iris);" in css
+    # While they are hidden, the selected row still gives its own, with its binoculars back in the sentence.
     assert ".explanations-hidden .row .reason, .explanations-hidden .lane-head .hint { display: none; }" in css
     assert ".explanations-hidden .row.is-cursor .reason { display: block; }" in css
     assert ".explanations-hidden .row.is-cursor .watching-sub { display: none; }" in css

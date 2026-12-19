@@ -474,13 +474,15 @@ details.lane:not([open]) > summary.lane-head .hint { display: none; }
 
 /* The switch in the list's bar, before Expand all, hides each row's explanation and the line under each lane's name,
    to fit more on the screen: a row is its title, then its reference. Who a blocked pull request waits on stays, being
-   short, and what that lane is read for. The tags on an explanation go with it. Pressed, the switch takes the one
-   saturated colour, as the names switch does while names are on show: the state to notice, so that a list without
-   its sentences never looks broken. Its picture is a row with its explanation, or rows with none. */
+   short, and what that lane is read for. The tags on an explanation go with it. While they show, as they do to begin
+   with, the switch is pressed and takes the one saturated color, as the names switch does while names are on show:
+   a newcomer's eye goes to it, and finds that the sentences can go. Its picture is a row with its explanation, or
+   rows with none. Both follow the page's class, not the switch's aria-pressed, so that a list that hides them never
+   shows the switch the other way first, before the page's script has set it. */
 .explain-switch .icon-terse { display: none; }
-.explain-switch[aria-pressed="true"] .icon-explained { display: none; }
-.explain-switch[aria-pressed="true"] .icon-terse { display: block; }
-.fold-all .explain-switch[aria-pressed="true"] { color: var(--iris); border-color: var(--iris); }
+.explanations-hidden .explain-switch .icon-explained { display: none; }
+.explanations-hidden .explain-switch .icon-terse { display: block; }
+:root:not(.explanations-hidden) .fold-all .explain-switch { color: var(--iris); border-color: var(--iris); }
 .explanations-hidden .row .reason, .explanations-hidden .lane-head .hint { display: none; }
 .explanations-hidden .lane:not(.lane-finished):not(.lane-empty) { margin-top: 1.1rem; }
 .explanations-hidden .row { padding-top: 0.4rem; padding-bottom: 0.45rem; }

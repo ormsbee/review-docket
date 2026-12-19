@@ -30,12 +30,16 @@ is remembered in the browser.
 
 ## Hiding the explanations
 
-To fit more on the screen, the first button beside **Group by**, a line with two shorter
-lines under it, hides the explanations: the sentence under each row's title, and the line
-under each lane's name. `w` does the same. A row is then its title and the line under it,
-about two thirds as tall. While they are hidden, the button is pressed, in the color of Your
-turn, and its picture is three even lines. Choose it again, or press `w`, to bring them
-back. The browser remembers which you chose, as it remembers which lanes are open.
+Each row explains why it is in its lane, in the sentence under its title, and each lane has
+a line under its name. These show to begin with. While they do, the first button beside
+**Group by**, a line with two shorter lines under it, is pressed, in the color of Your turn.
+
+Once you trust the lanes, you may want them out of the way, except when you check why each
+pull request is where it is. Choose the button, or press `w`, to hide them and fit more on
+the screen. A row is then its title and the line under it, about two thirds as tall. The
+button lets go, and its picture becomes three even lines. Choose it again, or press `w`, to
+bring them back. The browser remembers which you chose, as it remembers which lanes are
+open, so the list opens that way next time.
 
 A few things stay. The row you are on, the one `j` and `k` select or the one on show beside
 the list, still gives its explanation, so any row's is a key away. In Blocked, each row
