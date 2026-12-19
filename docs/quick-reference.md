@@ -25,6 +25,10 @@ cell has the next move. [Lanes](lanes.md) has the rules.
 |---|---|
 | <img src="pictures/legend/your-turn.png" width="30" height="26" alt="Two cells, the left one filled."> | **The lane marker**, at the left end. Choose it, or press `m`, to move the row to another lane. |
 | <img src="pictures/legend/binoculars.png" width="30" height="26" alt="Binoculars."> | **Binoculars**, before the row's sentence: you only watch this pull request. You are neither its author nor one of its reviewers. |
+| <img src="pictures/legend/checks-pass.png" width="30" height="26" alt="A green check."> | **Checks pass**, before the row's times: what GitHub's status checks say. Rest the pointer on any of these four for the words. |
+| <img src="pictures/legend/checks-fail.png" width="30" height="26" alt="A red cross."> | **Checks fail.** |
+| <img src="pictures/legend/checks-running.png" width="30" height="26" alt="A ring of dots."> | **Checks running.** |
+| <img src="pictures/legend/checks-disabled.png" width="30" height="26" alt="A circle struck through."> | **Checks disabled.** The pull request is in a security advisory's private fork, where GitHub runs no checks. |
 | <img src="pictures/legend/snooze.png" width="30" height="26" alt="Zz."> | **Snooze** (`s`). Sets the row aside at the foot of its lane for a week, or until someone next acts on it. Choose it again to wake the row. |
 | <img src="pictures/legend/pin.png" width="30" height="26" alt="A pushpin."> | **Pin** (`p`). Keeps the row at the top of its lane, and out of Stalled. |
 | <img src="pictures/legend/clear.png" width="30" height="26" alt="A check."> | **Clear**, where Snooze would be on a row in Recently finished. Takes the row off the list for good. |
@@ -34,8 +38,6 @@ Pin and Snooze are outlined when off and colored when on.
 | Words | Meaning |
 |---|---|
 | `2d \| 4h` | How long the pull request has waited, then how long since a person last acted on it. One time alone means the two are the same, and `?` is a wait the app cannot tell. |
-| checks pass, checks fail, checks running | What GitHub's status checks say. |
-| checks disabled | The pull request is in a security advisory's private fork, where GitHub runs no checks. |
 | draft, merge conflicts | What GitHub says of the pull request. |
 | moved by you | You chose this lane. It holds until someone next acts on the pull request. |
 | unsure | The rules cannot tell whether the author is finished. |
