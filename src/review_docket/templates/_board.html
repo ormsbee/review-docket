@@ -38,13 +38,19 @@
         <a class="to-filters" href="#filters">Filters</a>
       </p>
       <div class="view">
-        <div class="segmented" role="group" aria-label="Group each lane by">
-          <span class="segmented-label">Group by</span>
-          {% set group_names = {"none": "Nothing", "epic": "Epic", "stack": "Stack", "advisory": "Advisory", "label": "Label", "repo": "Repository"} %}
-          {% for name in groupings %}
-          <a href="{{ link(group=None if name == 'none' else name) }}"{% if filters.group_by == name %} aria-current="true"{% endif %}>{{ group_names[name] }}</a>
-          {% endfor %}
-        </div>
+        {# How each lane's rows are gathered: one button that says how, and opens the ways to choose from, so that the
+           bar stays on one line in a narrow list. While the list is grouped, the button takes the one saturated color,
+           since the lanes then hold groups. Clicking elsewhere, or Esc, closes the list, as it does a row's. #}
+        {% set group_names = {"none": "Nothing", "epic": "Epic", "stack": "Stack", "advisory": "Advisory", "label": "Label", "repo": "Repository"} %}
+        <details class="group-menu">
+          <summary class="group-pick{% if filters.group_by != 'none' %} is-grouped{% endif %}" title="Group each lane by epic, stack, advisory, label, or repository">Group by <span class="group-value">{{ group_names[filters.group_by] }}</span>{{ icon("caret") }}</summary>
+          <div class="group-choices" role="group" aria-label="Group each lane by">
+            <p class="group-head" aria-hidden="true">Group each lane by</p>
+            {% for name in groupings %}
+            <a class="choice" href="{{ link(group=None if name == 'none' else name) }}"{% if filters.group_by == name %} aria-current="true"{% endif %}><span class="group-tick">{% if filters.group_by == name %}{{ icon("check", "group") }}{% endif %}</span>{{ group_names[name] }}</a>
+            {% endfor %}
+          </div>
+        </details>
         {# Pictures, not words, as Sync now is. Expanding opens every lane and group, but leaves the folds of long-quiet
            rows shut, since they are folded to keep out of the way. Collapsing shuts the lot. The page's script does it.
            Before them, the switch for each row's explanation, and each lane's line under its name. Pressed, they show,

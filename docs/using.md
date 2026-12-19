@@ -59,7 +59,10 @@ GitHub gives a revert, `Revert "…"`, is `revert`. A title that starts with any
 show names.
 
 **Group by**, above the lanes, gathers each lane's rows by epic, stack, advisory, label, or
-repository: see [How it finds things](#how-it-finds-things).
+repository: see [How it finds things](#how-it-finds-things). It is one button that names
+how the list is grouped, "Group by Nothing" to begin with. Choose it for the ways to group,
+with a check by the one in use. While the list is grouped, the button is in the color of
+Your turn.
 
 The [desktop window](desktop-window.md#what-is-kept-and-for-how-long) opens the list with
 the filters, search, and grouping you left it with.

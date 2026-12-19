@@ -277,11 +277,29 @@ select {
 .controls { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-bottom: 0.5rem; }
 .summary { color: var(--ink-2); }
 .to-filters { display: none; margin-left: 0.75rem; }
-.segmented { display: flex; align-items: center; gap: 0.15rem; }
-.segmented-label { color: var(--ink-3); margin-right: 0.4rem; }
-.segmented a { padding: 0.15rem 0.55rem; border-radius: 5px; text-decoration: none; color: var(--ink-2); }
-.segmented a:hover { color: var(--ink); }
-.segmented a[aria-current="true"] { background: var(--ink); color: var(--paper); }
+/* Group by: one button that names how each lane's rows are gathered and opens the ways to choose from, hung from
+   its right edge. Grouped, it takes the one saturated color, as the explanations switch does while it is on. */
+.group-menu { position: relative; }
+.group-menu > summary {
+  display: inline-flex; align-items: center; gap: 0.3rem; list-style: none; cursor: pointer; white-space: nowrap;
+  padding: 0.12rem 0.45rem 0.12rem 0.55rem; border: 1px solid var(--rule); border-radius: 5px; color: var(--ink-2);
+}
+.group-menu > summary::-webkit-details-marker { display: none; }
+.group-menu > summary .icon { width: 12px; height: 12px; stroke-width: 1.7; }
+.group-menu > summary:hover, .group-menu[open] > summary { border-color: var(--ink-3); }
+.group-value { color: var(--ink); font-weight: 600; }
+.group-menu > summary.is-grouped, .group-menu > summary.is-grouped .group-value { color: var(--iris); border-color: var(--iris); }
+.group-choices {
+  position: absolute; right: 0; top: calc(100% + 0.25rem); z-index: 4;
+  display: grid; min-width: 12rem; padding: 0.3rem;
+  background: var(--surface); border: 1px solid var(--rule); border-radius: 8px;
+  box-shadow: 0 0.6rem 1.6rem rgb(0 0 0 / 0.18);
+}
+.group-head { margin: 0; padding: 0.2rem 0.6rem 0.35rem; color: var(--ink-3); font-size: 0.88rem; }
+.group-choices .choice { justify-content: flex-start; gap: 0.5rem; }
+.group-choices .choice[aria-current="true"] { font-weight: 650; }
+.group-tick { display: inline-flex; align-self: center; width: 14px; color: var(--iris); }
+.group-tick .icon { width: 14px; height: 14px; stroke-width: 1.8; }
 .view { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
 /* Expand all and collapse all are pictures, like Sync now: out of the way until the pointer is on them. */
 .fold-all { display: flex; gap: 0.1rem; }
@@ -1022,7 +1040,8 @@ a.history-title:hover { text-decoration: underline; }
   .row .acts { grid-column: 3; grid-row: auto; justify-content: flex-start; flex-wrap: wrap; gap: 0.1rem 0.4rem; }
   .claude-cell .cost { padding-right: 0; }
   .controls { align-items: flex-start; }
-  .segmented { flex-wrap: wrap; }
+  /* Group by's list hangs from the button's left edge, which may be the start of a line of its own. */
+  .group-choices { right: auto; left: 0; }
   .lane-head h2 { font-size: 1.2rem; }
   summary.lane-head .hint { display: none; }
   /* Explanations hidden, the row's buttons come back up beside its title, over the times and checks, which always

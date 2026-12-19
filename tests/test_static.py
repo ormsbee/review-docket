@@ -368,18 +368,28 @@ def test_m_opens_the_selected_rows_lanes_and_a_lane_chosen_closes_them():
     """A row's lane marker opens its list of lanes. Its key is m, and it is listed with the others."""
     assert 'event.key === "m" && current' in SCRIPT and 'current.querySelector(".move-menu")' in SCRIPT
     assert 'form.closest(".move-menu")?.removeAttribute("open")' in SCRIPT
-    # Both kinds of list close together, at a click elsewhere or at Esc, and survive the board being redrawn.
-    assert SCRIPT.count('".review-menu[open], .move-menu[open]"') == 3
+    # Both kinds of list close together, at a click elsewhere or at Esc, as Group by's does, and survive the board
+    # being redrawn.
+    assert SCRIPT.count('".review-menu[open], .move-menu[open], .group-menu[open]"') == 2
+    assert SCRIPT.count('".review-menu[open], .move-menu[open]"') == 1
     board = (STATIC.parent / "templates" / "board.html").read_text()
     assert "<dt><kbd>m</kbd></dt><dd>Move it to another lane</dd>" in board
 
 
 def test_starting_a_review_or_moving_another_row_leaves_the_selected_row_where_it_is():
     """The selected row is the one on show beside the list. A row's own lists put nothing new there."""
-    click = SCRIPT.split('const menu = event.target.closest?.(".review-menu, .move-menu");')[1].split("const link =")[0]
+    click = SCRIPT.split('const menu = event.target.closest?.(".review-menu, .move-menu, .group-menu");')[1].split("const link =")[0]
     assert "setCursor" not in click
     # A link in a row's list that does show the row beside the list, as "Another model or effort…" does, selects it.
     assert "if (row) setCursor(row, false);" in SCRIPT
+
+
+def test_group_bys_list_stays_open_while_the_list_is_redrawn():
+    redraw = SCRIPT.split("async function refreshBoard()")[1].split("restoreGroups();")[0]
+    assert 'const grouping = document.querySelector(".group-menu[open]") !== null;' in redraw
+    assert redraw.index("const grouping") < redraw.index("board.innerHTML = html;") < redraw.index(
+        'if (grouping) document.querySelector(".group-menu")?.setAttribute("open", "");'
+    )
 
 
 # --------------------------------------------------------- the list of mentions

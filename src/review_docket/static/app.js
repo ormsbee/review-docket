@@ -44,9 +44,11 @@
     const choosing = open?.closest(".row")?.dataset.id;
     const kind = open?.classList.contains("move-menu") ? ".move-menu" : ".review-menu";
     const ticked = [...(open?.querySelectorAll("input[type=checkbox]:checked") ?? [])].map((box) => box.value);
+    const grouping = document.querySelector(".group-menu[open]") !== null;     // and so does Group by's
     board.innerHTML = html;
     redrawMask();
     redrawMentionsButton();
+    if (grouping) document.querySelector(".group-menu")?.setAttribute("open", "");
     if (choosing) {
       const menu = rowOf(choosing)?.querySelector(kind);
       menu?.setAttribute("open", "");
@@ -403,7 +405,7 @@
   // The lists hung from a row: the ways to start a review, from its Review button, and the lanes to
   // move it to, from its lane marker. One at a time, and away again at a click anywhere else.
   function closeReviewMenus(except = null) {
-    for (const menu of document.querySelectorAll(".review-menu[open], .move-menu[open]")) {
+    for (const menu of document.querySelectorAll(".review-menu[open], .move-menu[open], .group-menu[open]")) {
       if (menu !== except) menu.removeAttribute("open");
     }
   }
@@ -417,7 +419,7 @@
     // every other list goes, and so does this one once a way out of it has been chosen. The selected row
     // stays where it is: starting a review in another row, or moving it to another lane, does not put
     // that row beside the list, so selecting it would mark a row other than the one on show.
-    const menu = event.target.closest?.(".review-menu, .move-menu");
+    const menu = event.target.closest?.(".review-menu, .move-menu, .group-menu");
     closeReviewMenus(event.target.closest?.(".review-choices a") ? null : menu);
     const link = event.target.closest?.("a[data-beside], a[data-terminal], a[data-claude], a[data-detail]");
     // A modified click keeps its usual meaning: a new tab, a new window, a download.
@@ -1323,7 +1325,7 @@
         syncMenu.querySelector("summary").focus();       // and to the list's age
         return;
       }
-      const from = document.activeElement?.closest?.(".review-menu[open], .move-menu[open]");
+      const from = document.activeElement?.closest?.(".review-menu[open], .move-menu[open], .group-menu[open]");
       closeReviewMenus();
       from?.querySelector("summary")?.focus();      // the keyboard goes back to what opened the list
       closeDetail();

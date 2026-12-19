@@ -129,6 +129,38 @@ def test_hidden_labels_are_kept_but_leave_the_rows_and_the_labels_to_filter_and_
     assert 'data-id="PR1"' in named and 'data-id="PR2"' in named and 'data-id="PR4"' not in named
 
 
+def test_group_by_is_one_button_that_names_the_grouping_and_opens_the_choices(tmp_path):
+    client, _, _ = a_board(tmp_path)
+    view = client.get("/").text.split('<div class="view">')[1]
+    menu = view.split('<details class="group-menu">')[1].split("</details>")[0]
+    # Ungrouped, it says so, in the button's own colors. Its caret says it opens a list.
+    summary = menu.split("<summary")[1].split("</summary>")[0]
+    assert summary.startswith(' class="group-pick" title="Group each lane by epic, stack, advisory, label, or repository">')
+    assert 'Group by <span class="group-value">Nothing</span><svg class="icon icon-caret"' in summary
+    # The list names what it is for, and offers each way, the one in use marked with a check.
+    choices = menu.split('<div class="group-choices" role="group" aria-label="Group each lane by">')[1]
+    assert choices.lstrip().startswith('<p class="group-head" aria-hidden="true">Group each lane by</p>')
+    assert re.findall(r'<a class="choice" href="([^"]*)"', choices) == [
+        "/", "/?group=epic", "/?group=stack", "/?group=advisory", "/?group=label", "/?group=repo",
+    ]
+    assert choices.count('aria-current="true"') == 1 and choices.count("icon-check") == 1
+    assert '<a class="choice" href="/" aria-current="true"><span class="group-tick"><svg class="icon icon-check"' in choices
+    # The six words it replaces are gone.
+    assert 'class="segmented"' not in view
+    # Grouped, the button names the grouping, in the saturated color, and the check moves.
+    grouped = client.get("/", params={"group": "repo", "author": "bob"}).text.split('<details class="group-menu">')[1]
+    assert '<summary class="group-pick is-grouped"' in grouped
+    assert 'Group by <span class="group-value">Repository</span>' in grouped
+    assert '<a class="choice" href="/?group=repo&amp;author=bob" aria-current="true"><span class="group-tick"><svg' in grouped
+    # Each way keeps the filters in use.
+    assert '<a class="choice" href="/?author=bob"><span class="group-tick"></span>Nothing</a>' in grouped
+    css = (Path(__file__).parent.parent / "src" / "review_docket" / "static" / "app.css").read_text()
+    assert ".group-menu > summary.is-grouped, .group-menu > summary.is-grouped .group-value { color: var(--iris);" in css
+    # In a narrow list the list hangs from the button's left edge, which may start a line.
+    narrow = css.split("@media (max-width: 640px)")[1].split("\n}\n")[0]
+    assert ".group-choices { right: auto; left: 0; }" in narrow
+
+
 def test_expand_all_and_collapse_all_are_pictures_beside_group_by(tmp_path):
     client, _, _ = a_board(tmp_path)
     html = client.get("/").text
@@ -863,7 +895,7 @@ def test_grouping_by_advisory_puts_a_forks_pull_requests_together(tmp_path):
     client, _, _ = some_advisories(tmp_path)
     client.post("/sensitive", content="show=1", headers=FETCH)
     html = client.get("/?group=advisory").text
-    assert '<a href="/?group=advisory" aria-current="true">Advisory</a>' in html
+    assert '<a class="choice" href="/?group=advisory" aria-current="true">' in html
     groups = groups_in(lane(html, "not_started", "stalled"))
     assert [(heading, count, sorted(rows)) for _, heading, count, rows in groups] == [
         ("GHSA-2c4f-9xq7-w3hp in openedx/openedx-core", 2, ["PR10", "PR11"]),          # the fix and its backport
