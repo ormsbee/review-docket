@@ -174,7 +174,7 @@ Your turn puts the longest wait first, so the place to begin is its top row.
 
 ![One row of the list, in Your turn.](pictures/row.png)
 
-A row has, from left to right:
+A row has, down its left side:
 
 - **The lane marker**: two small cells. The left is you, the right is them, and a filled
   cell has the next move.
@@ -183,14 +183,20 @@ A row has, from left to right:
 - **Where it belongs**: its repository and number, its author, and its epic, stack, and
   labels where it has them. The repository, author, epic, and labels are links that narrow
   the list to them.
-- **Two times**, as `2d | 4h`: how long it has been waiting, then how long since a person
-  last acted on it.
-- **"Zz" and a pushpin**, to snooze it and to pin it.
+
+And at its right:
+
+- **Two times**, as `2d | 4h`, level with the title: how long it has been waiting, then how
+  long since a person last acted on it.
+- **"Zz" and a pushpin**, beside the times, to snooze it and to pin it.
+- **Its Claude session's status**, level with the repository and number, with what its
+  sessions have cost before it. With Claude on, a row with no session has a button there to
+  start a review.
 
 In a list 640 pixels wide or less, as beside GitHub with the divider pulled in, a row is laid
 out to save width. The Zz and pushpin keep its top right corner, and the title runs across
 the row and wraps around them. Last comes one line: the two times at the left, and at the
-right a Claude session's cost and status, or the button to start a review.
+right the Claude session's cost and status, or the button to start a review.
 
 Three more things you may see on a row:
 

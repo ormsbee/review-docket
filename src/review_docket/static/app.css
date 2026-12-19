@@ -380,14 +380,31 @@ details.lane:not([open]) > summary.lane-head .hint { display: none; }
 
 /* ---------------------------------------------------------------- rows */
 
+/* A row: its lane marker, then its words; at the right of the title's line the times, then Snooze and Pin; and at the
+   right of the reference's line, under them, a Claude session's status at the edge with its cost before it, or the
+   Review button. The words have the row's width but for that right end. The words' wrapper lets each of its lines
+   be a part of the row's grid, so that the times share the title's baseline and Claude's status the reference's,
+   however many lines come between. Snooze and Pin are no taller than the title's line, and centered on it. */
 .row {
   display: grid;
-  grid-template-columns: 1.4rem minmax(0, 1fr) 7rem 9.5rem auto;
+  grid-template-columns: 1.4rem minmax(0, 1fr) 7rem auto;
   column-gap: 0.75rem;
   align-items: start;
   padding: 0.55rem 0.4rem 0.6rem 0;
   border-bottom: 1px solid var(--rule);
 }
+.row > .move-menu, .row > .finished-mark { grid-column: 1; grid-row: 1 / span 4; }      /* never what sets a line's height */
+.row .what { display: contents; }
+.row .headline { grid-column: 2; grid-row: 1; align-self: baseline; }
+.row .blockers { grid-column: 2; grid-row: 2; }
+.row .reason { grid-column: 2; grid-row: 3; }
+.row .sub { grid-column: 2; grid-row: 4; align-self: last baseline; }
+/* A finished row's times have a second line, for when it leaves the list. It goes beside the sentence, or beside the
+   reference where the row shows nothing of Claude's there. */
+.row .meta { grid-column: 3; grid-row: 1 / span 3; align-self: baseline; }
+.row:not(:has(.claude-cell .claude)) .meta { grid-row: 1 / span 4; }
+.row .acts { grid-column: 4; grid-row: 1; }
+.row .claude-cell { grid-column: 3 / -1; grid-row: 4; align-self: last baseline; justify-self: end; }
 .row.is-cursor { background: var(--iris-wash); box-shadow: -0.5rem 0 0 var(--iris-wash), 0.5rem 0 0 var(--iris-wash); }
 .row > .move-menu { margin-top: 0.28rem; }        /* the lane marker, level with the title beside it */
 /* What stands in its place on a row in Recently finished: GitHub's picture of a merged or closed pull request, in its
@@ -465,13 +482,16 @@ details.lane:not([open]) > summary.lane-head .hint { display: none; }
 /* The buttons keep to the right of their column, and the column to one width, so that the
    pins of every row stand in a line. */
 .acts { display: flex; align-items: center; justify-content: flex-end; gap: 0.35rem; min-width: 4.3rem; }
+/* Each button is in a form of its own. As a flex box, a form holds its button without a line of text round it, whose
+   room for descenders would make the buttons taller than the title's line. */
+.acts form { display: flex; }
 /* Pin and snooze are pictures, not words: a pushpin, and the Zz of something asleep. Each is a
    switch. Off, it is an outline that keeps out of the way; on, it takes the one saturated colour. */
 /* Clear, a check, stands where the Zz would on a row in Recently finished, and looks as the Zz does. It is no switch:
    pressed, the row is gone. */
 .pin, .snooze, .clear {
   display: inline-flex; align-items: center; justify-content: center;
-  color: var(--ink-3); border-color: transparent; background: none; padding: 0.22rem 0.32rem;
+  color: var(--ink-3); border-color: transparent; background: none; padding: 0.15rem 0.32rem;
 }
 .pin:hover, .snooze:hover, .clear:hover { color: var(--ink); border-color: var(--rule); }
 .pin[aria-pressed="true"], .snooze[aria-pressed="true"] { color: var(--iris); border-color: var(--iris); }
@@ -523,8 +543,10 @@ details.lane:not([open]) > summary.lane-head .hint { display: none; }
  * colour when it is waiting on you. One that is working shows a slow pulse and
  * nothing else.
  */
-.claude-cell { display: grid; justify-items: end; align-content: start; }
-.claude-cell .cost { padding-right: 0.55rem; font-size: 0.93rem; white-space: nowrap; }
+.claude-cell { display: flex; flex-direction: row-reverse; align-items: baseline; gap: 0.6rem; }
+.claude-cell .cost { font-size: 0.93rem; white-space: nowrap; }
+/* On a row, the status's box is no taller than the reference's line it shares, so that the line keeps its height. */
+.row .claude-cell .claude { padding: 0 0.35rem; line-height: 1.25; }
 /* A session's status: its words, after the dot of one at work or in a terminal. The words give it its baseline, so
    that it sits level with the words beside it, as a row's cost; the dot, which has none, is centered on them. Were
    the dot to give it, the status would sit on the dot's foot, and its words a pixel or two low. */
@@ -923,27 +945,11 @@ a.history-title:hover { text-decoration: underline; }
   }
   .to-filters { display: inline; }
   .lanes { padding: 0.5rem 1.25rem 2rem; }
-  .row { grid-template-columns: 1.4rem minmax(0, 1fr) auto; row-gap: 0.25rem; }
-  .row .meta { grid-column: 2; display: flex; gap: 0.75rem; justify-items: start; }
-  .row .acts { grid-column: 3; grid-row: 1; }
-  .row .claude-cell { grid-column: 3; grid-row: 2; }
-  .claude-cell .cost { padding-right: 0; }
   .claude-summary { display: block; margin-left: 0; }
   .lane-head { flex-wrap: wrap; gap: 0.1rem 1rem; }
   .bar { gap: 0.5rem 0.75rem; }
   .mention { grid-template-columns: 1.15rem minmax(0, 1fr); row-gap: 0.5rem; }
   .mention-acts { grid-column: 2; flex-direction: row; flex-wrap: wrap; }
-}
-
-/* Between 641 and 960 pixels, explanations hidden, the times come up beside the title, and a Claude session's status
-   and cost beside the reference, under them, so that a row is two lines here too. The buttons stand beside both. */
-@media (min-width: 641px) and (max-width: 960px) {
-  .explanations-hidden .row { grid-template-columns: 1.4rem minmax(0, 1fr) auto auto; }
-  .explanations-hidden .row .what { grid-column: 2; grid-row: 1 / 3; }
-  .explanations-hidden .row .meta { grid-column: 3; grid-row: 1; display: grid; gap: 0.05rem; justify-items: end; }
-  .explanations-hidden .row .acts { grid-column: 4; grid-row: 1 / 3; align-self: start; }
-  .explanations-hidden .row .claude-cell { grid-column: 3; grid-row: 2; display: flex; align-items: baseline; gap: 0.4rem; justify-content: flex-end; }
-  .explanations-hidden .row .claude { padding-top: 0; padding-bottom: 0; }
 }
 
 /* A narrow pane, as when the list sits beside GitHub in the desktop window with the divider pulled
@@ -1047,23 +1053,22 @@ a.history-title:hover { text-decoration: underline; }
      buttons, a Claude session's status with its cost before it, or the Review button. With explanations hidden, the
      same, less the sentence. */
   .row { grid-template-columns: 1.4rem minmax(0, 1fr) auto; column-gap: 0.6rem; row-gap: 0; }
-  .row .what { grid-column: 2 / -1; grid-row: 1; }
+  .row .what { display: block; grid-column: 2 / -1; grid-row: 1; }
   .row .headline { display: block; }
   .row .headline::before { content: ""; float: right; width: 7.8rem; height: 1.45rem; }
   .in-desktop .row .headline::before { width: 4.1rem; }      /* where the buttons have no GitHub link beside them */
   .row .headline .tag { display: inline-block; margin-left: 0.4rem; }
   .row .acts {
     grid-column: 3; grid-row: 1; position: relative; z-index: 1;
-    flex-wrap: nowrap; gap: 0.1rem; min-width: 0; margin-top: -0.1rem;
+    flex-wrap: nowrap; gap: 0.1rem; min-width: 0;
   }
   .row .foot {
     grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
     gap: 0.1rem 0.9rem; margin-top: 0.2rem; font-size: 0.93rem; color: var(--ink-3);
   }
-  .row .meta { display: flex; gap: 0.6rem; }
-  .row .claude-cell { display: flex; flex-direction: row-reverse; align-items: baseline; gap: 0.6rem; }
-  .row .claude-cell .claude { padding: 0 0.35rem; }
-  .row .claude-cell .cost { padding: 0; font-size: inherit; }
+  .row .meta { display: flex; gap: 0.6rem; align-self: auto; }
+  .row .claude-cell { align-self: auto; }
+  .row .claude-cell .cost { font-size: inherit; }
   .controls { align-items: flex-start; }
   .lane-head h2 { font-size: 1.2rem; }
   summary.lane-head .hint { display: none; }

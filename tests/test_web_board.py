@@ -207,11 +207,10 @@ def test_the_switch_for_explanations_comes_before_expand_all_pressed_and_is_kept
     assert ".explanations-hidden .row.is-cursor .reason { display: block; }" in css
     assert ".explanations-hidden .row.is-cursor .watching-sub { display: none; }" in css
     # In a narrow list, a row's times and checks always show: no rule for hidden explanations is left there to take
-    # their place. Between 641 and 960 pixels the rules for hidden explanations have a block of their own.
+    # their place. Above it, a row is laid out the same with explanations hidden, and needs no rules of its own.
     narrow = css.split("@media (max-width: 640px)")[1].split("\n}\n")[0]
     assert not [line for line in narrow.splitlines() if line.strip().startswith(".explanations-hidden")]
-    middle = css.split("@media (min-width: 641px) and (max-width: 960px)")[1].split("\n}\n")[0]
-    assert ".explanations-hidden .row .meta { grid-column: 3; grid-row: 1;" in middle
+    assert "@media (min-width: 641px) and (max-width: 960px)" not in css
 
 
 # ---------------------------------------------------------------- stalled
@@ -1149,15 +1148,43 @@ def test_a_narrow_row_keeps_its_buttons_at_the_top_right_and_its_times_and_claud
     narrow = css.split("@media (max-width: 640px)")[1].split("\n}\n")[0]
     # Narrow, the title runs across the row, round the buttons, which keep the top right corner: a float as wide as
     # the buttons keeps it, wider in a browser, where a GitHub link stands beside them.
-    assert ".row .what { grid-column: 2 / -1; grid-row: 1; }" in narrow and ".row .headline { display: block; }" in narrow
+    assert ".row .what { display: block; grid-column: 2 / -1; grid-row: 1; }" in narrow
+    assert ".row .headline { display: block; }" in narrow
     assert '.row .headline::before { content: ""; float: right; width: 7.8rem; height: 1.45rem; }' in narrow
     assert ".in-desktop .row .headline::before { width: 4.1rem; }" in narrow
     assert "grid-column: 3; grid-row: 1; position: relative; z-index: 1;" in narrow
     # Last, one line: the times at the left, and at the right edge Claude's status, with its cost before it.
     assert "grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;" in narrow
-    assert ".row .claude-cell { display: flex; flex-direction: row-reverse; align-items: baseline; gap: 0.6rem; }" in narrow
+    assert ".claude-cell { display: flex; flex-direction: row-reverse; align-items: baseline; gap: 0.6rem; }" in css
+    assert ".row .claude-cell { align-self: auto; }" in narrow      # a part of the last line, not the bottom of a grid
     # The Review button's list hangs from its right edge there, as it does elsewhere.
     assert ".review-choices { right: auto; left: 0; }" not in narrow
+
+
+def test_a_wide_row_has_its_times_beside_snooze_and_pin_and_claude_at_its_bottom_right():
+    css = (Path(__file__).parent.parent / "src" / "review_docket" / "static" / "app.css").read_text()
+    wide = css.split("@media (max-width: 960px)")[0]
+    # The words take the row's width but for its right end: no column of Claude's own between them and the times.
+    assert "grid-template-columns: 1.4rem minmax(0, 1fr) 7rem auto;" in wide and "9.5rem auto" not in css
+    # Each line of the words is a part of the row's grid: the times share the title's baseline, beside Snooze and Pin,
+    # and Claude's status and cost the reference's, at the bottom right.
+    assert ".row .what { display: contents; }" in wide
+    assert ".row .headline { grid-column: 2; grid-row: 1; align-self: baseline; }" in wide
+    assert ".row .sub { grid-column: 2; grid-row: 4; align-self: last baseline; }" in wide
+    assert ".row .meta { grid-column: 3; grid-row: 1 / span 3; align-self: baseline; }" in wide
+    assert ".row .acts { grid-column: 4; grid-row: 1; }" in wide
+    assert ".row .claude-cell { grid-column: 3 / -1; grid-row: 4; align-self: last baseline; justify-self: end; }" in wide
+    # The status at the edge, its cost before it, as in a narrow list.
+    assert ".claude-cell { display: flex; flex-direction: row-reverse; align-items: baseline; gap: 0.6rem; }" in wide
+    # A finished row's second line of times runs beside the reference where Claude shows nothing there.
+    assert ".row:not(:has(.claude-cell .claude)) .meta { grid-row: 1 / span 4; }" in wide
+    # Neither the lane marker nor Snooze and Pin make the title's line taller than the title.
+    assert ".row > .move-menu, .row > .finished-mark { grid-column: 1; grid-row: 1 / span 4; }" in wide
+    assert ".acts form { display: flex; }" in wide
+    assert "background: none; padding: 0.15rem 0.32rem;" in wide
+    # Between 641 and 960 pixels a row is the same: that block places none of a row's parts.
+    middle = css.split("@media (max-width: 960px)")[1].split("\n}\n")[0]
+    assert not [line for line in middle.splitlines() if line.strip().startswith(".row")]
 
 
 def test_a_sessions_status_takes_its_baseline_from_its_words_not_its_dot():
