@@ -22,10 +22,30 @@ Your turn puts the longest wait first. The other lanes put the most recent activ
 
 Every lane opens and closes from its heading, and each row in Blocked starts with the names
 of who or what it waits on, set apart so that you can run an eye down the lane. Beside
-**Group by** are two chevron buttons. Expand all (chevrons pointing apart) opens every lane
-and group, but leaves snoozed rows folded away. Collapse all (chevrons pointing together)
-closes every lane, group, and fold. Which lanes and folds you left open is remembered in the
-browser.
+**Group by** are three buttons. The first hides the explanations: see
+[Hiding the explanations](#hiding-the-explanations). Expand all (chevrons pointing apart)
+opens every lane and group, but leaves snoozed rows folded away. Collapse all (chevrons
+pointing together) closes every lane, group, and fold. Which lanes and folds you left open
+is remembered in the browser.
+
+## Hiding the explanations
+
+To fit more on the screen, the first button beside **Group by**, a line with two shorter
+lines under it, hides the explanations: the sentence under each row's title, and the line
+under each lane's name. `w` does the same. A row is then its title and the line under it,
+about two thirds as tall. While they are hidden, the button is pressed, in the color of Your
+turn, and its picture is three even lines. Choose it again, or press `w`, to bring them
+back. The browser remembers which you chose, as it remembers which lanes are open.
+
+A few things stay. In Blocked, each row still names who or what it waits on. The binoculars
+of a row you only watch move to the start of the line under its title. The **unsure** and
+**Claude's reading** tags go with the explanation, and the pull request's details still
+give it in full (`d`).
+
+In a narrow list, as beside GitHub in the desktop window, a row's times and buttons come up
+beside its title, so that it is two lines there too. Where the list is narrowest, a Claude
+session's status takes the place of the times, and a row with no session has no **Review**
+button: `c` shows the ways to start one.
 
 ## How long a row has waited
 

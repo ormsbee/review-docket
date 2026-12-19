@@ -180,6 +180,23 @@ def test_a_question_mark_opens_the_list_of_keys_but_not_while_typing():
     assert "keys.showModal()" in SCRIPT             # a real dialog: Esc and focus are the browser's job
 
 
+def test_hiding_explanations_is_remembered_by_the_browser_and_said_before_the_list_is_drawn():
+    early = (STATIC / "list-view.js").read_text()
+    assert calls_not_defined(early) == set()
+    assert 'localStorage.getItem("view:explanations") === "hidden"' in early
+    assert 'document.documentElement.classList.add("explanations-hidden")' in early
+    # The page's script switches it, remembers it under the same name, and keeps the switch pressed to match, after
+    # each redraw of the list too, which draws the switch unpressed.
+    assert 'const EXPLANATIONS = "view:explanations";' in SCRIPT
+    assert 'localStorage.setItem(EXPLANATIONS, "hidden")' in SCRIPT and "localStorage.removeItem(EXPLANATIONS)" in SCRIPT
+    redraw = SCRIPT.split("async function refreshBoard()")[1].split("\n  }\n")[0]
+    assert "markExplainSwitch();" in redraw
+    assert SCRIPT.rstrip().endswith("markExplainSwitch();\n  markBeside();\n})();")
+    # w switches it from the list, but not while typing.
+    handler = SCRIPT.split('document.addEventListener("keydown", (event) => {')[1]
+    assert handler.index('closest?.("input, select, textarea, button")') < handler.index('event.key === "w"')
+
+
 # ------------------------------------------------------ the terminal's page
 
 TERMINAL_SCRIPT = (STATIC / "terminal.js").read_text()

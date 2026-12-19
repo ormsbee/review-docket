@@ -1,6 +1,9 @@
 {% extends "layout.html" %}
 {% from "_parts.html" import close_button, history_button, icon, mask_switch, mentions_button %}
 {% block title %}Review Docket: {{ board.shown }} pull requests{% endblock %}
+{# Before the page is drawn: whether this browser hides the explanations, so that a list that hides them never shows
+   them first. Not deferred, unlike the page's own script. #}
+{% block scripts %}<script src="/static/list-view.js?v={{ asset_version }}"></script>{% endblock %}
 {% block body %}
 <header class="bar">
   <form class="search" method="get" action="/" role="search">
@@ -88,6 +91,7 @@
     <dt><kbd>s</kbd></dt><dd>Snooze it, or wake a snoozed one</dd>
     <dt><kbd>m</kbd></dt><dd>Move it to another lane</dd>
     <dt><kbd>/</kbd></dt><dd>Go to the search box</dd>
+    <dt><kbd>w</kbd></dt><dd>Hide why each pull request is in its lane, to fit more on the screen, or show it again</dd>
     {% if mentions_on %}<dt><kbd>@</kbd></dt><dd>Show where you were mentioned. In that list, <kbd>j</kbd> and <kbd>k</kbd> move between them</dd>{% endif %}
     <dt><kbd>h</kbd></dt><dd>Show History: what happened to your pull requests, one day at a time. In it, <kbd>j</kbd> and <kbd>k</kbd> move between them, <kbd>←</kbd> and <kbd>→</kbd> go to the days before and after, and <kbd>/</kbd> goes to its search box</dd>
     <dt><kbd>Esc</kbd></dt><dd>Close this list</dd>

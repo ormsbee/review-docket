@@ -464,6 +464,25 @@ details.lane:not([open]) > summary.lane-head .hint { display: none; }
 /* In the desktop window GitHub is one of the row's tabs beside the list, so the row has no link to it. */
 .in-desktop .row .out { display: none; }
 
+/* -------------------------------------------------- explanations hidden */
+
+/* The switch in the list's bar, before Expand all, hides each row's explanation and the line under each lane's name,
+   to fit more on the screen: a row is its title, then its reference. Who a blocked pull request waits on stays, being
+   short, and what that lane is read for. The tags on an explanation go with it. Pressed, the switch takes the one
+   saturated colour, as the names switch does while names are on show: the state to notice, so that a list without
+   its sentences never looks broken. Its picture is a row with its explanation, or rows with none. */
+.explain-switch .icon-terse { display: none; }
+.explain-switch[aria-pressed="true"] .icon-explained { display: none; }
+.explain-switch[aria-pressed="true"] .icon-terse { display: block; }
+.fold-all .explain-switch[aria-pressed="true"] { color: var(--iris); border-color: var(--iris); }
+.explanations-hidden .row .reason, .explanations-hidden .lane-head .hint { display: none; }
+.explanations-hidden .lane:not(.lane-finished):not(.lane-empty) { margin-top: 1.1rem; }
+.explanations-hidden .row { padding-top: 0.4rem; padding-bottom: 0.45rem; }
+.explanations-hidden .row .sub { margin-top: 0.05rem; }
+/* The binoculars of a row you only watch move to the head of the line left under the title. */
+.row .watching-sub { display: none; }
+.explanations-hidden .row .watching-sub { display: inline-flex; align-self: center; margin: 0 -0.5rem 0 0; }
+
 /* ------------------------------------------------------ Claude sessions */
 
 /*
@@ -877,6 +896,12 @@ a.history-title:hover { text-decoration: underline; }
   .bar { gap: 0.5rem 0.75rem; }
   .mention { grid-template-columns: 1.15rem minmax(0, 1fr); row-gap: 0.5rem; }
   .mention-acts { grid-column: 2; flex-direction: row; flex-wrap: wrap; }
+  /* Explanations hidden, the times come up beside the title and the reference, so that a row is two lines here too. */
+  .explanations-hidden .row { grid-template-columns: 1.4rem minmax(0, 1fr) auto auto; }
+  .explanations-hidden .row .what { grid-column: 2; grid-row: 1 / 3; }
+  .explanations-hidden .row .meta { grid-column: 3; grid-row: 1 / 3; display: grid; gap: 0.05rem; justify-items: end; }
+  .explanations-hidden .row .acts { grid-column: 4; grid-row: 1; }
+  .explanations-hidden .row .claude-cell { grid-column: 4; grid-row: 2; }
 }
 
 /* A narrow pane, as when the list sits beside GitHub in the desktop window with the divider pulled
@@ -986,6 +1011,14 @@ a.history-title:hover { text-decoration: underline; }
   .segmented { flex-wrap: wrap; }
   .lane-head h2 { font-size: 1.2rem; }
   summary.lane-head .hint { display: none; }
+  /* Explanations hidden, the row's buttons come back up beside its title, over the times. A Claude session's status
+     stands in for the times; the Review button, for a row with none, is left to c and the Claude tab. */
+  .explanations-hidden .row { grid-template-columns: 1.4rem minmax(0, 1fr) auto; row-gap: 0; }
+  .explanations-hidden .row .acts { grid-column: 3; grid-row: 1; flex-wrap: nowrap; justify-content: flex-end; }
+  .explanations-hidden .row .meta { grid-column: 3; grid-row: 2; display: flex; gap: 0.5rem; justify-content: flex-end; }
+  .explanations-hidden .row .claude-cell { display: none; }
+  .explanations-hidden .row:has(a.claude) .claude-cell { display: flex; grid-column: 3; grid-row: 2; margin-left: 0; justify-content: flex-end; }
+  .explanations-hidden .row:has(a.claude) .meta { display: none; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

@@ -121,6 +121,12 @@
 <path d="M4.5 6 8 2.5 11.5 6M4.5 10 8 13.5 11.5 10"/>
 {%- elif name == "collapse-all" -%}
 <path d="M4.5 2.5 8 6 11.5 2.5M4.5 13.5 8 10 11.5 13.5"/>
+{#- A row with its explanation: the title's line, and two shorter lines set in under it. Lines evenly spaced, all
+    of a length: rows with nothing under their titles, as the list is while explanations are hidden. -#}
+{%- elif name == "explained" -%}
+<path d="M2.5 4h11M5 8h8.5M5 12h6"/>
+{%- elif name == "terse" -%}
+<path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/>
 {#- Binoculars, for a pull request you only watch, and on Watch: two lenses, the barrels above them, and the bridge
     between. The lenses, which the eye takes for the whole, sit a little above the middle, so that it looks level
     with words. Struck through, on Stop watching. -#}
@@ -384,6 +390,9 @@
     {% if row.blockers %}<p class="blockers" aria-label="Blocked on"><span class="blockers-label">Waiting on</span>{% for name in row.blockers %}<strong class="blocker">{{ name }}</strong>{% endfor %}</p>{% endif %}
     <p class="reason">{% if row.watching %}<span class="watching" role="img" aria-label="Watching" title="Watching. {{ row.watching }}">{{ icon("binoculars") }}</span>{% endif %}{{ row.status.reason }}{% if row.status.confidence == "low" %} <span class="tag tag-unsure" title="The rules cannot tell whether the author is finished.">unsure</span>{% endif %}{% if row.status.read %} <span class="tag tag-read" title="{% if row.status.read == 'moved' %}Claude's reading of the conversation decided this lane.{% elif row.status.read == 'settled' %}Claude's reading settled a case the rules were unsure of.{% elif row.status.read == 'agreed' %}From Claude's reading of the conversation, which agrees with the rules' lane.{% else %}From Claude's reading of the conversation. The lane is the rules' own.{% endif %}{% if not row.hidden %} The rules alone say: {{ row.status.rules_reason }}{% endif %}">Claude's reading</span>{% endif %}</p>
     <p class="sub">
+      {# While explanations are hidden, the binoculars of a row you only watch stand here, at the head of the line
+         that is left under the title. The stylesheet shows one pair or the other. #}
+      {% if row.watching %}<span class="watching watching-sub" role="img" aria-label="Watching" title="Watching. {{ row.watching }}">{{ icon("binoculars") }}</span>{% endif %}
       {# The repository's name shows only those in it, as the rail's Repositories does. A masked row's is a secret. #}
       <span class="ref">{% if row.hidden %}{{ row.ref }}{% else %}<a class="ref-repo" href="{{ link(repo=row.repo) }}" title="Show only pull requests in {{ row.repo }}">{{ row.repo }}</a>{{ row.ref[row.repo|length:] }}{% endif %}</span>
       {% if row.author %}<a class="chip" href="{{ link(author=row.author) }}">@{{ row.author }}</a>{% endif %}

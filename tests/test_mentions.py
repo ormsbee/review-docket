@@ -434,6 +434,9 @@ def test_a_row_tracked_by_hand_says_so_and_its_lane_marker_can_take_it_off_at_on
     page = client.get("/").text
     row = board_row(page, "PR6")
     assert '<p class="reason"><span class="watching" role="img" aria-label="Watching" title="Watching. You chose to watch it' in row
+    # And at the head of the reference line, where they stand while explanations are hidden.
+    sub = row.split('<p class="sub">')[1]
+    assert sub.lstrip().split("<!--")[0].startswith('<span class="watching watching-sub" role="img" aria-label="Watching" title="Watching. You chose')
     assert 'action="/pr/PR6/track" data-async data-syncs data-undo="Stopped watching openedx/openedx-core#6."' in row
     assert ">Stop watching</button>" in row and "It stays on your list" not in row
     assert 'class="watching"' not in board_row(page, "PR1") and "/pr/PR1/track" not in board_row(page, "PR1")

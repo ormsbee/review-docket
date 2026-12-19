@@ -47,6 +47,7 @@ LEGEND = {
     "clear": ("icon", "check"), "sync": ("icon", "sync"), "usage": ("icon", "gauge"),
     "mentions": ("icon", "mention"), "history": ("icon", "history"), "names-shown": ("icon", "eye"),
     "names-masked": ("icon", "eye-off"), "expand-all": ("icon", "expand-all"), "collapse-all": ("icon", "collapse-all"),
+    "explanations-shown": ("icon", "explained"), "explanations-hidden": ("icon", "terse"),
 }
 CELL = (30, 26)                                # the room each of them is given, in the page's pixels
 PICTURES = ("list.png", "row.png", "window.png", *(f"legend/{name}.png" for name in LEGEND))

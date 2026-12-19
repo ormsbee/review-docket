@@ -103,7 +103,7 @@ def test_expand_all_and_collapse_all_are_pictures_beside_group_by(tmp_path):
     html = client.get("/").text
     view = html.split('<div class="view">')[1]
     assert view.index('aria-label="Group each lane by"') < view.index(
-        '<div class="fold-all" role="group" aria-label="Expand or collapse the lanes">'
+        '<div class="fold-all" role="group" aria-label="How the lanes are shown">'
     )
     # What each does is said to the pointer and to a screen reader, not on show.
     assert ('<button type="button" data-fold-all="open" aria-label="Expand all" title="Expand all: open every lane and group">'
@@ -113,6 +113,27 @@ def test_expand_all_and_collapse_all_are_pictures_beside_group_by(tmp_path):
     assert ">Expand all<" not in html and ">Collapse all<" not in html
     # With no rows on show, there is nothing to open or close.
     assert "data-fold-all" not in client.get("/", params={"q": "no such pull request"}).text
+
+
+def test_the_switch_that_hides_explanations_comes_before_expand_all_and_is_kept_by_the_browser(tmp_path):
+    client, _, _ = a_board(tmp_path)
+    html = client.get("/").text
+    group = html.split('<div class="fold-all" role="group" aria-label="How the lanes are shown">')[1].split("</div>")[0]
+    # A switch, drawn unpressed: the page's script presses it if this browser hides them. Both of its pictures are
+    # there, for the stylesheet to show one.
+    assert group.index('class="explain-switch" data-explain aria-pressed="false" aria-label="Hide explanations"') < (
+        group.index('data-fold-all="open"')
+    )
+    assert '<svg class="icon icon-explained"' in group and '<svg class="icon icon-terse"' in group
+    # Whether this browser hides them is said before the page is drawn: a script in its head, not deferred.
+    head = html.split("<body")[0]
+    assert '<script src="/static/list-view.js?v=' in head
+    assert head.split('src="/static/list-view.js')[0].rsplit("<script", 1)[1].strip() == ""
+    assert client.get("/static/list-view.js").status_code == 200
+    # Its key is in the list of keys.
+    assert "<dt><kbd>w</kbd></dt><dd>Hide why each pull request is in its lane" in html
+    # With no rows on show, there is nothing to hide.
+    assert "data-explain" not in client.get("/", params={"q": "no such pull request"}).text
 
 
 # ---------------------------------------------------------------- stalled

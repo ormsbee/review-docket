@@ -61,6 +61,8 @@ Above the lanes, beside **Group by**:
 
 | Picture | What it is |
 |---|---|
+| <img src="pictures/legend/explanations-shown.png" width="30" height="26" alt="A line with two shorter lines set in under it."> | **Hide explanations** (`w`). Hides the sentence under each row's title, and the line under each lane's name, to fit more on the screen. |
+| <img src="pictures/legend/explanations-hidden.png" width="30" height="26" alt="Three even lines."> | **Explanations hidden.** Choose it, or press `w`, to show them again. |
 | <img src="pictures/legend/expand-all.png" width="30" height="26" alt="Two chevrons pointing apart."> | **Expand all.** Opens every lane and group. Snoozed rows stay folded away. |
 | <img src="pictures/legend/collapse-all.png" width="30" height="26" alt="Two chevrons pointing together."> | **Collapse all.** Closes every lane, group, and fold. |
 
@@ -104,6 +106,7 @@ box.
 | `s` | Snooze it, or wake a snoozed one |
 | `m` | Move it to another lane |
 | `/` | Go to the search box |
+| `w` | Hide why each pull request is in its lane, or show it again |
 | `@` | Show where you were mentioned |
 | `h` | Show History |
 | `?` | Show the keys |

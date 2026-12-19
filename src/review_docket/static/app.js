@@ -53,6 +53,7 @@
       for (const box of menu?.querySelectorAll("input[type=checkbox]") ?? []) box.checked = ticked.includes(box.value);
     }
     restoreGroups();
+    markExplainSwitch();
     markBeside();
     tellReview();
     if (cursor) setCursor(rowOf(cursor), false);
@@ -121,6 +122,42 @@
     for (const details of document.querySelectorAll(kinds.map((kind) => `#board details.${kind}`).join(", "))) {
       details.open = open;
     }
+  });
+
+  // ------------------------------------------------------ explanations
+
+  // The switch before them, and w, hide each row's explanation and the line under each lane's name, to fit more on
+  // the screen. This browser remembers which, as it remembers the folds: list-view.js says so before the page is
+  // drawn, and this keeps the switch in step with it, after each redraw of the list too.
+  const EXPLANATIONS = "view:explanations";
+  const explanationsHidden = () => document.documentElement.classList.contains("explanations-hidden");
+
+  function markExplainSwitch() {
+    const hidden = explanationsHidden();
+    for (const button of document.querySelectorAll("[data-explain]")) {
+      button.setAttribute("aria-pressed", hidden ? "true" : "false");
+      button.title = hidden
+        ? "Show explanations (w): why each pull request is in its lane"
+        : "Hide explanations (w): only the title and reference on each row, to fit more on the screen";
+    }
+  }
+
+  function switchExplanations() {
+    const hidden = !explanationsHidden();
+    document.documentElement.classList.toggle("explanations-hidden", hidden);
+    try {
+      if (hidden) localStorage.setItem(EXPLANATIONS, "hidden");
+      else localStorage.removeItem(EXPLANATIONS);
+    } catch {
+      // Not remembered, as in a private window. The list changes all the same.
+    }
+    markExplainSwitch();
+    // The rows grow or shrink around the selected one: keep it in sight.
+    document.querySelector(".row.is-cursor")?.scrollIntoView({ block: "nearest" });
+  }
+
+  document.addEventListener("click", (event) => {
+    if (event.target.closest?.("[data-explain]")) switchExplanations();
   });
 
   // ------------------------------------------------------------ search
@@ -1308,6 +1345,11 @@
       openHistory();
       return;
     }
+    if (event.key === "w" && board) {
+      event.preventDefault();
+      switchExplanations();
+      return;
+    }
     const all = rows();
     const current = document.querySelector(".row.is-cursor");
     const index = all.indexOf(current);
@@ -1373,5 +1415,6 @@
   });
 
   restoreGroups();
+  markExplainSwitch();
   markBeside();
 })();
