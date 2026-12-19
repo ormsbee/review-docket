@@ -488,6 +488,10 @@ details.lane:not([open]) > summary.lane-head .hint { display: none; }
 /* The binoculars of a row you only watch move to the head of the line left under the title. */
 .row .watching-sub { display: none; }
 .explanations-hidden .row .watching-sub { display: inline-flex; align-self: center; margin: 0 -0.5rem 0 0; }
+/* The selected row still says why: the one you are on, with j and k or beside the list, gives its explanation back,
+   in its place under the title, and its binoculars go back into it. So any row's is a key away. */
+.explanations-hidden .row.is-cursor .reason { display: block; }
+.explanations-hidden .row.is-cursor .watching-sub { display: none; }
 
 /* ------------------------------------------------------ Claude sessions */
 
