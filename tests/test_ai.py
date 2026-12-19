@@ -530,6 +530,13 @@ def test_claude_is_told_that_reviewers_still_asked_are_not_a_wait_after_an_appro
     assert "review still requested from others is not by itself a reason to wait" in " ".join(SYSTEM_PROMPT.split())
 
 
+def test_claude_is_told_to_name_people_and_not_guess_their_pronouns():
+    """A reading of openedx/openedx-platform#39406 called its author "he", a guess from a name."""
+    from review_docket.ai import SYSTEM_PROMPT
+
+    assert 'never call anyone "he" or "she"' in " ".join(SYSTEM_PROMPT.split())
+
+
 def test_claude_is_told_why_an_advisory_fork_has_no_checks():
     from review_docket.ai import _checks
 

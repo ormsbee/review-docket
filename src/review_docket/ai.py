@@ -39,7 +39,7 @@ from . import claude, db, grouping
 from .config import Config
 from .status import role_of
 
-PROMPT_VERSION = "5"
+PROMPT_VERSION = "6"
 HIDDEN_TEXT = re.compile(r"<!--.*?-->", re.DOTALL)
 MOVES = ("you", "author", "reviewers", "outside", "unclear")
 CONFIDENCES = ("high", "medium", "low")
@@ -114,7 +114,9 @@ Fill in the rest of the answer like this:
   what. Two sentences at most, about thirty words; it is shown in a dense list. Address
   them as "you". Leave out what they can already see from the pull request's status, and
   do not mention the rules or the dashboard. Do not say that they only follow it, or that
-  nobody has asked for their review: the dashboard marks that already.
+  nobody has asked for their review: the dashboard marks that already. Name everyone
+  else by their handle, and never call anyone "he" or "she", since a name does not say
+  which is right. Where a pronoun is needed, use "they".
 - evidence: the numbers of the items your reading rests on, most telling first, three
   at most. Leave it empty if nothing in particular shows it.
 """
