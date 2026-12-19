@@ -756,7 +756,7 @@ def run_show(conn: sqlite3.Connection, config: Config, store: StateStore, args: 
         ("checks", view.ci or "none reported"),
         ("reviews", "; ".join(f"@{login} {what} {when} ago" for login, what, when in detail.reviews)),
         ("asked to review", ", ".join(detail.requested)),
-        ("labels", ", ".join(view.labels)),
+        ("labels", ", ".join(view.all_labels)),
         ("threads", f"{detail.threads['open']} of {detail.threads['total']} open"),
         ("tracked because", ", ".join(detail.tracked_because).replace("_", " ")),
     ]

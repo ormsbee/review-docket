@@ -149,7 +149,8 @@ class PrView:
     hidden: bool
     is_draft: bool
     status: Status
-    labels: tuple[str, ...]
+    labels: tuple[str, ...]          # as the list shows them: those [status] hidden_labels names left out
+    all_labels: tuple[str, ...]      # every one, for the details
     epics: tuple[EpicChip, ...]
     stack: StackPlace | None
     pinned: bool
@@ -436,7 +437,8 @@ def _load_views(
             hidden=hidden,
             is_draft=bool(row["is_draft"]),
             status=status,
-            labels=() if hidden else pr_facts.labels,
+            labels=() if hidden else tuple(name for name in pr_facts.labels if not config.status.hides_label(name)),
+            all_labels=() if hidden else pr_facts.labels,
             epics=() if hidden else chips,
             stack=places.get(pr_id),
             pinned=finish.kept if finish is not None else choice.pinned,
@@ -581,7 +583,8 @@ def _matches(view: PrView, filters: Filters) -> bool:
         return False
     if filters.author and (view.author or "").lower() != filters.author.lower():
         return False
-    if filters.label and filters.label.lower() not in (name.lower() for name in view.labels):
+    # Every label, hidden ones too: an address that names one, from before it was hidden, still lets its rows through.
+    if filters.label and filters.label.lower() not in (name.lower() for name in view.all_labels):
         return False
     if filters.epic and filters.epic not in (chip.key for chip in view.epics):
         return False

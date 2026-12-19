@@ -342,3 +342,13 @@ def test_init_on_a_mac_says_the_launcher_puts_the_app_in_applications(xdg_dirs, 
     monkeypatch.setattr(sys, "platform", "darwin")
     assert cli.main(["init"]) == 0
     assert "`review-docket launcher` puts Review Docket in your Applications folder" in capsys.readouterr().out
+
+
+def test_hidden_labels_are_glob_patterns_with_case_ignored(tmp_path):
+    assert parse_config({}, base_dir=tmp_path).status.hidden_labels == ()
+    status = parse_config({"status": {"hidden_labels": ["open-source-*", "Core Contributor"]}}, base_dir=tmp_path).status
+    assert status.hidden_labels == ("open-source-*", "Core Contributor")
+    assert status.hides_label("open-source-contribution") and status.hides_label("core contributor")
+    assert not status.hides_label("bug") and not status.hides_label("core")
+    with pytest.raises(ConfigError):
+        parse_config({"status": {"hidden_labels": "core contributor"}}, base_dir=tmp_path)

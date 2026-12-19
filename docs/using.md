@@ -44,6 +44,13 @@ as **3 more**. While anything narrows the list, the line over the lanes says how
 requests it lets through, and offers **Clear filters**. On a row, the repository, the
 author, an epic, and a label are links to the same filters.
 
+Labels that say nothing to you, such as those a bot puts on every pull request, can be left
+out with `hidden_labels` under `[status]` in `config.toml`: glob patterns, with case
+ignored, as for `blocked_labels`. Rows don't show them, and they are not among the labels
+to filter or group by. They are still fetched and kept, a pull request's details still give
+them, and a hidden label that also matches `blocked_labels` still puts a row in Blocked,
+whose explanation names it.
+
 **Types**, in the filters on the left, narrows the list to one type of change, read from
 the start of each title as from a conventional commit's: `feat`, `fix`, `refactor`, and the
 rest of the types Open edX uses. `feat(api):` and `feat!:` are both `feat`, and the title

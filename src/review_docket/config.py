@@ -72,6 +72,13 @@ class StatusConfig:
     finished_days: int = 1
     blocked_labels: tuple[str, ...] = ("*blocked*",)
     bots: tuple[str, ...] = ()
+    # Labels the list leaves out: off its rows, and out of the labels to filter and group by. They are still fetched
+    # and kept, the details still give them, and blocked_labels still goes by them.
+    hidden_labels: tuple[str, ...] = ()
+
+    def hides_label(self, name: str) -> bool:
+        """Say whether the list leaves this label out (hidden_labels: glob patterns, case ignored)."""
+        return _matches_any(name, self.hidden_labels)
 
 
 @dataclass(frozen=True)
@@ -278,8 +285,8 @@ class Config:
         return self.sessions.notes_dir
 
 
-def _matches_any(repo: str, patterns: tuple[str, ...]) -> bool:
-    lowered = repo.lower()
+def _matches_any(name: str, patterns: tuple[str, ...]) -> bool:
+    lowered = name.lower()
     return any(fnmatch.fnmatchcase(lowered, pattern.lower()) for pattern in patterns)
 
 
@@ -427,7 +434,7 @@ def parse_config(raw: dict, base_dir: Path, *, environ: Mapping[str, str] | None
         # but a configuration that still has it is not wrong.
         {
             "stalled_after_days": int, "fold_after_days": int, "snooze_days": int, "finished_days": int,
-            "blocked_labels": list, "bots": list,
+            "blocked_labels": list, "bots": list, "hidden_labels": list,
         },
     )
     status.pop("fold_after_days", None)
