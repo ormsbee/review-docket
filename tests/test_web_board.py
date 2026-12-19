@@ -1157,6 +1157,7 @@ def test_a_narrow_row_keeps_its_buttons_at_the_top_right_and_its_times_and_claud
     assert "grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;" in narrow
     assert ".claude-cell { display: flex; flex-direction: row-reverse; align-items: baseline; gap: 0.6rem; }" in css
     assert ".row .claude-cell { align-self: auto; }" in narrow      # a part of the last line, not the bottom of a grid
+    assert ".row .meta { display: flex; gap: 0.6rem; align-self: auto; margin-right: 0; }" in narrow
     # The Review button's list hangs from its right edge there, as it does elsewhere.
     assert ".review-choices { right: auto; left: 0; }" not in narrow
 
@@ -1164,16 +1165,19 @@ def test_a_narrow_row_keeps_its_buttons_at_the_top_right_and_its_times_and_claud
 def test_a_wide_row_has_its_times_beside_snooze_and_pin_and_claude_at_its_bottom_right():
     css = (Path(__file__).parent.parent / "src" / "review_docket" / "static" / "app.css").read_text()
     wide = css.split("@media (max-width: 960px)")[0]
-    # The words take the row's width but for its right end: no column of Claude's own between them and the times.
-    assert "grid-template-columns: 1.4rem minmax(0, 1fr) 7rem auto;" in wide and "9.5rem auto" not in css
+    # The words take the row's width but for its right end: no column of Claude's own between them and the times, and
+    # the times take only the room they need.
+    assert "grid-template-columns: 1.4rem minmax(0, 1fr) auto auto;" in wide and "9.5rem auto" not in css
     # Each line of the words is a part of the row's grid: the times share the title's baseline, beside Snooze and Pin,
     # and Claude's status and cost the reference's, at the bottom right.
     assert ".row .what { display: contents; }" in wide
     assert ".row .headline { grid-column: 2; grid-row: 1; align-self: baseline; }" in wide
     assert ".row .sub { grid-column: 2; grid-row: 4; align-self: last baseline; }" in wide
-    assert ".row .meta { grid-column: 3; grid-row: 1 / span 3; align-self: baseline; }" in wide
+    # The times keep well left of the buttons, so that most statuses and their costs end to the right of them.
+    assert ".row .meta { grid-column: 3; grid-row: 1 / span 3; align-self: baseline; margin-right: 4.75rem; }" in wide
     assert ".row .acts { grid-column: 4; grid-row: 1; }" in wide
-    assert ".row .claude-cell { grid-column: 3 / -1; grid-row: 4; align-self: last baseline; justify-self: end; }" in wide
+    # Claude's cell spans the words' column too, so a wide status reaches left without widening the times' column.
+    assert ".row .claude-cell { grid-column: 2 / -1; grid-row: 4; align-self: last baseline; justify-self: end; }" in wide
     # The status at the edge, its cost before it, as in a narrow list.
     assert ".claude-cell { display: flex; flex-direction: row-reverse; align-items: baseline; gap: 0.6rem; }" in wide
     # A finished row's second line of times runs beside the reference where Claude shows nothing there.
