@@ -525,8 +525,11 @@ details.lane:not([open]) > summary.lane-head .hint { display: none; }
  */
 .claude-cell { display: grid; justify-items: end; align-content: start; }
 .claude-cell .cost { padding-right: 0.55rem; font-size: 0.93rem; white-space: nowrap; }
+/* A session's status: its words, after the dot of one at work or in a terminal. The words give it its baseline, so
+   that it sits level with the words beside it, as a row's cost; the dot, which has none, is centered on them. Were
+   the dot to give it, the status would sit on the dot's foot, and its words a pixel or two low. */
 .claude, .claude-mark {
-  display: inline-flex; align-items: center; gap: 0.4rem;
+  display: inline-flex; align-items: baseline; gap: 0.4rem;
   white-space: nowrap; text-decoration: none;
   color: var(--ink-2);
 }
@@ -535,6 +538,7 @@ details.lane:not([open]) > summary.lane-head .hint { display: none; }
   padding: 0.1rem 0.5rem; cursor: pointer;
 }
 .claude:hover { border-color: var(--rule); color: var(--ink); }
+.claude::before, .claude-mark::before { align-self: center; }
 .cost, .session-cost { color: var(--ink-3); font-weight: 400; }
 
 /* The row's Review button, quiet until you point at it. Only the button: the Claude panel's page with no review

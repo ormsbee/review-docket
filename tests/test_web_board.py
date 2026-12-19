@@ -1160,6 +1160,14 @@ def test_a_narrow_row_keeps_its_buttons_at_the_top_right_and_its_times_and_claud
     assert ".review-choices { right: auto; left: 0; }" not in narrow
 
 
+def test_a_sessions_status_takes_its_baseline_from_its_words_not_its_dot():
+    # Beside a row's cost, a status with a dot first sat on the dot's foot, its words a pixel or two low. Its words give
+    # it its baseline now, and the dot is centered on them.
+    css = (Path(__file__).parent.parent / "src" / "review_docket" / "static" / "app.css").read_text()
+    assert ".claude, .claude-mark {\n  display: inline-flex; align-items: baseline; gap: 0.4rem;" in css
+    assert ".claude::before, .claude-mark::before { align-self: center; }" in css
+
+
 def test_checks_that_pass_are_a_green_check_right_after_the_pull_requests_number(tmp_path):
     client, _, _ = a_board(tmp_path)
     row = row_of(client.get("/").text, "PR1")
