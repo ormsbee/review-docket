@@ -549,18 +549,22 @@ details.lane:not([open]) > summary.lane-head .hint { display: none; }
 /* On a row, the button's box is no taller than the line it is on, so that the line keeps its height. It shows the
    session's state by its outline and color alone: the dot of one at work or in a terminal is in the caption, by the
    words it goes with. */
-.row .claude-cell .claude { padding: 0 0.35rem; line-height: 1.25; }
+.row .claude-cell { --claude-pad: 0.35rem; }       /* the button's padding at each side, which its caption lines up with */
+.row .claude-cell .claude { padding: 0 var(--claude-pad); line-height: 1.25; }
 .row .claude-cell > .claude::before { display: none; }
 /* What the session is doing and what it has cost: small, and quiet but for the state's own color. In a wide list it
-   hangs under the button, starting at its left edge, and takes no room; so does the cost of a row with no session,
-   by the Review button. */
+   hangs under the button and takes no room, starting where the button's word starts, inside its padding and border,
+   so that it lines up with "Claude" whether the button is outlined or not; so does the cost of a row with no
+   session, under the Review button. */
 .claude-caption {
-  display: inline-flex; align-items: baseline; gap: 0.35rem; white-space: nowrap;
+  display: inline-flex; align-items: baseline; gap: 0.3rem; white-space: nowrap;
   font-size: 0.85rem; color: var(--ink-3);
 }
-.claude-caption .claude-mark { gap: 0.3rem; }
+.claude-caption .claude-mark { gap: 0.25rem; }
 .claude-caption .cost { font-size: inherit; }
-.row .claude-caption, .row .claude-cell > .cost { position: absolute; top: calc(100% + 0.3rem); left: 0; }
+.row .claude-caption, .row .claude-cell > .cost {
+  position: absolute; top: calc(100% + 0.3rem); left: calc(var(--claude-pad) + 1px);
+}
 .row .claude-cell > .cost { font-size: 0.85rem; }
 /* A session's status: its words, after the dot of one at work or in a terminal. The words give it its baseline, so
    that it sits level with the words beside it, as a row's cost; the dot, which has none, is centered on them. Were

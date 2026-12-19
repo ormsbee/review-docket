@@ -1180,9 +1180,12 @@ def test_a_wide_row_has_its_times_and_claude_button_beside_snooze_and_pin_and_wh
     # The button's cell spans Snooze and Pin's column, which stand over it, so the caption may use the room under them.
     assert ".row .claude-cell { grid-column: 4 / -1; grid-row: 1; align-self: baseline; justify-self: stretch; position: relative; }" in wide
     assert ".row .acts { grid-column: 5; grid-row: 1; position: relative; z-index: 1; }" in wide
-    # The button has no dot: it is in the caption, which hangs under the button and takes no room.
+    # The button has no dot: it is in the caption, which hangs under the button and takes no room, starting where the
+    # button's word does, inside its padding and border, whether the button is outlined or not.
     assert ".row .claude-cell > .claude::before { display: none; }" in wide
-    assert ".row .claude-caption, .row .claude-cell > .cost { position: absolute; top: calc(100% + 0.3rem); left: 0; }" in wide
+    assert ".row .claude-cell { --claude-pad: 0.35rem; }" in wide
+    assert ".row .claude-cell .claude { padding: 0 var(--claude-pad); line-height: 1.25; }" in wide
+    assert "position: absolute; top: calc(100% + 0.3rem); left: calc(var(--claude-pad) + 1px);" in wide
     # Neither the lane marker nor Snooze and Pin make the title's line taller than the title.
     assert ".row > .move-menu, .row > .finished-mark { grid-column: 1; grid-row: 1 / span 4; }" in wide
     assert ".acts form { display: flex; }" in wide
