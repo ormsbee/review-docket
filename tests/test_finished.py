@@ -422,7 +422,7 @@ def test_the_lane_comes_last_set_apart_with_rows_that_offer_only_what_suits_them
     assert 'action="/pr/PR1/clear"' in row and 'title="Clear: take it off the list now, and end its Claude terminal"' in row
     assert row.index('class="clear"') < row.index('class="pin"')
     assert 'title="Pin: keep it on the list until you unpin or clear it"' in row
-    for absent in ("move-menu", 'class="snooze"', "claude-start", "review-menu", "checks pass"):
+    for absent in ("move-menu", 'class="snooze"', "claude-start", "review-menu", 'class="ci '):
         assert absent not in row, absent
     other = lane.split('data-id="PR2"')[1].split("</article>")[0]
     assert "finished-mark is-closed" in other and "tag-closed" not in other

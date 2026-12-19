@@ -38,7 +38,8 @@ ALONE = (1180, 1400)                           # the window with the list alone,
 BESIDE = (1600, 960)                           # and with a pull request beside the list
 SETTLE = 2500                                  # milliseconds for a page to finish drawing
 # The quick reference's small pictures: each file's name, and what draws it. A lane's marker and a picture are the
-# macros of those names in templates/_parts.html; "finished" is the mark a merged or closed row has for a marker.
+# macros of those names in templates/_parts.html; "finished" is the mark a merged or closed row has for a marker, and
+# "checks" the mark before a row's times, in its colour.
 LEGEND = {
     "your-turn": ("court", "your_turn"), "ready-to-merge": ("court", "ready"), "their-turn": ("court", "their_turn"),
     "blocked": ("court", "blocked"), "not-started": ("court", "not_started"), "stalled": ("court", "stalled"),
@@ -47,6 +48,8 @@ LEGEND = {
     "clear": ("icon", "check"), "sync": ("icon", "sync"), "usage": ("icon", "gauge"),
     "mentions": ("icon", "mention"), "history": ("icon", "history"), "names-shown": ("icon", "eye"),
     "names-masked": ("icon", "eye-off"), "expand-all": ("icon", "expand-all"), "collapse-all": ("icon", "collapse-all"),
+    "checks-pass": ("checks", "pass"), "checks-fail": ("checks", "fail"), "checks-running": ("checks", "running"),
+    "checks-disabled": ("checks", "disabled"),
 }
 CELL = (30, 26)                                # the room each of them is given, in the page's pixels
 PICTURES = ("list.png", "row.png", "window.png", *(f"legend/{name}.png" for name in LEGEND))
@@ -221,6 +224,7 @@ def legend_page() -> str:
         "court": parts.court,
         "icon": parts.icon,
         "finished": lambda how: f'<span class="finished-mark is-{how}">{parts.icon("pr-" + how)}</span>',
+        "checks": lambda what: f'<span class="ci ci-{what}">{parts.icon("check" if what == "pass" else "checks-" + what)}</span>',
     }
     cells = "".join(f'<span class="cell" id="{name}">{drawn[kind](what)}</span>' for name, (kind, what) in LEGEND.items())
     return LEGEND_PAGE % (*CELL, cells)

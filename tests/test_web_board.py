@@ -631,9 +631,13 @@ def test_a_row_does_not_say_twice_what_its_checks_are_doing(tmp_path):
     conn.commit()
     html = client.get("/").text
     failing, running = row_of(html, "PR1"), row_of(html, "PR2")
-    # The checks have a column of their own on every row. That is where they are reported, and only there.
-    assert '<span class="ci ci-fail">checks fail</span>' in failing and "checks failing" not in failing
-    assert '<span class="ci ci-running">checks running</span>' in running and running.count("checks running") == 1
+    # The checks have a column of their own on every row. That is where they are reported, and only there: as a mark
+    # before the times, whose words are for the pointer and a screen reader.
+    assert ('<span class="ci ci-fail" role="img" aria-label="Checks fail" title="Checks fail">'
+            '<svg class="icon icon-checks-fail"') in failing and "checks failing" not in failing
+    assert ('<span class="ci ci-running" role="img" aria-label="Checks running" title="Checks running">'
+            '<svg class="icon icon-checks-running"') in running
+    assert running.lower().count("checks running") == 2 and 'class="tag">checks' not in running
     # What has no column is still a label beside the title.
     assert '<span class="tag">draft</span>' in failing and '<span class="tag tag-bad">merge conflicts</span>' in failing
     # A pull request's details keep the full account of where it stands.
@@ -1031,6 +1035,20 @@ def test_your_part_names_what_you_are_doing_on_each(tmp_path):
     assert "Yours" not in part
 
 
+def test_checks_that_pass_are_a_green_check_on_the_line_of_the_times(tmp_path):
+    client, _, _ = a_board(tmp_path)
+    row = row_of(client.get("/").text, "PR1")
+    line = row.split('<span class="meta-line">', 1)[1]
+    # The mark comes first on the line, then the times, with the words for the pointer and a screen reader only.
+    assert line.startswith('<span class="ci ci-pass" role="img" aria-label="Checks pass" title="Checks pass">'
+                           '<svg class="icon icon-check"')
+    assert line.index('<span class="age"') > line.index("</svg></span>")
+    assert ">checks pass<" not in row
+    css = (Path(__file__).parent.parent / "src" / "review_docket" / "static" / "app.css").read_text()
+    assert ".meta-line { display: inline-flex; align-items: center;" in css
+    assert ".ci-pass { color: var(--green); }" in css and ".ci-fail { color: var(--red); }" in css
+
+
 def test_a_pull_request_in_an_advisorys_private_fork_says_its_checks_are_disabled(tmp_path):
     """GitHub runs no status checks there. A blank would look like the app had lost them."""
     client, _, conn = a_board(tmp_path)
@@ -1039,8 +1057,9 @@ def test_a_pull_request_in_an_advisorys_private_fork_says_its_checks_are_disable
     conn.commit()
     html = client.get("/").text
     advisory = html.split('data-id="PR7"', 1)[1].split("</article>", 1)[0]
-    assert ('<span class="ci ci-disabled" title="GitHub does not run status checks in a security advisory&#39;s private '
-            'fork. Run the tests yourself.">checks disabled</span>') in advisory
+    assert ('<span class="ci ci-disabled" role="img" aria-label="Checks disabled" title="Checks disabled. GitHub does not '
+            'run status checks in a security advisory&#39;s private fork. Run the tests yourself.">'
+            '<svg class="icon icon-checks-disabled"') in advisory
     # Anywhere else, no checks reported is not the same: there may simply be none yet.
     assert 'class="ci' not in html.split('data-id="PR1"', 1)[1].split("</article>", 1)[0]
     assert "<dd>disabled. GitHub does not run status checks" in client.get("/pr/PR7?partial=1").text

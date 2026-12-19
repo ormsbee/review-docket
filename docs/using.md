@@ -84,8 +84,9 @@ details panel. Press `?` for the full list on screen.
   and names the fork for the repository and the advisory (`owner/repo-ghsa-xxxx-xxxx-xxxx`).
   A pull request belongs to the advisory whose fork it is in. One that only names an
   advisory in its title or description does not. GitHub runs no status checks in such a
-  fork, so its rows say "checks disabled" rather than nothing, and Claude is told the same
-  when it reads them. Run the tests yourself.
+  fork, so its rows have a struck circle before their times, "Checks disabled" to the
+  pointer, rather than nothing, and Claude is told the same when it reads them. Run the
+  tests yourself.
 
 **Group by**, above the lanes, gathers each lane's rows under any of these, or by label or
 repository. Grouped by advisory, a fix and its backports sit together under the advisory's
