@@ -170,6 +170,12 @@ def test_the_switch_that_hides_explanations_comes_before_expand_all_and_is_kept_
     assert ".explanations-hidden .row .reason, .explanations-hidden .lane-head .hint { display: none; }" in css
     assert ".explanations-hidden .row.is-cursor .reason { display: block; }" in css
     assert ".explanations-hidden .row.is-cursor .watching-sub { display: none; }" in css
+    # In a narrow list, a row's times and checks always show. A session's status and cost once took their place
+    # there, hiding them; now they have a line of their own under the reference.
+    narrow = css.split("@media (max-width: 640px)")[1].split("\n}\n")[0]
+    hidden_rules = [line for line in narrow.splitlines() if line.strip().startswith(".explanations-hidden")]
+    assert not any(".meta" in line and "display: none" in line for line in hidden_rules)
+    assert ".explanations-hidden .row .claude-cell { grid-column: 2 / -1; grid-row: 3; justify-content: flex-start; }" in narrow
 
 
 # ---------------------------------------------------------------- stalled

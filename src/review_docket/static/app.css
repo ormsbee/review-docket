@@ -906,12 +906,14 @@ a.history-title:hover { text-decoration: underline; }
   .bar { gap: 0.5rem 0.75rem; }
   .mention { grid-template-columns: 1.15rem minmax(0, 1fr); row-gap: 0.5rem; }
   .mention-acts { grid-column: 2; flex-direction: row; flex-wrap: wrap; }
-  /* Explanations hidden, the times come up beside the title and the reference, so that a row is two lines here too. */
+  /* Explanations hidden, the times come up beside the title, and a Claude session's status and cost beside the
+     reference, under them, so that a row is two lines here too. The buttons stand beside both. */
   .explanations-hidden .row { grid-template-columns: 1.4rem minmax(0, 1fr) auto auto; }
   .explanations-hidden .row .what { grid-column: 2; grid-row: 1 / 3; }
-  .explanations-hidden .row .meta { grid-column: 3; grid-row: 1 / 3; display: grid; gap: 0.05rem; justify-items: end; }
-  .explanations-hidden .row .acts { grid-column: 4; grid-row: 1; }
-  .explanations-hidden .row .claude-cell { grid-column: 4; grid-row: 2; }
+  .explanations-hidden .row .meta { grid-column: 3; grid-row: 1; display: grid; gap: 0.05rem; justify-items: end; }
+  .explanations-hidden .row .acts { grid-column: 4; grid-row: 1 / 3; align-self: start; }
+  .explanations-hidden .row .claude-cell { grid-column: 3; grid-row: 2; display: flex; align-items: baseline; gap: 0.4rem; justify-content: flex-end; }
+  .explanations-hidden .row .claude { padding-top: 0; padding-bottom: 0; }
 }
 
 /* A narrow pane, as when the list sits beside GitHub in the desktop window with the divider pulled
@@ -1021,14 +1023,15 @@ a.history-title:hover { text-decoration: underline; }
   .segmented { flex-wrap: wrap; }
   .lane-head h2 { font-size: 1.2rem; }
   summary.lane-head .hint { display: none; }
-  /* Explanations hidden, the row's buttons come back up beside its title, over the times. A Claude session's status
-     stands in for the times; the Review button, for a row with none, is left to c and the Claude tab. */
+  /* Explanations hidden, the row's buttons come back up beside its title, over the times and checks, which always
+     show. A Claude session's status, and what the row's sessions cost, take a line of their own under the reference,
+     as they take the last line with explanations on. The Review button, for a row with no session, is left to c and
+     the Claude tab, so that a row with none is two lines. */
   .explanations-hidden .row { grid-template-columns: 1.4rem minmax(0, 1fr) auto; row-gap: 0; }
   .explanations-hidden .row .acts { grid-column: 3; grid-row: 1; flex-wrap: nowrap; justify-content: flex-end; }
   .explanations-hidden .row .meta { grid-column: 3; grid-row: 2; display: flex; gap: 0.5rem; justify-content: flex-end; }
-  .explanations-hidden .row .claude-cell { display: none; }
-  .explanations-hidden .row:has(a.claude) .claude-cell { display: flex; grid-column: 3; grid-row: 2; margin-left: 0; justify-content: flex-end; }
-  .explanations-hidden .row:has(a.claude) .meta { display: none; }
+  .explanations-hidden .row .claude-cell { grid-column: 2 / -1; grid-row: 3; justify-content: flex-start; }
+  .explanations-hidden .row .claude-cell .review-menu { display: none; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

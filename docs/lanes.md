@@ -44,9 +44,10 @@ start of the line under its title. The **unsure** and **Claude's reading** tags 
 explanation, and the pull request's details still give it in full (`d`).
 
 In a narrow list, as beside GitHub in the desktop window, a row's times and buttons come up
-beside its title, so that it is two lines there too. Where the list is narrowest, a Claude
-session's status takes the place of the times, and a row with no session has no **Review**
-button: `c` shows the ways to start one.
+beside its title, so that it is two lines there too. Where the list is narrowest, a row with
+a Claude session gives the session's status and its cost on a line of their own, under the
+reference, and a row with no session has no **Review** button: `c` shows the ways to start
+one.
 
 ## How long a row has waited
 
