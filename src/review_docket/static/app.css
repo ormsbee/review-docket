@@ -300,7 +300,8 @@ select {
 .group-choices .choice[aria-current="true"] { font-weight: 650; }
 .group-tick { display: inline-flex; align-self: center; width: 14px; color: var(--iris); }
 .group-tick .icon { width: 14px; height: 14px; stroke-width: 1.8; }
-.view { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+/* Group by and the three buttons keep to the right, on the count's line or, in a narrow list, on a line of their own. */
+.view { display: flex; align-items: center; justify-content: flex-end; gap: 0.75rem; flex-wrap: wrap; margin-left: auto; }
 /* Expand all and collapse all are pictures, like Sync now: out of the way until the pointer is on them. */
 .fold-all { display: flex; gap: 0.1rem; }
 .fold-all button {
@@ -1060,8 +1061,6 @@ a.history-title:hover { text-decoration: underline; }
   .row .claude-cell .claude { padding: 0 0.35rem; }
   .row .claude-cell .cost { padding: 0; font-size: inherit; }
   .controls { align-items: flex-start; }
-  /* Group by's list hangs from the button's left edge, which may be the start of a line of its own. */
-  .group-choices { right: auto; left: 0; }
   .lane-head h2 { font-size: 1.2rem; }
   summary.lane-head .hint { display: none; }
 }

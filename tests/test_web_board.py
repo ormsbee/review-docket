@@ -156,9 +156,11 @@ def test_group_by_is_one_button_that_names_the_grouping_and_opens_the_choices(tm
     assert '<a class="choice" href="/?author=bob"><span class="group-tick"></span>Nothing</a>' in grouped
     css = (Path(__file__).parent.parent / "src" / "review_docket" / "static" / "app.css").read_text()
     assert ".group-menu > summary.is-grouped, .group-menu > summary.is-grouped .group-value { color: var(--iris);" in css
-    # In a narrow list the list hangs from the button's left edge, which may start a line.
+    # It and the three buttons keep to the right, on a line of their own too in a narrow list, so its list hangs from
+    # its right edge at every width.
+    assert ".view { display: flex; align-items: center; justify-content: flex-end; gap: 0.75rem; flex-wrap: wrap; margin-left: auto; }" in css
     narrow = css.split("@media (max-width: 640px)")[1].split("\n}\n")[0]
-    assert ".group-choices { right: auto; left: 0; }" in narrow
+    assert ".group-choices" not in narrow
 
 
 def test_expand_all_and_collapse_all_are_pictures_beside_group_by(tmp_path):
