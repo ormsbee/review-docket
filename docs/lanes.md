@@ -37,10 +37,11 @@ about two thirds as tall. While they are hidden, the button is pressed, in the c
 turn, and its picture is three even lines. Choose it again, or press `w`, to bring them
 back. The browser remembers which you chose, as it remembers which lanes are open.
 
-A few things stay. In Blocked, each row still names who or what it waits on. The binoculars
-of a row you only watch move to the start of the line under its title. The **unsure** and
-**Claude's reading** tags go with the explanation, and the pull request's details still
-give it in full (`d`).
+A few things stay. The row you are on, the one `j` and `k` select or the one on show beside
+the list, still gives its explanation, so any row's is a key away. In Blocked, each row
+still names who or what it waits on. The binoculars of a row you only watch move to the
+start of the line under its title. The **unsure** and **Claude's reading** tags go with the
+explanation, and the pull request's details still give it in full (`d`).
 
 In a narrow list, as beside GitHub in the desktop window, a row's times and buttons come up
 beside its title, so that it is two lines there too. Where the list is narrowest, a Claude

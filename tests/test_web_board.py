@@ -134,6 +134,11 @@ def test_the_switch_that_hides_explanations_comes_before_expand_all_and_is_kept_
     assert "<dt><kbd>w</kbd></dt><dd>Hide why each pull request is in its lane" in html
     # With no rows on show, there is nothing to hide.
     assert "data-explain" not in client.get("/", params={"q": "no such pull request"}).text
+    # While they are hidden, the selected row still gives its own, with its binoculars back in the sentence.
+    css = (Path(__file__).parent.parent / "src" / "review_docket" / "static" / "app.css").read_text()
+    assert ".explanations-hidden .row .reason, .explanations-hidden .lane-head .hint { display: none; }" in css
+    assert ".explanations-hidden .row.is-cursor .reason { display: block; }" in css
+    assert ".explanations-hidden .row.is-cursor .watching-sub { display: none; }" in css
 
 
 # ---------------------------------------------------------------- stalled
