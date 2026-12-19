@@ -187,6 +187,11 @@ A row has, from left to right:
   last acted on it.
 - **"Zz" and a pushpin**, to snooze it and to pin it.
 
+In a list 640 pixels wide or less, as beside GitHub with the divider pulled in, a row is laid
+out to save width. The Zz and pushpin keep its top right corner, and the title runs across
+the row and wraps around them. Last comes one line: the two times at the left, and at the
+right a Claude session's cost and status, or the button to start a review.
+
 Three more things you may see on a row:
 
 - **Binoculars** before the sentence mean you only watch it: you are neither its author nor

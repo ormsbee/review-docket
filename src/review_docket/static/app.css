@@ -442,6 +442,8 @@ details.lane:not([open]) > summary.lane-head .hint { display: none; }
 
 .ref { overflow-wrap: anywhere; }
 
+/* The times and Claude's cell share a wrapper, which only a narrow list lays out: elsewhere each is a column. */
+.foot { display: contents; }
 .meta { display: grid; gap: 0.05rem; justify-items: end; color: var(--ink-3); white-space: nowrap; }
 /* What the checks say is a mark right after the pull request's number, as one more part of its reference: a green
    check for a pass, a red cross for a failure, drawn a little heavier, and the reference's own grey for checks still
@@ -926,8 +928,11 @@ a.history-title:hover { text-decoration: underline; }
   .bar { gap: 0.5rem 0.75rem; }
   .mention { grid-template-columns: 1.15rem minmax(0, 1fr); row-gap: 0.5rem; }
   .mention-acts { grid-column: 2; flex-direction: row; flex-wrap: wrap; }
-  /* Explanations hidden, the times come up beside the title, and a Claude session's status and cost beside the
-     reference, under them, so that a row is two lines here too. The buttons stand beside both. */
+}
+
+/* Between 641 and 960 pixels, explanations hidden, the times come up beside the title, and a Claude session's status
+   and cost beside the reference, under them, so that a row is two lines here too. The buttons stand beside both. */
+@media (min-width: 641px) and (max-width: 960px) {
   .explanations-hidden .row { grid-template-columns: 1.4rem minmax(0, 1fr) auto auto; }
   .explanations-hidden .row .what { grid-column: 2; grid-row: 1 / 3; }
   .explanations-hidden .row .meta { grid-column: 3; grid-row: 1; display: grid; gap: 0.05rem; justify-items: end; }
@@ -1031,28 +1036,34 @@ a.history-title:hover { text-decoration: underline; }
   .rail { margin: 0 0.8rem 3rem; }
   .bar { padding: 0.4rem 0.8rem; }
   .sync { gap: 0.4rem; font-size: 0.93rem; }
-  .row { grid-template-columns: 1.4rem auto minmax(0, 1fr); column-gap: 0.6rem; }
-  .row .what, .row .meta { grid-column: 2 / -1; grid-row: auto; }
-  .row .meta { justify-content: flex-start; }
-  /* The Claude control and the row's own buttons share the last line. */
-  .row .claude-cell { grid-column: 2; grid-row: auto; display: flex; align-items: baseline; gap: 0.5rem; margin-left: -0.5rem; }
-  .review-choices { right: auto; left: 0; }
-  .row .acts { grid-column: 3; grid-row: auto; justify-content: flex-start; flex-wrap: wrap; gap: 0.1rem 0.4rem; }
-  .claude-cell .cost { padding-right: 0; }
+  /* A row's title runs across it, round Snooze and Pin, which keep its top right corner: an empty float at the head
+     of the title, as wide as the buttons, keeps the corner, and the buttons stand over it. Under the title come its
+     explanation and reference, and last, one line: the times at the left, and at the right edge, under the
+     buttons, a Claude session's status with its cost before it, or the Review button. With explanations hidden, the
+     same, less the sentence. */
+  .row { grid-template-columns: 1.4rem minmax(0, 1fr) auto; column-gap: 0.6rem; row-gap: 0; }
+  .row .what { grid-column: 2 / -1; grid-row: 1; }
+  .row .headline { display: block; }
+  .row .headline::before { content: ""; float: right; width: 7.8rem; height: 1.45rem; }
+  .in-desktop .row .headline::before { width: 4.1rem; }      /* where the buttons have no GitHub link beside them */
+  .row .headline .tag { display: inline-block; margin-left: 0.4rem; }
+  .row .acts {
+    grid-column: 3; grid-row: 1; position: relative; z-index: 1;
+    flex-wrap: nowrap; gap: 0.1rem; min-width: 0; margin-top: -0.1rem;
+  }
+  .row .foot {
+    grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+    gap: 0.1rem 0.9rem; margin-top: 0.2rem; font-size: 0.93rem; color: var(--ink-3);
+  }
+  .row .meta { display: flex; gap: 0.6rem; }
+  .row .claude-cell { display: flex; flex-direction: row-reverse; align-items: baseline; gap: 0.6rem; }
+  .row .claude-cell .claude { padding: 0 0.35rem; }
+  .row .claude-cell .cost { padding: 0; font-size: inherit; }
   .controls { align-items: flex-start; }
   /* Group by's list hangs from the button's left edge, which may be the start of a line of its own. */
   .group-choices { right: auto; left: 0; }
   .lane-head h2 { font-size: 1.2rem; }
   summary.lane-head .hint { display: none; }
-  /* Explanations hidden, the row's buttons come back up beside its title, over the times and checks, which always
-     show. A Claude session's status, and what the row's sessions cost, take a line of their own under the reference,
-     as they take the last line with explanations on. The Review button, for a row with no session, is left to c and
-     the Claude tab, so that a row with none is two lines. */
-  .explanations-hidden .row { grid-template-columns: 1.4rem minmax(0, 1fr) auto; row-gap: 0; }
-  .explanations-hidden .row .acts { grid-column: 3; grid-row: 1; flex-wrap: nowrap; justify-content: flex-end; }
-  .explanations-hidden .row .meta { grid-column: 3; grid-row: 2; display: flex; gap: 0.5rem; justify-content: flex-end; }
-  .explanations-hidden .row .claude-cell { grid-column: 2 / -1; grid-row: 3; justify-content: flex-start; }
-  .explanations-hidden .row .claude-cell .review-menu { display: none; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

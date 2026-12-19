@@ -415,6 +415,9 @@
       {% for name in row.labels[:4] %}<a class="chip chip-label" href="{{ link(label=name) }}">{{ name }}</a>{% endfor %}
     </p>
   </div>
+  {# The times, then Claude's status and cost: in a narrow list, one line under the rest of the row. Elsewhere the
+     stylesheet gives each a column of its own, as if this were not here. #}
+  <div class="foot">
   <div class="meta">
     {# How long it has waited, which Your turn is ordered by, and how long since anyone acted, which the other lanes
        are: "2d | 4h". The same in words for the pointer, and for a screen reader. A finished row has only the second,
@@ -424,6 +427,7 @@
     {% if row.finished %}<span class="{{ 'kept' if row.pinned else 'leaves' }}" title="{{ row.leaves[1] }}">{{ row.leaves[0] }}</span>{% endif %}
   </div>
   <div class="claude-cell">{{ session_control(row, launch) }}</div>
+  </div>
   <div class="acts">
     {% if row.finished %}{{ clear_button(row.id) }}{% else %}{{ snooze_button(row.id, row.snoozed) }}{% endif %}
     {{ pin_button(row.id, row.pinned, row.finished) }}

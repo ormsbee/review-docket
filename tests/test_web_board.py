@@ -204,12 +204,12 @@ def test_the_switch_for_explanations_comes_before_expand_all_pressed_and_is_kept
     assert ".explanations-hidden .row .reason, .explanations-hidden .lane-head .hint { display: none; }" in css
     assert ".explanations-hidden .row.is-cursor .reason { display: block; }" in css
     assert ".explanations-hidden .row.is-cursor .watching-sub { display: none; }" in css
-    # In a narrow list, a row's times and checks always show. A session's status and cost once took their place
-    # there, hiding them; now they have a line of their own under the reference.
+    # In a narrow list, a row's times and checks always show: no rule for hidden explanations is left there to take
+    # their place. Between 641 and 960 pixels the rules for hidden explanations have a block of their own.
     narrow = css.split("@media (max-width: 640px)")[1].split("\n}\n")[0]
-    hidden_rules = [line for line in narrow.splitlines() if line.strip().startswith(".explanations-hidden")]
-    assert not any(".meta" in line and "display: none" in line for line in hidden_rules)
-    assert ".explanations-hidden .row .claude-cell { grid-column: 2 / -1; grid-row: 3; justify-content: flex-start; }" in narrow
+    assert not [line for line in narrow.splitlines() if line.strip().startswith(".explanations-hidden")]
+    middle = css.split("@media (min-width: 641px) and (max-width: 960px)")[1].split("\n}\n")[0]
+    assert ".explanations-hidden .row .meta { grid-column: 3; grid-row: 1;" in middle
 
 
 # ---------------------------------------------------------------- stalled
@@ -1130,6 +1130,32 @@ def test_your_part_names_what_you_are_doing_on_each(tmp_path):
     part = TestClient(app).get("/").text.split("<h2>Your part</h2>")[1].split("</ul>")[0]
     assert sorted(re.findall(r'>([A-Z][a-z]+) <span class="count">1</span>', part)) == ["Developing", "Reviewing"]
     assert "Yours" not in part
+
+
+def test_a_narrow_row_keeps_its_buttons_at_the_top_right_and_its_times_and_claude_on_a_last_line(tmp_path):
+    client, store, _ = a_board(tmp_path)
+    row = row_of(client.get("/").text, "PR1")
+    # The times and Claude's cell share a wrapper, after the row's words and before its buttons.
+    foot = row.split('<div class="foot">', 1)[1]
+    assert foot.lstrip().startswith('<div class="meta">')
+    assert foot.index('<div class="meta">') < foot.index('<div class="claude-cell">') < foot.index('<div class="acts">')
+    assert row.index('<div class="what">') < row.index('<div class="foot">')
+    css = (Path(__file__).parent.parent / "src" / "review_docket" / "static" / "app.css").read_text()
+    # Wide, the wrapper takes no part: the times and Claude's cell are columns of their own. The rule is the page's
+    # own, at no width in particular, so it is not indented into a block.
+    assert "\n.foot { display: contents; }\n" in css
+    narrow = css.split("@media (max-width: 640px)")[1].split("\n}\n")[0]
+    # Narrow, the title runs across the row, round the buttons, which keep the top right corner: a float as wide as
+    # the buttons keeps it, wider in a browser, where a GitHub link stands beside them.
+    assert ".row .what { grid-column: 2 / -1; grid-row: 1; }" in narrow and ".row .headline { display: block; }" in narrow
+    assert '.row .headline::before { content: ""; float: right; width: 7.8rem; height: 1.45rem; }' in narrow
+    assert ".in-desktop .row .headline::before { width: 4.1rem; }" in narrow
+    assert "grid-column: 3; grid-row: 1; position: relative; z-index: 1;" in narrow
+    # Last, one line: the times at the left, and at the right edge Claude's status, with its cost before it.
+    assert "grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;" in narrow
+    assert ".row .claude-cell { display: flex; flex-direction: row-reverse; align-items: baseline; gap: 0.6rem; }" in narrow
+    # The Review button's list hangs from its right edge there, as it does elsewhere.
+    assert ".review-choices { right: auto; left: 0; }" not in narrow
 
 
 def test_checks_that_pass_are_a_green_check_right_after_the_pull_requests_number(tmp_path):
