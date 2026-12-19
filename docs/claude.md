@@ -14,6 +14,11 @@ reviewers, or something outside the review. A reading can then correct the lane:
 - An approval that came with requests ("approved, but please add a note") is your turn
   if the pull request is yours.
 
+A reading that agrees with the rules leaves the lane as it is, and gives the row its own
+sentence, because it can say what the rules cannot. Where the rules saw only that the author
+pushed and replied, the reading can say that they answered every point and asked for
+another look. While sensitive pull requests are masked, their rows keep the rules' sentence.
+
 A row whose lane or reason comes from a reading carries a dotted **Claude's reading** tag;
 hover over it for what the rules alone said. The pull request's details show the reading in full,
 the comments it rests on (quoted from the cache, not from Claude), and a **Read again**

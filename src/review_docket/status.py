@@ -126,7 +126,7 @@ class Status:
     stalled_at: str | None = None     # for one stalled by time: when it had been quiet long enough
     snoozed: bool = False             # you set it aside: it stays in its lane, at the foot of it
     firm: bool = False                # rests on a plain fact, which no reading of the conversation can change
-    read: str | None = None           # how Claude's reading changed it: 'moved', 'settled' or 'noted'
+    read: str | None = None           # how Claude's reading changed it: 'moved', 'settled', 'agreed' or 'noted'
     rules_reason: str | None = None   # what the rules alone said, when Claude's reading replaced it
     # For a status that rests on a guess about meaning (someone mentioned you, so perhaps they
     # want something): where the pull request would stand if that guess turned out wrong.
@@ -388,9 +388,10 @@ def apply_verdict(status: Status, verdict, *, hide_words: bool = False) -> Statu
       you and the reading is at least as sure of that as the rules were of where it
       stood. Quiet but waiting on you is the one kind of stalled that should not stay
       out of sight. Otherwise the reading only explains what it has been waiting on.
-    - A reading that puts it where the rules did changes nothing, unless it waits on
-      other people entirely. Then the row names them, in the reading's words, and keeps
-      the rules' lane.
+    - A reading that puts it where the rules did keeps the rules' lane, and the row
+      gives the reading's words, which say what was meant where the rules can say only
+      who did what. If it waits on other people entirely, the row names them, masked or
+      not. Otherwise a masked row keeps the rules' words, as the reading's are hidden.
 
     `verdict` is an ai.Verdict. `hide_words` keeps Claude's own sentence off the page,
     for a sensitive pull request whose names are masked.
@@ -464,7 +465,12 @@ def apply_verdict(status: Status, verdict, *, hide_words: bool = False) -> Statu
             return replace(
                 status, reason=words, waiting_on=(verdict.waiting_on,), read="noted", rules_reason=status.reason,
             )
-        return status
+        if hide_words:
+            # Masked, the reading's words would only say that Claude read it, which tells you less than the rules do.
+            return status
+        # The same lane, with no one else to name. The rules can say only who did what and when; the reading can say what
+        # was meant ("ready for another look"), so its words go on the row. The lane and the wait stay the rules' own.
+        return replace(status, reason=words, read="agreed", rules_reason=status.reason)
     if lane == "ready":
         out = out_of_ready(verdict)
         return moved(out) if out else status

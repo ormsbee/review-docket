@@ -800,6 +800,7 @@ MOVE_WORDS = {
 READ_WORDS = {
     "moved": "This reading decided the lane.",
     "settled": "This reading settled a case the rules were unsure of.",
+    "agreed": "This reading agrees with the rules' lane, and its words are shown on the row.",
     "noted": "This reading is shown on the row; the lane is the rules' own.",
 }
 

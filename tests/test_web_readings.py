@@ -89,6 +89,22 @@ def test_the_detail_panel_shows_the_reading_its_evidence_and_its_effect(site):
     assert "not ready yet" in other and "This reading is shown on the row" in other
 
 
+def test_a_reading_that_agrees_gives_the_row_its_words(site):
+    """As on openedx/openedx-platform#39406: the author asked for another look without asking for review again. The
+    rules put it in Your turn too, but could say only that the author pushed and replied."""
+    client, config, conn, _, analyst, _ = site
+    analyst.answer.update(next_move="you", reason="@alice answered every point and asked for another look.", waiting_on="")
+    ReadingPass(config, conn, analyst).run(only="PR1")
+    yours = lane(client.get("/").text, "your_turn", "ready")
+    assert "/pr/PR1" in yours
+    assert "@alice answered every point and asked for another look." in yours
+    assert (
+        "From Claude's reading of the conversation, which agrees with the rules' lane. "
+        "The rules alone say: @alice pushed 2 commits and replied once since you requested changes"
+    ) in yours
+    assert "This reading agrees with the rules&#39; lane, and its words are shown on the row." in client.get("/pr/PR1").text
+
+
 def test_an_out_of_date_reading_is_shown_but_not_used(site):
     client, config, conn, github, analyst, _ = site
     ReadingPass(config, conn, analyst).run()

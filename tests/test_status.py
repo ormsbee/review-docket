@@ -652,9 +652,28 @@ def test_a_reading_settles_what_the_rules_were_unsure_of():
     assert (moved.lane, moved.read) == ("their_turn", "moved")
 
 
-def test_a_reading_that_agrees_with_confident_rules_changes_nothing():
+def test_a_reading_that_agrees_with_confident_rules_gives_the_row_its_words():
+    # As openedx/openedx-platform#39406 stood: the author pushed, answered every point, and wrote "Ready for another
+    # look" without asking for your review again. The rules put it in Your turn, but can say only who did what.
+    yours = author_replied()
+    assert (yours.lane, yours.confidence) == ("your_turn", "high")
+    words = "@alice answered all four of your comments and asked for another look."
+    agreed = apply_verdict(yours, Reading("you", "high", words))
+    assert (agreed.lane, agreed.read, agreed.reason, agreed.rules_reason) == ("your_turn", "agreed", words, yours.reason)
+    # The lane, the wait, how sure it is, and what it rests on stay the rules' own.
+    assert (agreed.waiting_on, agreed.since, agreed.confidence, agreed.evidence) == (
+        yours.waiting_on, yours.since, yours.confidence, yours.evidence,
+    )
+    # Their turn the same: a fairly sure reading is enough, since the lane does not change.
     theirs = waiting_on_author()
-    assert apply_verdict(theirs, Reading("author", "high")) is theirs
+    agreed = apply_verdict(theirs, Reading("author", "medium", "@alice says the fix comes tomorrow."))
+    assert (agreed.lane, agreed.read, agreed.waiting_on) == ("their_turn", "agreed", theirs.waiting_on)
+    assert (agreed.reason, agreed.confidence) == ("@alice says the fix comes tomorrow.", theirs.confidence)
+
+
+def test_a_masked_reading_that_agrees_keeps_the_rules_words():
+    yours = author_replied()
+    assert apply_verdict(yours, Reading("you", "high"), hide_words=True) is yours
 
 
 def nudged_reviewer():
@@ -680,23 +699,28 @@ def test_a_reading_in_the_same_lane_names_who_it_waits_on_when_the_rules_name_so
     assert (read.reason, read.rules_reason) == ("Bob approved, and you asked him to merge.", rules.reason)
 
 
-def test_a_reading_in_the_same_lane_keeps_the_rules_when_it_names_anyone_they_wait_on():
+def test_a_reading_in_the_same_lane_keeps_who_the_rules_wait_on_when_it_names_any_of_them():
     # As openedx/openedx-authz#705 stood: the rules wait on three reviewers, the reading on one of them.
     three = status_of(
         asked("bob", day(9, 13)), ev("review", "bob", day(10, 22), state="COMMENTED", body="A few thoughts"),
         ev("force_pushed", "alice", day(11, 9)), asked("bob", day(11, 9)),
         row=watched(), requests=[("carol", "user"), ("dave", "user"), ("bob", "user")],
     )
-    assert apply_verdict(three, Reading("reviewers", "medium", "Bob still has to look again.", "@Bob")) is three
+    read = apply_verdict(three, Reading("reviewers", "medium", "Bob still has to look again.", "@Bob"))
+    assert (read.lane, read.read, read.waiting_on) == ("their_turn", "agreed", three.waiting_on)
+    assert (read.reason, read.rules_reason) == ("Bob still has to look again.", three.reason)
     theirs = waiting_on_author()
-    assert apply_verdict(theirs, Reading("author", "high", "Alice has not pushed yet.", "@alice and @bob's nits")) is theirs
+    read = apply_verdict(theirs, Reading("author", "high", "Alice has not pushed yet.", "@alice and @bob's nits"))
+    assert (read.read, read.waiting_on) == ("agreed", theirs.waiting_on)
     # A reading that names nobody has no one to put in the rules' place.
     rules = nudged_reviewer()
-    assert apply_verdict(rules, Reading("reviewers", "high", "The reviewers have the next move.", "the reviewers")) is rules
+    read = apply_verdict(rules, Reading("reviewers", "high", "The reviewers have the next move.", "the reviewers"))
+    assert (read.read, read.waiting_on) == ("agreed", rules.waiting_on)
     # In Your turn the one waited on is you, whatever name the reading gives you.
     mine = status_of(ev("review", "bob", day(9), state="CHANGES_REQUESTED", body="Please fix"),
                      row=row(author=ME, viewer_is_author=1), reviews={"bob": Review("CHANGES_REQUESTED", day(9))})
-    assert apply_verdict(mine, Reading("author", "high", "Bob asked for changes.", "@me")) is mine
+    read = apply_verdict(mine, Reading("author", "high", "Bob asked for changes.", "@me"))
+    assert (read.lane, read.read, read.waiting_on) == ("your_turn", "agreed", ("you",))
 
 
 def test_a_masked_reading_in_the_same_lane_gives_only_the_names():
@@ -725,7 +749,8 @@ def test_waiting_on_others_is_blocked_for_a_reviewer_and_their_turn_for_an_autho
     waiting = apply_verdict(mine, Reading("reviewers", "high", "You answered Bob; he has not replied.", "@bob"))
     assert waiting.lane == "their_turn"
     # "author" should never come back for your own pull request, but if it does it means you.
-    assert apply_verdict(mine, Reading("author", "high")) is mine
+    means_you = apply_verdict(mine, Reading("author", "high"))
+    assert (means_you.lane, means_you.read, means_you.waiting_on) == ("your_turn", "agreed", ("you",))
 
 
 def test_facts_outrank_any_reading():
@@ -864,7 +889,10 @@ def test_a_thank_you_mention_falls_back_to_what_the_rules_know():
         settled = apply_verdict(mentioned, Reading(move, "medium", "Alice only thanked you."))
         assert (settled.lane, settled.read, settled.was) == ("ready", "moved", "your_turn")
         assert settled.reason.startswith("You approved") and settled.rules_reason.startswith("@alice mentioned you")
-    assert apply_verdict(mentioned, Reading("you", "high")) is mentioned
+    # A reading that the mention does ask something of you keeps it in Your turn, and says what was asked.
+    asks = apply_verdict(mentioned, Reading("you", "high", "@alice asked you to look at the new test."))
+    assert (asks.lane, asks.read, asks.confidence) == ("your_turn", "agreed", "medium")
+    assert (asks.reason, asks.rules_reason) == ("@alice asked you to look at the new test.", mentioned.reason)
     assert apply_verdict(mentioned, Reading("author", "low")) is mentioned
     # Unless the reading is sure that it waits on someone else. Then it goes where it would have gone from Ready.
     waiting = apply_verdict(mentioned, Reading("reviewers", "high", "Alice said to wait for Bob.", "@bob"))
