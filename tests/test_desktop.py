@@ -3199,6 +3199,48 @@ def test_on_a_mac_a_hairline_parts_the_strip_from_the_page_and_the_loading_line_
 
 
 @needs_qt
+def test_on_a_mac_a_bar_of_tabs_is_one_colour_from_end_to_end_and_its_lines_are_hairlines(qt, tmp_path, monkeypatch):
+    """ADS's row of tabs is a scroll area, which Qt fills with the window's colour: the bar showed only round it, a band
+    at its left end and a box round the plus. The dividers are hairlines, and the top place reaches up to the strip."""
+    from PySide6.QtCore import QPoint
+    from PySide6.QtGui import QPalette
+
+    from review_docket import desktop
+
+    monkeypatch.setattr(desktop, "MAC", True)
+    window = a_window(tmp_path / "mac")
+    try:
+        window.resize(1400, 800)
+        window.show()
+        window.show_row("PR1")
+        qt.processEvents()
+        area = window.docks["github"].dockAreaWidget()
+        title = area.titleBar()
+        picture = title.grab().toImage()
+        ratio = picture.devicePixelRatio()
+
+        def colour(at: QPoint) -> str:
+            return picture.pixelColor(round(at.x() * ratio), round(at.y() * ratio)).name()
+
+        behind = window.docks["details"].tabWidget()           # neither in front nor beside it: no pill, no line
+        over_it = behind.mapTo(title, QPoint(behind.width() // 2, 1))      # in its margin, above its name
+        plus = title.findChild(desktop.QToolButton, "newTab")
+        after_plus = QPoint(title.width() - 1, title.height() // 2)
+        assert plus.geometry().right() < after_plus.x()
+        assert colour(QPoint(1, title.height() // 2)) == colour(over_it) == colour(after_plus)
+        assert colour(over_it) != qt.palette().color(QPalette.ColorRole.Window).name()
+
+        line = desktop._hairline()
+        assert window.splitter.handle(1).palette().color(QPalette.ColorRole.Dark) == line      # beside the list
+        sheet = window.dock_manager.styleSheet().split(desktop.OWN_STYLE)[-1]
+        assert f"ads--CDockSplitter::handle {{ background: {line.name()}; }}" in sheet         # between places
+        assert area.mapTo(window.dock_manager, QPoint(0, 0)).y() == 0
+    finally:
+        window.close()
+        window.release()
+
+
+@needs_qt
 def test_on_a_mac_the_strip_is_safaris_size_and_its_address_leaves_out_https_until_you_are_in_it(qt, tmp_path, monkeypatch):
     from review_docket import desktop
 

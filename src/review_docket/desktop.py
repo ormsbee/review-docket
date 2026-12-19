@@ -1526,6 +1526,7 @@ class DocketWindow(QMainWindow):
         self.splitter.addWidget(self.beside)
         self.splitter.setStretchFactor(0, 0)
         self.splitter.setStretchFactor(1, 1)
+        self._colour_divider()
         self.setCentralWidget(self.splitter)
 
         self.zoom_in = self._command("Zoom In", lambda: self.step_zoom(1), "zoom in")
@@ -2420,6 +2421,17 @@ class DocketWindow(QMainWindow):
                 splitter.splitterMoved.connect(self._dock_moved)
         self._line_dividers()
 
+    def _colour_divider(self) -> None:
+        """On a Mac, draw the divider beside the list in the hairline's colour, as the dividers between places are (see
+        _mac_panels). Qt draws a divider one pixel wide in the theme's "dark", which a Mac has as a light grey whether
+        the desktop is light or dark: a pale line down a dark window. Done again when the desktop goes from light to
+        dark, or back."""
+        if MAC:
+            handle = self.splitter.handle(1)
+            palette = handle.palette()
+            palette.setColor(QPalette.ColorRole.Dark, _hairline())
+            handle.setPalette(palette)
+
     def _line_dividers(self) -> None:
         """On a Mac, make each divider between places a line, as the one beside the list is (see __init__): those
         made since last time too, as ADS makes them anew when it puts an arrangement back."""
@@ -2847,6 +2859,7 @@ class DocketWindow(QMainWindow):
             self._tint(view, view.property("side"))
         self._style_browsing()
         self._style_strip()                         # the list's page says its own new colours when it changes
+        self._colour_divider()
         # ADS loads its style sheet anew when the desktop goes from light to dark, and perhaps only once
         # this has run: lay this window's additions over it after that.
         QTimer.singleShot(0, self._style_docks)
@@ -3507,6 +3520,11 @@ class DocketWindow(QMainWindow):
         next, and a pill of their own, fainter still, under the pointer. There is no line beside the tab in front,
         nor after the last: which tabs those are is said by _place_tabs. Only colours follow from that, never
         sizes: polishing a tab again once it changes would leave its size as it was.
+
+        ADS's row of tabs is a scroll area, and Qt fills what a scroll area scrolls with the window's colour: the bar
+        showed only where that row was not, a band down its left end and a box round the plus at its right, and a
+        tab's pill under the pointer all but vanished into the window's colour. The row is clear, so the bar is
+        behind every tab.
         """
         palette = QApplication.palette()
         around = palette.color(QPalette.ColorRole.Window)
@@ -3519,6 +3537,8 @@ class DocketWindow(QMainWindow):
         font = QApplication.font()
         return (
             f"ads--CDockAreaTitleBar {{ background: {bar.name()}; padding: 0 {SAFARI_TAB_GAP * 2}px; }}"
+            # A style sheet cannot reach a scroll area's viewport, which takes the scroll area's colours.
+            " ads--CDockAreaTabBar, #tabsContainerWidget { background: transparent; }"
             f" ads--CDockWidgetTab {{ min-height: {SAFARI_TAB_HEIGHT}px; margin: 4px {SAFARI_TAB_GAP}px; padding: 0 10px;"
             f" background: transparent; border: 0; border-right: 1px solid {divider.name()}; border-radius: 0; }}"
             ' ads--CDockWidgetTab[divided="false"] { border-right-color: transparent; }'
@@ -3532,13 +3552,22 @@ class DocketWindow(QMainWindow):
         )
 
     def _mac_panels(self) -> str:
-        """On a Mac, each panel behind its tabs with the window's colour, and a hairline above it.
+        """On a Mac, each panel behind its tabs with the window's colour, and a hairline above it; the dividers between
+        places are hairlines too, as the one beside the list is (see _colour_divider); and the places reach right up to
+        the strip over them.
 
-        ADS colours both with the theme's "dark", which a Mac has as a light grey whether the desktop is light or dark:
-        a band of it showed wherever a panel showed through, such as between the GitHub panel's strip and its page.
+        ADS colours the first two with the theme's "dark", which a Mac has as a light grey whether the desktop is light
+        or dark: a band of it showed wherever a panel showed through, such as between the GitHub panel's strip and its
+        page. Its dividers are the theme's "light", a line paler than the bars of tabs it parts on a dark desktop. And
+        it leaves a pixel of the window's colour over the top place, a line between the strip and the tabs' bar.
         """
         window = QApplication.palette().color(QPalette.ColorRole.Window)
-        return f" ads--CDockWidget {{ background: {window.name()}; border-color: {_hairline().name()}; }}"
+        line = _hairline().name()
+        return (
+            f" ads--CDockWidget {{ background: {window.name()}; border-color: {line}; }}"
+            f" ads--CDockContainerWidget ads--CDockSplitter::handle {{ background: {line}; }}"
+            " ads--CDockContainerWidget > QSplitter { padding: 0; }"
+        )
 
     def _place_tabs(self) -> None:
         """On a Mac, have each place's tabs share the width of its bar evenly, as Safari's do, and tell each whether a line
