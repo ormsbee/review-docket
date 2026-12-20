@@ -244,10 +244,15 @@ select {
 .sync-when { color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sync-what { overflow-wrap: anywhere; -webkit-line-clamp: 2; }
 .sync-log li.is-failed .sync-what { color: var(--red); }
-/* While a sync runs, its arrows go round. Not for anyone who has asked for less motion. */
+/* While a sync runs, its arrows go round. Not for anyone who has asked for less motion.
+   The span around the picture turns, never the <svg> itself. Chromium turns an HTML box on its compositor, with no
+   work for the page. An <svg> zoomed to 110%, as the desktop window's list was, it turns on the page's own thread,
+   restyling it at every frame: that left 6 to 7 MB of garbage a second that nothing collected while the page's
+   script was idle, until the list's page ran out of memory and died. At 100% it turned on the compositor. */
 @keyframes turning { to { transform: rotate(360deg); } }
-.sync[data-running="true"] .sync-now .icon { animation: turning 1.1s linear infinite; }
-@media (prefers-reduced-motion: reduce) { .sync[data-running="true"] .sync-now .icon { animation: none; } }
+.sync-now .turns { display: inline-flex; }
+.sync[data-running="true"] .sync-now .turns { animation: turning 1.1s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .sync[data-running="true"] .sync-now .turns { animation: none; } }
 
 /* --------------------------------------------------------------- shell */
 

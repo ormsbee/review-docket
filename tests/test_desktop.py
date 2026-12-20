@@ -3,6 +3,7 @@
 import http.server
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -3840,6 +3841,77 @@ def test_a_damaged_zoom_setting_falls_back_to_the_pages_own_size(qt, tmp_path, k
     try:
         assert window.zoom == ALL_ZOOMS_AT_REST
     finally:
+        window.release()
+
+
+@needs_qt
+def test_a_page_whose_process_dies_is_loaded_again_but_not_over_and_over(qt, tmp_path, listening, monkeypatch, capfd):
+    """Qt leaves a view whose process has died an empty gray pane. The list's page once ran out of memory, and the
+    list stayed blank, with no way to load it again, until the window was opened again."""
+    import signal
+
+    from PySide6.QtCore import QUrl
+    from PySide6.QtWebEngineCore import QWebEnginePage
+    from PySide6.QtWebEngineWidgets import QWebEngineView
+
+    from review_docket import desktop
+
+    monkeypatch.setattr(desktop, "REVIVE_GAP", 3000)
+    port = listening({})
+    window = desktop.DocketWindow(f"http://127.0.0.1:{port}", tmp_path)
+    window.resize(900, 600)
+    window.show()
+    page = window.list.page()
+    loads = []
+    window.list.loadStarted.connect(lambda: loads.append(time.monotonic()))
+    try:
+        assert wait_for(lambda: loads and not page.isLoading() and page.renderProcessPid() > 0, 10_000)
+        loads.clear()                                                # the first load: only those after count
+        first = page.renderProcessPid()
+        os.kill(first, signal.SIGKILL)
+        assert wait_for(lambda: len(loads) == 1 and not page.isLoading() and page.renderProcessPid() not in (0, first), 10_000)
+        assert page.url() == QUrl(f"http://127.0.0.1:{port}/")      # the same list, in a process of its own
+        assert "The list's page has died (killed" in capfd.readouterr().err
+
+        # Dead again at once, as a page that dies as it loads would be: not loaded at once, but once the gap is up.
+        second = page.renderProcessPid()
+        os.kill(second, signal.SIGKILL)
+        assert wait_for(lambda: len(loads) == 2 and not page.isLoading() and page.renderProcessPid() not in (0, second), 10_000)
+        assert loads[1] - loads[0] >= 2.9                            # the gap, from the last time it was loaded again
+        assert re.search(r"The list's page has died \(killed, code -?\d+\); loading it again in [1-3] s\.", capfd.readouterr().err)
+
+        # A view the window has let go of, as it does a pane it closes, is not the window's to load again.
+        stray = QWebEngineView()
+        window._page_died(stray, QWebEnginePage.RenderProcessTerminationStatus.KilledTerminationStatus, 9)
+        assert "has died" not in capfd.readouterr().err
+        stray.deleteLater()
+    finally:
+        window.close()
+        window.release()
+
+
+@needs_qt
+def test_a_panel_whose_page_dies_is_loaded_again(qt, tmp_path, listening):
+    import signal
+
+    from review_docket.desktop import DocketWindow
+
+    port = listening({})
+    window = DocketWindow(f"http://127.0.0.1:{port}", tmp_path)
+    window.resize(900, 600)
+    window.show()
+    try:
+        window.show_row("PR1", "details")
+        view = window.panes["details:PR1"]
+        page = view.page()
+        address = view.url()
+        assert wait_for(lambda: not page.isLoading() and page.renderProcessPid() > 0, 10_000)
+        first = page.renderProcessPid()
+        os.kill(first, signal.SIGKILL)
+        assert wait_for(lambda: not page.isLoading() and page.renderProcessPid() not in (0, first), 10_000)
+        assert view.url() == address and window.panes["details:PR1"] is view
+    finally:
+        window.close()
         window.release()
 
 

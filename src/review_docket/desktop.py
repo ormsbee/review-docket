@@ -263,6 +263,9 @@ STRIP_LEAST = 24           # the strip is never shorter than this, however far t
 CHANGES_SETTLE = 4_000
 CHANGES_WAIT_AT_MOST = 15_000   # however busy a page keeps, it is fetched no later than this after the first change
 REFRESH_TIMEOUT = 120_000       # the server fetches it once a sync under way is done, which can take a while
+# A page whose browser process dies is loaded again at once, unless it was loaded again for that less than this many
+# milliseconds before: then not until this long after, so that a page that dies as it loads is not loaded over and over.
+REVIVE_GAP = 60_000
 READS = (b"GET", b"HEAD", b"OPTIONS")        # what a page sends to read, not to change anything
 PULL_PAGE = re.compile(r"/([^/]+)/([^/]+)/pull/([0-9]{1,9})(/.*)?")
 # Put in the list's page by this window: it tells the window how tall the page's top bar is, in the page's own
@@ -1461,6 +1464,7 @@ class DocketWindow(QMainWindow):
         if self._accents:
             list_page.scripts().insert(accent_sheet(self._accents))
         self.list.setPage(list_page)
+        self._revive_when_dead(self.list)
         self._tint(self.list, "list")
         self.list.loadFinished.connect(lambda _ok: self._tell_list())
         self.list.urlChanged.connect(self._list_moved)
@@ -1726,6 +1730,7 @@ class DocketWindow(QMainWindow):
             # GitHub's "copy" buttons write to the clipboard from script, and so does the terminal.
             page.settings().setAttribute(QWebEngineSettings.WebAttribute.JavascriptCanAccessClipboard, True)
             view.setPage(page)
+            self._revive_when_dead(view)
             view.setProperty("row", row)
             view.setProperty("tab", tab)
             view.setProperty("home", home)        # where it started, and where Home takes it back to
@@ -2820,6 +2825,44 @@ class DocketWindow(QMainWindow):
             if key != asker and view.property("side") == "details":       # the details, and Claude panels with no review
                 view.page().runJavaScript(script)
         self._ask_status()                        # a lane moved, or a review started: the strip says so
+
+    # ------------------------------------------- a page whose process dies
+
+    def _revive_when_dead(self, view: QWebEngineView) -> None:
+        """Have `view` load its page again should the browser process that draws it die.
+
+        Qt loads nothing again by itself: a view whose process has died stays an empty gray pane until you load it
+        again yourself, and the list has no way to. That is how the list was left once its page ran out of memory.
+        """
+        view.page().renderProcessTerminated.connect(lambda status, code, view=view: self._page_died(view, status, code))
+
+    def _page_died(self, view: QWebEngineView, status, code: int) -> None:
+        """Load again the page of a view whose process has died: at once, or, if it died within REVIVE_GAP of being
+        loaded again for that last time, once REVIVE_GAP has gone by since. A process that ended as it was meant to,
+        or a view on its way out of the window, is left alone."""
+        if self._released or status == QWebEnginePage.RenderProcessTerminationStatus.NormalTerminationStatus:
+            return
+        if not self._still_ours(view):
+            return
+        now = time.monotonic() * 1000
+        last = view.property("revived")
+        wait = max(0, round(last + REVIVE_GAP - now)) if isinstance(last, (int, float)) else 0
+        whose = "The list's" if view is self.list else f"The {view.property('panel') or 'other'} panel's"
+        how = status.name.removesuffix("TerminationStatus").lower()
+        when = f" in {math.ceil(wait / 1000)} s" if wait else ""
+        # Into the journal, for a window opened from the desktop, beside Chromium's own lines on why it died.
+        print(f"{whose} page has died ({how}, code {code}); loading it again{when}.", file=sys.stderr, flush=True)
+        QTimer.singleShot(wait, self, lambda view=view: self._revive(view))
+
+    def _revive(self, view: QWebEngineView) -> None:
+        if self._released or not self._still_ours(view):
+            return
+        view.setProperty("revived", time.monotonic() * 1000)
+        view.reload()
+
+    def _still_ours(self, view: QWebEngineView) -> bool:
+        """Whether `view` is still one of this window's: the list, or a pane it keeps, not one it has let go of."""
+        return isValid(view) and (view is self.list or any(kept is view for kept in self.panes.values()))
 
     # ------------------------------------------- while a page comes in
 

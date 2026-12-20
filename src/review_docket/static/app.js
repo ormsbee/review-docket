@@ -871,6 +871,9 @@
       clearInterval(watching);
       watching = null;
     }
+    // A sync this page did not start, found by the look every half minute, is watched as one started here is, so that
+    // the arrows on the bar stop when it ends, not at the next look up to half a minute later.
+    if (state.running && !watching && syncBox) watchSync(false);
     if (moved) {
       generation = String(state.generation);
       const changed = String(state.changes) !== changes;

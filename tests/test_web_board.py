@@ -1025,6 +1025,20 @@ def test_sync_now_is_a_picture_with_its_name_for_the_pointer_and_screen_readers(
     button = bar.split('<form method="post" action="/sync" data-sync>')[1].split("</form>")[0]
     assert '<button type="submit" class="sync-now" aria-label="Sync now" title="Sync now: fetch your pull requests from GitHub">' in button
     assert '<svg class="icon icon-sync"' in button and ">Sync now<" not in button     # a picture, not words
+    assert '<span class="turns"><svg class="icon icon-sync"' in button                # what turns while a sync runs
+
+
+def test_what_turns_is_never_a_picture_itself():
+    """At the desktop window's zoom of 110%, Chromium turned Sync now's <svg> on the page's own thread, restyling it
+    at every frame, and the list's page filled with garbage until it ran out of memory. A span around it turns on the
+    compositor, as an HTML box does at any zoom."""
+    css = (Path(__file__).parent.parent / "src" / "review_docket" / "static" / "app.css").read_text()
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    animated = [selector.strip() for selector, body in re.findall(r"([^{};]+)\{([^{}]*)\}", css)
+                if re.search(r"\banimation(-name)?\s*:\s*(?!none\b)", body)]
+    assert '.sync[data-running="true"] .sync-now .turns' in animated
+    assert [s for s in animated if re.search(r"(\.icon|\bsvg|\.icon-[\w-]+)\s*$", s.split(",")[-1])] == []
+    assert ".sync-now .turns { display: inline-flex; }" in css
 
 
 # ------------------------------------------------- masking sensitive pull requests

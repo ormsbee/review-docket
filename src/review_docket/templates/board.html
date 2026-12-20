@@ -22,8 +22,9 @@
     </details>
     {# For a screen reader: the bar's words when they turn to news, which an age that changes each minute is not. #}
     <span class="visually-hidden" id="sync-said" role="status"></span>
-    {# A picture of two arrows chasing each other round, not words: what a sync is, the world over. It turns while one runs. #}
-    <form method="post" action="/sync" data-sync><button type="submit" class="sync-now" aria-label="Sync now" title="Sync now: fetch your pull requests from GitHub">{{ icon("sync") }}</button></form>
+    {# A picture of two arrows chasing each other round, not words: what a sync is, the world over. It turns while one runs:
+       the span around it does, not the picture itself (see app.css). #}
+    <form method="post" action="/sync" data-sync><button type="submit" class="sync-now" aria-label="Sync now" title="Sync now: fetch your pull requests from GitHub"><span class="turns">{{ icon("sync") }}</span></button></form>
     {# How close you are to the limits of your Claude plan: a dial whose color alone says so, amber from 75% and red at
        a limit, with every figure and reset time in the panel it opens. The page's script has fresh figures checked
        each time it opens, and keeps the color current as it keeps the status line. #}

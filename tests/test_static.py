@@ -84,6 +84,18 @@ def test_a_job_that_changed_nothing_leaves_the_list_as_it_is():
     assert "if (!state.running) askedHere = false;" in check
 
 
+def test_a_sync_found_by_the_look_every_half_minute_is_watched_until_it_ends():
+    """Found that way, it went unwatched, and Sync now's arrows turned until the next look, up to half a minute after
+    it had ended: half of every minute, with a sync each minute, and the turning arrows were what filled the list's page."""
+    check = SCRIPT.split("async function checkSync() {")[1].split("\n  }\n")[0]
+    assert "if (state.running && !watching && syncBox) watchSync(false);" in check
+    # Watched every two seconds, and no longer once it is over.
+    assert "if (!watching) watching = setInterval(checkSync, 2000);" in SCRIPT
+    assert check.index("if (!state.running && watching) {") < check.index("clearInterval(watching);")
+    # Only a look that finds it running starts watching: not one started here, which says so itself.
+    assert "watchSync(false)" in check and "watchSync(true)" not in check
+
+
 def test_each_redraw_of_the_list_puts_the_masking_switch_it_brings_on_the_bar():
     """The bar is drawn once, and the switch that masks sensitive pull requests is on it. A redraw brings a fresh one."""
     assert 'const mask = document.getElementById("mask");' in SCRIPT
