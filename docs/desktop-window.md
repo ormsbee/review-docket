@@ -45,7 +45,8 @@ System](https://github.com/githubuser0xFFFF/Qt-Advanced-Docking-System) (through
 [PySide6-QtAds](https://github.com/mborgerson/pyside6_qtads)). Drag a panel by its tab, or
 a whole place by the empty part of its row of tabs, and let go over the panels. There is
 nothing to aim for: the place under the pointer is the target, and the part of the panels
-the panel would take is shaded in your theme's highlight color as you go.
+the panel would take is shaded in your theme's highlight color (on a Mac, your accent color)
+as you go.
 
 - **Over a side of a place**, the panel gets a new place there, taking half of it. The place
   is cut into four by its diagonals, and the side you are nearest is the one. Close to a

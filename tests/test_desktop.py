@@ -1196,6 +1196,30 @@ def test_while_a_panel_is_dragged_the_room_it_would_take_is_shaded_and_escape_ca
 
 
 @needs_qt
+@pytest.mark.parametrize("dark", [False, True])
+@pytest.mark.parametrize("accent", ["#0a60ff", "#ffc600", "#8c8c8c"])
+def test_on_a_mac_the_shade_of_a_drop_shows_plainly_over_a_page(qt, monkeypatch, accent, dark):
+    from PySide6.QtCore import QRect
+    from PySide6.QtGui import QColor, QImage
+
+    from review_docket import desktop
+
+    monkeypatch.setattr(desktop, "_is_dark", lambda: dark)
+    ground = QColor(desktop.PAGE_GROUNDS["dark" if dark else "light"][0])
+    preview = desktop.DropPreview(None, desktop.accent_highlights(QColor(accent)))
+    preview.setAttribute(desktop.Qt.WidgetAttribute.WA_TranslucentBackground)
+    preview.resize(100, 100)
+    preview.target = QRect(50, 0, 50, 100)
+    image = QImage(100, 100, QImage.Format.Format_RGB32)
+    image.fill(ground)
+    preview.render(image, renderFlags=desktop.QWidget.RenderFlag(0))
+    assert image.pixelColor(25, 50) == ground                                          # only the target is shaded
+    assert desktop._contrast(image.pixelColor(75, 50), ground) > 1.5
+    for x in (50, 51, 98, 99):                                                         # its outline, all of it inside
+        assert desktop._contrast(image.pixelColor(x, 50), ground) > 3
+
+
+@needs_qt
 def test_each_panel_has_a_tab_with_its_name_readable_whatever_the_theme(qt, tmp_path, monkeypatch):
     from PySide6.QtGui import QColor, QPalette
 

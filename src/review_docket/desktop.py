@@ -1250,10 +1250,14 @@ def drop_zone(at, size, places, *, own=None, alone=False, movement=None) -> Drop
 
 class DropPreview(QWidget):
     """What shows where a panel being dragged would go: the part of the panels it would take, shaded in the highlight
-    color as ADS shades it, and the panel's name by the pointer. It lies over the panels and lets every click through."""
+    color as ADS shades it, and the panel's name by the pointer. It lies over the panels and lets every click through.
 
-    def __init__(self, parent) -> None:
+    A Mac's highlight color is the pale one behind selected text, which hardly shows over a white page. There the
+    shade is its accent color instead (`accents`, see accent_highlights), stronger and with a thicker outline."""
+
+    def __init__(self, parent, accents: dict[str, str] | None = None) -> None:
         super().__init__(parent)
+        self.accents = accents
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.target = QRect()          # the part of the panels shaded, in their terms: none for nowhere
         self.name = ""                 # what is being dragged
@@ -1265,13 +1269,22 @@ class DropPreview(QWidget):
         palette = self.palette()
         highlight = palette.color(QPalette.ColorRole.Highlight)
         if not self.target.isEmpty():
-            fill = highlight.lighter(130)
-            fill.setAlpha(64)
-            pen = QPen(highlight.darker(120))
-            pen.setCosmetic(True)
+            if self.accents:
+                line = QColor(self.accents["dark" if _is_dark() else "light"])
+                fill = QColor(line)
+                fill.setAlpha(90)
+                pen = QPen(line, 2)
+                pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
+                outline = self.target.adjusted(1, 1, -1, -1)          # the line lies inside the part it is around
+            else:
+                fill = highlight.lighter(130)
+                fill.setAlpha(64)
+                pen = QPen(highlight.darker(120))
+                pen.setCosmetic(True)
+                outline = self.target.adjusted(0, 0, -1, -1)
             painter.setPen(pen)
             painter.setBrush(fill)
-            painter.drawRect(self.target.adjusted(0, 0, -1, -1))
+            painter.drawRect(outline)
         if self.name:
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             metrics = painter.fontMetrics()
@@ -3762,7 +3775,7 @@ class DocketWindow(QMainWindow):
         self.dock_manager = ads.CDockManager(side)
         self.docks: dict[str, ads.CDockWidget] = {}
         # The panels are dragged by this window, not ADS, and go where they are let go: see PanelDrag.
-        self.drop_preview = DropPreview(self.dock_manager)
+        self.drop_preview = DropPreview(self.dock_manager, self._accents)
         self.panel_drag = PanelDrag(self.dock_manager, self.docks, self.drop_preview, self._dropped, self)
         self.dock_manager.dockAreaCreated.connect(self._watch_area)
         self.dock_manager.dockAreasAdded.connect(self._dock_moved)
