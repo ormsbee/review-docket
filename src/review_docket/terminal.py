@@ -52,6 +52,7 @@ DEFAULT = (100, 30)
 # A socket's path is limited: 103 bytes on macOS, 107 on Linux. A little is kept back.
 SOCKET_ROOM = 100
 SOCKET_NAME = 16 + len(".sock")
+NAMED_LEAST = 4              # letters of a folder's name that are kept however little room there is, to tell two apart
 STARTING = 15.0              # seconds a holder may take to start
 REACHING = 5.0               # seconds to wait for a holder to answer
 
@@ -73,13 +74,16 @@ def holders_dir(data_dir: Path) -> Path:
     """The folder the holders' sockets go in: under data_dir, unless that is too deep for a socket's path.
 
     Then it is a private folder in the system's temporary one, named for data_dir, so that
-    two configurations on one machine still have a folder each.
+    two configurations on one machine still have a folder each. The name is cut to the room there is: a Mac's
+    temporary folder has a long path of its own, and a user ID may have ten digits.
     """
     preferred = data_dir / "terminals"
     if len(os.fsencode(preferred)) + 1 + SOCKET_NAME <= SOCKET_ROOM:
         return preferred
-    named = hashlib.sha256(os.fsencode(data_dir)).hexdigest()[:12]
-    return Path(tempfile.gettempdir()) / f"review-docket-{os.getuid()}" / named
+    ours = Path(tempfile.gettempdir()) / f"review-docket-{os.getuid()}"
+    room = SOCKET_ROOM - len(os.fsencode(ours)) - 2 - SOCKET_NAME          # the 2 are the slashes around the name
+    named = hashlib.sha256(os.fsencode(data_dir)).hexdigest()[:min(max(room, NAMED_LEAST), 12)]
+    return ours / named
 
 
 def socket_path(folder: Path, session_id: str) -> Path:

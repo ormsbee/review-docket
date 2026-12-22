@@ -294,7 +294,7 @@ def test_ending_insists_when_asking_is_ignored(holders, tmp_path):
 # ------------------------------------------------------------- the holder
 
 
-def test_holders_listen_in_a_private_folder_with_room_for_a_sockets_path(tmp_path):
+def test_holders_listen_in_a_private_folder_with_room_for_a_sockets_path(tmp_path, monkeypatch):
     short = Path("/home/someone/.local/share/review-docket/local")
     assert holders_dir(short) == short / "terminals"
     deep = tmp_path / ("very-deep-folder-" * 8)
@@ -303,6 +303,15 @@ def test_holders_listen_in_a_private_folder_with_room_for_a_sockets_path(tmp_pat
     path = socket_path(elsewhere, "0a1b2c3d-1111-2222-3333-444455556666")
     assert len(os.fsencode(path)) <= terminals.SOCKET_ROOM
     assert "0a1b2c3d" not in path.name and path == socket_path(elsewhere, "0a1b2c3d-1111-2222-3333-444455556666")
+
+    # A Mac's temporary folder, and the longest user ID there is.
+    for uid in (502, 4294967294):
+        with monkeypatch.context() as patched:
+            patched.setattr(terminals.tempfile, "gettempdir", lambda: f"/var/folders/ab/{'c' * 30}/T")
+            patched.setattr(terminals.os, "getuid", lambda uid=uid: uid)
+            elsewhere = holders_dir(deep)
+            assert elsewhere.parent.name == f"review-docket-{uid}" and elsewhere != holders_dir(deep / "another")
+            assert len(os.fsencode(socket_path(elsewhere, "0a1b2c3d"))) <= terminals.SOCKET_ROOM
 
     open_to_all = tmp_path / "open"
     open_to_all.mkdir(mode=0o755)
