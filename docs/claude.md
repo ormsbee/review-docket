@@ -36,7 +36,9 @@ more than showing something that does not:
 - It cannot undo a plain fact: a review you started and never submitted, failing checks
   or conflicts on your own pull request, a label that says blocked.
 - It never starts a review for you. An unstarted pull request stays in Not started unless
-  it is blocked; if the author says it is not ready, the row says so.
+  it is blocked; if the author says it is not ready, the row says so. Your own pull request
+  has no review of yours to start: when you asked someone in a comment to look at it, and
+  the reading says it waits on them, it moves to Their turn.
 - A stalled pull request comes back to Your turn only when the reading says it is waiting
   on you, and is at least as sure of that as the rules were of where it stood. (It still
   says how long it has been quiet.) A review you never began comes back to Not started

@@ -383,7 +383,9 @@ def apply_verdict(status: Status, verdict, *, hide_words: bool = False) -> Statu
     - It cannot undo what the rules know as fact: a review you started and never
       submitted, failing checks on your own pull request, a label that says blocked.
     - It never starts a review for you. A pull request you have not begun stays in
-      Not started unless it is blocked on something outside the review.
+      Not started unless it is blocked on something outside the review. Your own
+      pull request has no review of yours to start: one that waits on reviewers you
+      asked only in a comment goes to Their turn.
     - A stalled pull request comes back only if it is blocked, or if it is waiting on
       you and the reading is at least as sure of that as the rules were of where it
       stood. Quiet but waiting on you is the one kind of stalled that should not stay
@@ -432,6 +434,10 @@ def apply_verdict(status: Status, verdict, *, hide_words: bool = False) -> Statu
         return replace(fallback, read="moved", rules_reason=status.reason, was=status.lane, otherwise=None)
     if lane == "not_started":
         if verdict.next_move == "outside":
+            return moved()
+        if verdict.next_move == "reviewers" and status.role == "author":
+            # Your own pull request, a draft or one with nobody asked on GitHub, where you asked someone in a comment
+            # to look. No review of yours waits here, so there is none to start: it waits on them, and is their turn.
             return moved()
         if verdict.next_move == "author" and status.role != "author":
             # The author says it is not ready. It stays unstarted, but the row says so.

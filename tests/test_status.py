@@ -779,6 +779,26 @@ def test_a_reading_never_starts_a_review_for_you():
     assert (blocked.lane, blocked.was, blocked.read) == ("blocked", "not_started", "moved")
 
 
+def test_a_reading_moves_your_own_pull_request_to_whoever_you_asked_in_a_comment():
+    # As AhtishamShahid/edx-platform#4 stood: yours, on a repository where nobody was asked for review on GitHub,
+    # and you asked the owner in a comment. There is no review of yours for the reading to start.
+    unasked = status_of(ev("comment", ME, day(11, 10), body="@bob: Please take a look."), row=mine())
+    assert (unasked.lane, unasked.role) == ("not_started", "author")
+    read = apply_verdict(unasked, Reading("reviewers", "high", "You asked @bob to take a look.", "@bob"))
+    assert (read.lane, read.was, read.read, read.waiting_on) == ("their_turn", "not_started", "moved", ("@bob",))
+    assert (read.reason, read.rules_reason) == ("You asked @bob to take a look.", unasked.reason)
+    # The Claude session your description names counts as a review in hand, which would lift Not started to Your
+    # turn. Out of Not started, it leaves the row where the reading put it.
+    assert apply_session(read, "open", None, day(11, 11), SETTINGS, NOW) is read
+    # A draft you asked someone to look at early is waiting on them too.
+    draft = status_of(ev("comment", ME, day(11, 10), body="@bob: An early look?"), row=mine(is_draft=1))
+    assert apply_verdict(draft, Reading("reviewers", "medium", "", "@bob")).lane == "their_turn"
+    # But a reading that the next move is yours leaves it in Not started, so your drafts stay out of Your turn.
+    for move in ("you", "author"):
+        assert apply_verdict(draft, Reading(move, "high")) is draft
+        assert apply_verdict(unasked, Reading(move, "high")) is unasked
+
+
 def a_stalled_review(**changes):
     return status_of(
         my_review("CHANGES_REQUESTED", "2026-11-01T12:00:00Z"),

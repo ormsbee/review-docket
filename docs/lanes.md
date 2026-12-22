@@ -9,7 +9,7 @@ did what and when:
 | Ready to merge | Approved, checks passing, and no one has requested changes. One approval is enough: review still asked of others does not keep it out, unless GitHub needs another approval before it will merge. |
 | Their turn | You are waiting on the author, or (on yours) on reviewers. On one you only watch: the author or a reviewer has the next move. |
 | Blocked | Waiting on someone outside the exchange: you approved but GitHub needs another approval, someone said to wait for another reviewer or for something outside the review (see [Claude's readings](claude.md#claudes-readings)), or it carries a label matching `blocked_labels`. |
-| Not started | Review has not begun: a request you have not picked up, your own draft, or one you only watch that is a draft or has no reviewer asked. |
+| Not started | Review has not begun: a request you have not picked up, your own draft or one with no reviewer asked, or one you only watch that is a draft or has no reviewer asked. |
 | Stalled | Nobody has acted on it for `stalled_after_days` (four weeks), whatever lane it was in. |
 
 Under them, set apart, [Recently finished](#recently-finished) keeps what merged or closed
@@ -177,6 +177,8 @@ as it was (see [Matching the sessions you have](claude.md#matching-the-sessions-
 A row that a session moves says what its session is doing ("Claude finished a first pass
 10m ago"), except when the session is the one your own pull request's description names.
 That row keeps the status the rules give it, such as "Your draft. It is not in review yet."
+When Claude's reading has already moved your own pull request out of Not started, because
+you asked someone in a comment to look at it, the session leaves it in Their turn.
 
 ## Recently finished
 
