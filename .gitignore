@@ -10,6 +10,7 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 dist/
+.DS_Store
 
 # The Mac icon as an iconset, which icons/build_icons.py makes for Apple's iconutil; the .icns itself is in static/icons.
 icons/macos/
