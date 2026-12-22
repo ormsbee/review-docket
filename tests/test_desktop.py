@@ -720,47 +720,73 @@ def a_shown_window(qt, tmp_path, **options):
     return window
 
 
-def drop(window, panel: str, where, onto: str | None = None, *, outside=None) -> None:
-    """Drag a panel by its tab with the mouse, as you would, and let go on one of the targets ADS shows.
-
-    `where` is the side of `onto`'s place to drop it on, or the middle to make it one of that
-    place's tabs. With `outside`, a point in the window's own terms, it is let go there instead.
-    ADS reads the pointer where it is, so the pointer is moved as well as told about.
-    """
-    from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
-    from PySide6.QtGui import QCursor, QMouseEvent
+def mouse(grip, kind, at, button=None, buttons=None) -> None:
+    """Send `grip` a press, a move, or a letting go of the left button at `at`, a point on the screen, as Qt would."""
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication
 
-    tab = window.docks[panel].tabWidget()
-
-    def send(kind, at, button, buttons) -> None:
-        QCursor.setPos(at)
-        event = QMouseEvent(kind, QPointF(tab.mapFromGlobal(at)), QPointF(at), button, buttons, Qt.KeyboardModifier.NoModifier)
-        QApplication.sendEvent(tab, event)
-        QTest.qWait(15)
-
     left, none = Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton
-    start = tab.mapToGlobal(tab.rect().center())
-    send(QEvent.Type.MouseButtonPress, start, left, left)
-    target_area = window.docks[onto or panel].dockAreaWidget()
-    middle = target_area.mapToGlobal(target_area.rect().center())
-    for step in range(1, 7):
-        send(QEvent.Type.MouseMove, start + (middle - start) * step / 6, none, left)
-    if outside is not None:
-        goal = window.mapToGlobal(outside)
-    else:
-        targets = [
-            label for label in QApplication.allWidgets()
-            if label.objectName() == "DockWidgetAreaLabel" and label.isVisible() and int(label.property("dockWidgetArea")) == int(where.value)
-        ]
-        assert targets, f"ADS shows no {where} target to drop {panel} on"
-        nearest = min(targets, key=lambda label: (label.mapToGlobal(label.rect().center()) - middle).manhattanLength())
-        goal = nearest.mapToGlobal(nearest.rect().center())
-    send(QEvent.Type.MouseMove, goal, none, left)
-    send(QEvent.Type.MouseMove, goal + QPoint(0, 1), none, left)
-    send(QEvent.Type.MouseButtonRelease, goal + QPoint(0, 1), left, none)
-    QTest.qWait(100)
+    if button is None:
+        button = none if kind == QEvent.Type.MouseMove else left
+    if buttons is None:
+        buttons = none if kind == QEvent.Type.MouseButtonRelease else left
+    event = QMouseEvent(kind, QPointF(grip.mapFromGlobal(at)), QPointF(at), button, buttons, Qt.KeyboardModifier.NoModifier)
+    QApplication.sendEvent(grip, event)
+    QTest.qWait(15)
+
+
+def drag(window, grip, goal, *, through=None, let_go: bool = True, escape: bool = False) -> None:
+    """Press on `grip`, a tab or a place's strip, and drag it with the mouse to `goal`, a point on the screen, as you would.
+
+    The pointer goes there in steps by way of `through`, if given, and is let go there unless `let_go` is false; with
+    `escape`, Escape is pressed first. The window reads the pointer from the moves it is told of, as they come to `grip`.
+    """
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtTest import QTest
+
+    start = grip.mapToGlobal(grip.rect().center())
+    mouse(grip, QEvent.Type.MouseButtonPress, start)
+    via = through if through is not None else start + (goal - start) / 2
+    for step in range(1, 5):
+        mouse(grip, QEvent.Type.MouseMove, start + (via - start) * step / 4)
+    for step in range(1, 5):
+        mouse(grip, QEvent.Type.MouseMove, via + (goal - via) * step / 4)
+    if escape:
+        # The drag has the keyboard: Qt brings keys to what grabs it, which the offscreen platform cannot do, so it is sent there.
+        QTest.keyClick(grip, Qt.Key.Key_Escape)
+    if let_go:
+        mouse(grip, QEvent.Type.MouseButtonRelease, goal)
+        QTest.qWait(100)
+
+
+def zone_point(window, panel: str, where):
+    """A point on the screen well inside one zone of a panel's place: a side of it, by ADS's name for the side, or the middle."""
+    import PySide6QtAds as ads
+    from PySide6.QtCore import QPoint
+
+    area = window.docks[panel].dockAreaWidget()
+    page = area.rect().adjusted(0, area.titleBarGeometry().height(), 0, 0)
+    side = ads.DockWidgetArea
+    at = {
+        side.LeftDockWidgetArea: QPoint(page.left() + page.width() // 5, page.center().y()),
+        side.RightDockWidgetArea: QPoint(page.right() - page.width() // 5, page.center().y()),
+        side.TopDockWidgetArea: QPoint(page.center().x(), page.top() + page.height() // 5),
+        side.BottomDockWidgetArea: QPoint(page.center().x(), page.bottom() - page.height() // 5),
+        side.CenterDockWidgetArea: page.center(),
+    }[where]
+    return area.mapToGlobal(at)
+
+
+def drop(window, panel: str, where, onto: str | None = None, *, outside=None) -> None:
+    """Drag a panel by its tab with the mouse, as you would, and let go in one zone of a place.
+
+    `where` is the side of `onto`'s place to drop it on, or the middle to make it one of that
+    place's tabs. With `outside`, a point in the window's own terms, it is let go there instead.
+    """
+    goal = window.mapToGlobal(outside) if outside is not None else zone_point(window, onto or panel, where)
+    drag(window, window.docks[panel].tabWidget(), goal)
 
 
 @needs_qt
@@ -928,15 +954,14 @@ def test_a_drop_shares_out_only_the_room_it_lands_in(qt, tmp_path):
 def test_a_panel_is_never_floated_out_of_the_window(qt, tmp_path):
     from PySide6.QtTest import QTest
 
-    from review_docket.desktop import MOVABLE
+    from review_docket.desktop import NO_FEATURES
 
-    floatable = __import__("PySide6QtAds").CDockWidget.DockWidgetFeature.DockWidgetFloatable
     window = a_shown_window(qt, tmp_path)
     try:
         window.learn("PR1", SESSION)
         window.show_row("PR1", "claude")
         for dock in window.docks.values():
-            assert not dock.features() & floatable and dock.features() & MOVABLE    # moved, but offered no way out
+            assert dock.features() == NO_FEATURES                  # ADS offers no way out, and drags nothing itself
         # Let go outside the window, a panel stays where it was.
         drop(window, "claude", None, outside=window.rect().bottomRight() * 2)
         assert not window.docks["claude"].isFloating() and not window.dock_manager.floatingWidgets()
@@ -947,57 +972,6 @@ def test_a_panel_is_never_floated_out_of_the_window(qt, tmp_path):
         QTest.qWait(400)
         assert not window.docks["claude"].isFloating() and not window.dock_manager.floatingWidgets()
         assert on_show(window) == ALL and together(window, "github", "claude")
-    finally:
-        window.close()
-        window.release()
-
-
-@needs_qt
-def test_on_wayland_a_drag_stops_at_the_edge_of_the_window(qt, tmp_path):
-    """On Wayland ADS turns a drag that leaves the window into a window of the panel's own. The pointer's moves past the edge are kept from it."""
-    from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
-    from PySide6.QtGui import QMouseEvent
-    from PySide6.QtWidgets import QApplication
-
-    window = a_shown_window(qt, tmp_path)
-    try:
-        window.show_row("PR1", "details")
-        tab, guard = window.docks["details"].tabWidget(), window.keep_inside
-
-        def kept_from(watched, at: QPoint, buttons=Qt.MouseButton.LeftButton) -> bool:
-            """Whether a move of the pointer to `at` is kept from what is being dragged.
-
-            Through Qt, as the pointer's own move would come: a move kept back is still accepted
-            when it returns, and one passed on is ignored by the tab or strip it reaches.
-            """
-            here = window.mapToGlobal(at)
-            event = QMouseEvent(
-                QEvent.Type.MouseMove, QPointF(watched.mapFromGlobal(here)), QPointF(here), Qt.MouseButton.NoButton, buttons,
-                Qt.KeyboardModifier.NoModifier,
-            )
-            QApplication.sendEvent(watched, event)
-            return event.isAccepted()
-
-        past_the_edge, inside = QPoint(window.width() + 40, 300), QPoint(window.width() - 40, 300)
-        guard.active = True
-        assert kept_from(tab, past_the_edge)                                   # past the edge, the button held
-        assert not kept_from(tab, inside)
-        # Only passing over the edge, no button held. Qt delivers such a move only to what follows the
-        # mouse, which a tab does not, so the guard itself is asked.
-        here = window.mapToGlobal(past_the_edge)
-        passing = QMouseEvent(
-            QEvent.Type.MouseMove, QPointF(tab.mapFromGlobal(here)), QPointF(here), Qt.MouseButton.NoButton, Qt.MouseButton.NoButton,
-            Qt.KeyboardModifier.NoModifier,
-        )
-        assert not guard.eventFilter(tab, passing)
-        guard.active = False                                                   # elsewhere ADS keeps the panel in itself
-        assert not kept_from(tab, past_the_edge)
-        # Every tab, and the strip of every place, is watched: a place made by a drop as well.
-        guard.active = True
-        drop(window, "details", __import__("PySide6QtAds").DockWidgetArea.RightDockWidgetArea, onto="github")
-        assert beside(window, "github", "details")
-        for dock in window.docks.values():
-            assert kept_from(dock.tabWidget(), past_the_edge) and kept_from(dock.dockAreaWidget().titleBar(), past_the_edge)
     finally:
         window.close()
         window.release()
@@ -1061,6 +1035,161 @@ def test_a_tab_dragged_out_of_its_place_leaves_the_one_you_were_in_before_it_in_
         drop(window, "claude", side.RightDockWidgetArea, onto="github")
         assert beside(window, "github", "claude") and in_front(window) == ["github", "claude"]
         assert window.tab() == "claude" and "details:PR3" not in window.panes
+    finally:
+        window.close()
+        window.release()
+
+
+@needs_qt
+def test_where_a_dragged_panel_goes_is_the_zone_of_the_place_under_the_pointer():
+    from review_docket.desktop import Drop, drop_zone, edge_band
+
+    size = (1200, 800)
+    left_place, right_place = object(), object()
+    two = [(left_place, (0, 0, 800, 800), 32), (right_place, (804, 0, 396, 800), 32)]
+    middle = 32 + (800 - 32) // 2                     # halfway down the left place's page, under its row of tabs
+    # Its middle third, or its row of tabs: one of its tabs.
+    assert drop_zone((400, middle), size, two) == Drop("tab", place=left_place)
+    assert drop_zone((400, 10), size, two) == Drop("tab", place=left_place, strip=True)
+    # Otherwise the side of the place nearest the pointer, across its diagonals.
+    assert drop_zone((700, middle), size, two) == Drop("beside", side="right", place=left_place)
+    assert drop_zone((120, middle), size, two) == Drop("beside", side="left", place=left_place)
+    assert drop_zone((400, 120), size, two) == Drop("beside", side="top", place=left_place)
+    assert drop_zone((400, 700), size, two) == Drop("beside", side="bottom", place=left_place)
+    # Close to an outer edge of the panels, that whole edge. The right place's left side is another place's, no edge.
+    assert edge_band(*size) == 24
+    assert drop_zone((10, middle), size, two) == Drop("edge", side="left")
+    assert drop_zone((1190, middle), size, two) == Drop("edge", side="right")
+    assert drop_zone((400, 32 + 10), size, two) == Drop("edge", side="top")
+    assert drop_zone((400, 790), size, two) == Drop("edge", side="bottom")
+    assert drop_zone((810, middle), size, two) == Drop("beside", side="left", place=right_place)
+    # With one place, there is nothing to be along: its sides go all the way to the edges.
+    assert drop_zone((10, middle), size, [(left_place, (0, 0, 1200, 800), 32)]) == Drop("beside", side="left", place=left_place)
+    # Between the places, nowhere.
+    assert drop_zone((802, middle), size, two) is None
+    # Back where it came from is nowhere: its own row of tabs and its own middle, and all of a place it is the whole of
+    # but the edges. A panel from a place of several tabs can go beside the rest of them.
+    assert drop_zone((400, 10), size, two, own=left_place) is None
+    assert drop_zone((400, middle), size, two, own=left_place) is None
+    assert drop_zone((700, middle), size, two, own=left_place) == Drop("beside", side="right", place=left_place)
+    assert drop_zone((700, middle), size, two, own=left_place, alone=True) is None
+    assert drop_zone((10, middle), size, two, own=left_place, alone=True) == Drop("edge", side="left")
+    # Close to a diagonal, the way the pointer has been moving chooses between its two sides: here right and bottom.
+    corner = (672, 685)
+    assert drop_zone(corner, size, two) == Drop("beside", side="bottom", place=left_place)
+    assert drop_zone(corner, size, two, movement=(30, 4)) == Drop("beside", side="right", place=left_place, by_movement=True)
+    assert drop_zone(corner, size, two, movement=(4, -30)) == Drop("beside", side="bottom", place=left_place, by_movement=True)
+    # Away from one, where the pointer is decides, whichever way it was going.
+    assert drop_zone((700, middle), size, two, movement=(0, 40)) == Drop("beside", side="right", place=left_place)
+    # The bands grow with the panels, within bounds.
+    assert (edge_band(200, 300), edge_band(2380, 1960), edge_band(5000, 4000)) == (24, 59, 64)
+
+
+@needs_qt
+def test_a_panel_let_go_along_an_edge_of_the_panels_takes_that_whole_edge(qt, tmp_path):
+    import PySide6QtAds as ads
+    from PySide6.QtCore import QPoint
+
+    window = a_shown_window(qt, tmp_path)
+    try:
+        window.show_row("PR1")
+        drop(window, "claude", ads.DockWidgetArea.RightDockWidgetArea, onto="github")
+        assert beside(window, "github", "claude")
+        manager = window.dock_manager
+        under_github = manager.mapToGlobal(QPoint(place(window, "github").center().x(), manager.height() - 8))
+        drag(window, window.docks["details"].tabWidget(), under_github)
+        assert under(window, "github", "details") and place(window, "details").top() >= place(window, "claude").bottom()
+        assert place(window, "details").width() >= manager.width() - 4             # under Claude as well
+    finally:
+        window.close()
+        window.release()
+
+
+@needs_qt
+def test_a_panel_let_go_on_a_row_of_tabs_goes_in_where_the_pointer_is(qt, tmp_path):
+    import PySide6QtAds as ads
+
+    window = a_shown_window(qt, tmp_path)
+    try:
+        window.show_row("PR1")
+        drop(window, "claude", ads.DockWidgetArea.RightDockWidgetArea, onto="github")
+        assert tab_order(window) == ["github", "details", "notes"]
+        on_details = window.docks["details"].tabWidget()
+        drag(window, window.docks["claude"].tabWidget(), on_details.mapToGlobal(on_details.rect().center()))
+        assert tab_order(window) == ["github", "claude", "details", "notes"]
+        assert window.tab() == "claude" and in_front(window) == ["claude"]
+    finally:
+        window.close()
+        window.release()
+
+
+@needs_qt
+def test_a_place_dragged_by_its_strip_goes_whole_with_the_same_tab_in_front(qt, tmp_path):
+    import PySide6QtAds as ads
+
+    side = ads.DockWidgetArea
+    window = a_shown_window(qt, tmp_path)
+
+    def strip(panel: str):
+        return window.docks[panel].dockAreaWidget().titleBar()
+
+    try:
+        window.learn("PR1", SESSION)
+        window.show_row("PR1")
+        drop(window, "claude", side.RightDockWidgetArea, onto="github")
+        drop(window, "details", side.CenterDockWidgetArea, onto="claude")
+        assert tab_order(window, "claude") == ["claude", "details"] and in_front(window) == ["github", "details"]
+        # Claude's place, under GitHub's.
+        drag(window, strip("claude"), zone_point(window, "github", side.BottomDockWidgetArea))
+        assert under(window, "github", "claude") and tab_order(window, "claude") == ["claude", "details"]
+        assert in_front(window) == ["github", "details"]
+        # Into GitHub's place, after its tabs.
+        drag(window, strip("claude"), zone_point(window, "github", side.CenterDockWidgetArea))
+        assert tab_order(window) == ["github", "notes", "claude", "details"] and in_front(window) == ["details"]
+        # The first place, which keeps the tabs of your own this pull request does not have, closed: they go with it, still closed.
+        drop(window, "notes", side.RightDockWidgetArea, onto="github")
+        drag(window, strip("github"), zone_point(window, "notes", side.RightDockWidgetArea))
+        assert beside(window, "notes", "github") and tab_order(window) == ["github", "claude", "details"]
+        assert on_show(window) == ALL and all(window.docks[panel].dockAreaWidget() is window.docks["github"].dockAreaWidget() for panel in EXTRAS)
+        assert not window.dock_manager.floatingWidgets()
+    finally:
+        window.close()
+        window.release()
+
+
+@needs_qt
+def test_while_a_panel_is_dragged_the_room_it_would_take_is_shaded_and_escape_calls_it_off(qt, tmp_path):
+    import PySide6QtAds as ads
+    from PySide6.QtCore import QEvent, QPoint
+
+    side = ads.DockWidgetArea
+    window = a_shown_window(qt, tmp_path)
+    try:
+        window.show_row("PR1")
+        preview, tab = window.drop_preview, window.docks["claude"].tabWidget()
+        assert not preview.isVisible()
+        right = zone_point(window, "github", side.RightDockWidgetArea)
+        drag(window, tab, right, let_go=False)
+        whole = place(window, "github")
+        assert preview.isVisible() and preview.name == "Claude"
+        assert preview.target == whole.adjusted(whole.width() // 2, 0, 0, 0)          # the right half of the place
+        # Off the panels, nothing is shaded; back over them, it is again.
+        mouse(tab, QEvent.Type.MouseMove, window.mapToGlobal(QPoint(-50, -50)))
+        assert preview.isVisible() and preview.target.isEmpty()
+        mouse(tab, QEvent.Type.MouseMove, right)
+        assert not preview.target.isEmpty()
+        mouse(tab, QEvent.Type.MouseButtonRelease, right)
+        qt.processEvents()
+        assert not preview.isVisible() and beside(window, "github", "claude")
+
+        # Escape calls a drag off: nothing shaded, and letting go moves nothing.
+        drag(window, window.docks["details"].tabWidget(), zone_point(window, "claude", side.BottomDockWidgetArea), escape=True)
+        assert not preview.isVisible() and together(window, "github", "details")
+        # And a tab moved along its row is still put in another order there, with nothing dragged.
+        github_tab = window.docks["github"].tabWidget()
+        along = github_tab.mapToGlobal(github_tab.rect().center())
+        drag(window, window.docks["notes"].tabWidget(), along, through=along)
+        assert not preview.isVisible() and together(window, "github", "notes")
     finally:
         window.close()
         window.release()

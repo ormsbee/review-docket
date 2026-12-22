@@ -62,6 +62,7 @@ import re
 import sys
 import time
 import warnings
+from dataclasses import dataclass, replace
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlencode, urlparse
@@ -72,6 +73,7 @@ from PySide6.QtCore import (
     QEvent,
     QEventLoop,
     QObject,
+    QPoint,
     QPointF,
     QProcess,
     QRect,
@@ -316,8 +318,17 @@ TAB_TITLE_LONGEST = 100    # characters: the most a name you give a tab of your 
 PULL_PAGES = {"": "Conversation", "files": "Files changed", "changes": "Files changed", "commits": "Commits", "checks": "Checks"}
 # Two of the panels, as tabs, went by other names for their first day. The zoom that day's window wrote down still counts.
 ONCE_CALLED = {"history": "details", "review": "claude"}
-# What a panel can do: be moved. Not be closed, and not float: no way out of the window is offered.
-MOVABLE = ads.CDockWidget.DockWidgetFeature.DockWidgetMovable
+# What ADS may do with a panel itself: nothing. It closes none, floats none out of the window, and drags none: this
+# window drags them (see PanelDrag), and puts each where it is let go (see drop_zone).
+NO_FEATURES = ads.CDockWidget.DockWidgetFeature.NoDockWidgetFeatures
+# Where a panel dragged over the others goes: see drop_zone. The middle third of a place, each way, makes it one of
+# that place's tabs. Within this much of a diagonal, as a share of the place's width and height, the way the pointer
+# has been moving over its last MOVING pixels chooses between the two sides the diagonal divides. A place is along an
+# edge of the panels when it is no further from it than TOUCHING pixels: ADS leaves a pixel or so between them.
+MIDDLE = 1 / 6
+DIAGONAL = 0.08
+MOVING = 20
+TOUCHING = 4
 # Where this window's own additions to ADS's style sheet begin, so that they can be put back after ADS
 # loads its own again, as it does when the desktop goes from light to dark.
 OWN_STYLE = "\n/* Review Docket */\n"
@@ -1168,25 +1179,306 @@ class TabNameBox(QLineEdit):
             self.finish(True)
 
 
-class KeepInside(QObject):
-    """Keeps a panel being dragged inside the window on Wayland, where ADS would let it out.
+@dataclass(frozen=True)
+class Drop:
+    """Where a panel being dragged would go, if let go now: see drop_zone."""
 
-    A panel that cannot float stays in the window on X11: let go of it outside, and nothing
-    happens. On Wayland, ADS 5.1 turns a drag that leaves the window into a window of the
-    panel's own, floatable or not. There, the moves of the pointer past the window's edge are
-    not passed on to what is being dragged: the drag stops at the edge, with its preview where
-    it last was, and letting go puts the panel where the preview shows, or nowhere.
+    kind: str                  # "beside" a place, a "tab" of one, or along an "edge" of all the panels
+    side: str = ""             # for beside and edge: left, right, top, or bottom
+    place: object = None       # for beside and tab: the place, as drop_zone was given it
+    strip: bool = False        # for tab: let go on the place's row of tabs, so in among them where the pointer is
+    index: int = -1            # for tab: where in that row, or -1 for after its last
+    by_movement: bool = False  # for beside: close to a diagonal, the way the pointer was moving chose the side
+
+
+def edge_band(width: int, height: int) -> int:
+    """How deep the band along each outer edge of the panels is, in which a panel let go goes along that whole edge.
+
+    It is 3% of their shorter side, from 24 to 64 pixels: it grows with a big window without taking over a small one.
+    """
+    return max(24, min(64, round(0.03 * min(width, height))))
+
+
+def drop_zone(at, size, places, *, own=None, alone=False, movement=None) -> Drop | None:
+    """Where a panel let go at `at` goes: by where the pointer is over the panels and, near a diagonal, how it got there.
+
+    `size` is the panels' width and height, and `at` is in their terms. `places` are the places they are in, each as
+    (place, (x, y, width, height), the height of its row of tabs). `own` is the place what is being dragged came from,
+    and `alone` says it is all of that place: its only tab, or the place itself, dragged by its strip. `movement` is
+    how far the pointer went each way over its last MOVING pixels of travel, as (dx, dy), or None before it has.
+
+    There is nothing to aim for. The place under the pointer is the target, cut into four by its diagonals, and the
+    side of it you are nearest is where a new place goes, taking half of it. Its middle third, or its row of tabs,
+    makes the panel one of its tabs. A band along an outer edge of all the panels (see edge_band) gives it a new place
+    along that whole edge, when there is more than one place to be along. Close to a diagonal, where where you are
+    says little, the way you have been moving says which side: more across than up or down, the side across.
+
+    None is nowhere: off the places, or back where it came from.
+    """
+    x, y = at
+    width, height = size
+    under = next((each for each in places if each[1][0] <= x < each[1][0] + each[1][2] and each[1][1] <= y < each[1][1] + each[1][3]), None)
+    if under is None:
+        return None
+    place, (left, top, across, down), strip = under
+    if y < top + strip:
+        return None if place is own else Drop("tab", place=place, strip=True)
+    page_top, page_down = top + strip, down - strip           # the place's page, under its row of tabs
+    if len(places) > 1:
+        reach = {
+            "left": x - left if left <= TOUCHING else None,
+            "right": left + across - x if left + across >= width - TOUCHING else None,
+            "top": y - page_top if top <= TOUCHING else None,
+            "bottom": top + down - y if top + down >= height - TOUCHING else None,
+        }
+        nearest = min((side for side, gap in reach.items() if gap is not None), key=reach.get, default=None)
+        if nearest is not None and reach[nearest] < edge_band(width, height):
+            return Drop("edge", side=nearest)
+    if alone and place is own:
+        return None
+    u = (x - left) / max(across, 1) - 0.5                     # -0.5 at the place's left, 0.5 at its right
+    v = (y - page_top) / max(page_down, 1) - 0.5              # and from the top of its page to the bottom
+    if abs(u) < MIDDLE and abs(v) < MIDDLE:
+        return None if place is own else Drop("tab", place=place)
+    across_it, moved = abs(u) > abs(v), False
+    if movement is not None and abs(abs(u) - abs(v)) < DIAGONAL:
+        dx, dy = movement
+        across_it, moved = abs(dx) > abs(dy), True
+    side = ("left" if u < 0 else "right") if across_it else ("top" if v < 0 else "bottom")
+    return Drop("beside", side=side, place=place, by_movement=moved)
+
+
+class DropPreview(QWidget):
+    """What shows where a panel being dragged would go: the part of the panels it would take, shaded in the highlight
+    color as ADS shades it, and the panel's name by the pointer. It lies over the panels and lets every click through."""
+
+    def __init__(self, parent) -> None:
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.target = QRect()          # the part of the panels shaded, in their terms: none for nowhere
+        self.name = ""                 # what is being dragged
+        self.pointer = QPoint()        # where the pointer is, in the panels' terms
+        self.hide()
+
+    def paintEvent(self, _event) -> None:  # noqa: N802 (Qt's naming)
+        painter = QPainter(self)
+        palette = self.palette()
+        highlight = palette.color(QPalette.ColorRole.Highlight)
+        if not self.target.isEmpty():
+            fill = highlight.lighter(130)
+            fill.setAlpha(64)
+            pen = QPen(highlight.darker(120))
+            pen.setCosmetic(True)
+            painter.setPen(pen)
+            painter.setBrush(fill)
+            painter.drawRect(self.target.adjusted(0, 0, -1, -1))
+        if self.name:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            metrics = painter.fontMetrics()
+            words = metrics.elidedText(self.name, Qt.TextElideMode.ElideRight, 240)
+            chip = QRect(0, 0, metrics.horizontalAdvance(words) + 20, metrics.height() + 10)
+            chip.moveTopLeft(self.pointer + QPoint(14, 14))
+            if chip.right() > self.rect().right():          # kept on the panels, on the pointer's other side if need be
+                chip.moveRight(self.pointer.x() - 14)
+            if chip.bottom() > self.rect().bottom():
+                chip.moveBottom(self.pointer.y() - 14)
+            back = palette.color(QPalette.ColorRole.Window)
+            back.setAlpha(235)
+            painter.setPen(QPen(palette.color(QPalette.ColorRole.Mid)))
+            painter.setBrush(back)
+            painter.drawRoundedRect(QRectF(chip).adjusted(0.5, 0.5, -0.5, -0.5), 6, 6)
+            painter.setPen(palette.color(QPalette.ColorRole.WindowText))
+            painter.drawText(chip, Qt.AlignmentFlag.AlignCenter, words)
+
+
+class PanelDrag(QObject):
+    """Drags a panel by its tab, or a whole place by its strip, and lets go of it where drop_zone says.
+
+    ADS's own drag has you let go on one of a few small boxes, which a big window makes no bigger. Here ADS moves
+    nothing (see NO_FEATURES): this watches each tab and each place's strip instead. A drag starts where ADS's did,
+    once the pointer has gone far enough up or down, or off the row of tabs. Until then a tab moving along its row is
+    still ADS's, which puts it in another order among its place's tabs. Once a drag has started, the pointer's moves
+    and the letting go are this one's. The part of the panels the panel would take is shaded (see DropPreview), and
+    Escape calls the drag off. Let go anywhere else, out of the window too, and nothing moves.
     """
 
-    def __init__(self, parent=None) -> None:
+    def __init__(self, manager, docks: dict, preview: DropPreview, dropped, parent=None) -> None:
         super().__init__(parent)
-        self.active = QApplication.platformName().startswith("wayland")
+        self._manager = manager            # the dock manager the panels are in
+        self._docks = docks                # each panel's dock, by its name, which its tab has as its "panel"
+        self._preview = preview
+        self._dropped = dropped            # called with what was dragged, a panel's dock or a place, and its Drop
+        self._watched = None               # the tab or strip pressed, while the button is down
+        self._pressed = QPoint()           # where, on the screen
+        self._state = ""                   # "dragging", or "called off" until the button is let go; "" otherwise
+        self._source = None                # what is being dragged: a panel's dock, or a place
+        self._trail: list[QPoint] = []     # where the pointer has been on the screen, a few pixels apart
+        self.drop: Drop | None = None      # where what is being dragged would go, if let go now
+        # Another program coming to the front takes the pointer and the keyboard with it: the drag is called off.
+        QApplication.instance().applicationStateChanged.connect(self._app_state)
+
+    def watch(self, widget) -> None:
+        """Let a tab, or a place's strip, be dragged."""
+        widget.installEventFilter(self)
+
+    @property
+    def dragging(self) -> bool:
+        return self._state == "dragging"
+
+    def _app_state(self, state) -> None:
+        if state != Qt.ApplicationState.ApplicationActive:
+            self.call_off()
+
+    def call_off(self) -> None:
+        """Stop a drag where it is, with nothing moved. The pointer's moves are still kept from ADS until it is let go."""
+        if self.dragging:
+            self._end(drop=False)
+            self._state = "called off"
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 (Qt's naming)
-        if not self.active or event.type() != QEvent.Type.MouseMove or not event.buttons() & Qt.MouseButton.LeftButton:
+        kind = event.type()
+        if kind == QEvent.Type.KeyPress and self.dragging and watched is self._watched:
+            if event.key() == Qt.Key.Key_Escape:
+                self.call_off()
+            return True                                       # the keyboard is the drag's while it lasts: see _begin
+        if kind == QEvent.Type.MouseButtonPress:
+            if event.button() == Qt.MouseButton.LeftButton and isinstance(watched, (ads.CDockWidgetTab, ads.CDockAreaTitleBar)):
+                if self.dragging:                             # a drag whose letting go never came
+                    self._end(drop=False)
+                self._watched, self._pressed, self._state = watched, event.globalPosition().toPoint(), ""
             return False
-        window = watched.window()
-        return not window.rect().contains(window.mapFromGlobal(event.globalPosition().toPoint()))
+        if self._watched is None or watched is not self._watched:
+            return False
+        if kind == QEvent.Type.MouseMove and event.buttons() & Qt.MouseButton.LeftButton:
+            if not self._state:
+                if not self._far_enough(watched, event):
+                    return False
+                self._begin(watched)
+            if self.dragging:
+                self._move(event.globalPosition().toPoint())
+            return True
+        if kind == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton:
+            state = self._state
+            if state == "dragging":
+                self._move(event.globalPosition().toPoint())
+                self._end(drop=True)
+            self._state, self._watched = "", None
+            return bool(state)                                # ADS hears nothing of a drag: no tab is moved along its row
+        return False
+
+    def _far_enough(self, watched, event) -> bool:
+        """Whether the pointer has gone far enough from where it was pressed for a drag: as far as ADS's own drag went."""
+        at = event.globalPosition().toPoint()
+        far = ads.CDockManager.startDragDistance()
+        if isinstance(watched, ads.CDockAreaTitleBar):
+            return (at - self._pressed).manhattanLength() >= far
+        row = watched.parentWidget()
+        along = watched.mapToParent(event.position().toPoint()).x()
+        return abs(at.y() - self._pressed.y()) >= far or along < 0 or along > row.rect().right()
+
+    def _begin(self, watched) -> None:
+        self._state = "dragging"
+        self._trail = [self._pressed]
+        # What a tab or strip belongs to is found from the panels and places, never asked of the tab or strip: the
+        # bindings would have each keep the other, and a place ADS deletes would leave the two for Python's garbage
+        # collector, which would reach into what was deleted.
+        if isinstance(watched, ads.CDockWidgetTab):
+            self._source = self._docks.get(watched.property("panel"))
+            names = [self._source.windowTitle()] if self._source is not None else []
+            row = watched.parentWidget()
+            if row is not None and row.layout() is not None:
+                row.layout().update()          # a tab ADS had moved along its row goes back to its place in it
+        else:
+            self._source = next((area for area in self._manager.openedDockAreas() if area.titleBar() is watched), None)
+            names = [dock.windowTitle() for dock in self._source.openedDockWidgets()] if self._source is not None else []
+        if self._source is None:
+            self._state = "called off"
+            return
+        preview = self._preview
+        preview.name = ", ".join(names)
+        preview.setGeometry(self._manager.rect())
+        preview.raise_()
+        preview.show()
+        QApplication.setOverrideCursor(Qt.CursorShape.ClosedHandCursor)
+        watched.grabKeyboard()               # for Escape, wherever the keyboard was: the tab or strip hears it, and is watched
+
+    def _move(self, at: QPoint) -> None:
+        if (at - self._trail[-1]).manhattanLength() >= 2:
+            self._trail = [*self._trail[-59:], at]
+        self.drop = self._zone(at)
+        preview = self._preview
+        preview.target = self._shaded(self.drop)
+        preview.pointer = self._manager.mapFromGlobal(at)
+        preview.update()
+
+    def _movement(self) -> tuple[int, int] | None:
+        """How far the pointer went each way over its last MOVING pixels of travel, or None before it has gone so far."""
+        now = self._trail[-1]
+        for then in reversed(self._trail[:-1]):
+            dx, dy = now.x() - then.x(), now.y() - then.y()
+            if dx * dx + dy * dy >= MOVING * MOVING:
+                return dx, dy
+        return None
+
+    def _zone(self, at: QPoint) -> Drop | None:
+        manager, source = self._manager, self._source
+        if source is None or not isValid(source):
+            return None
+        places = []
+        for area in manager.openedDockAreas():
+            if area.isVisible():
+                corner = area.mapTo(manager, QPoint(0, 0))
+                places.append((area, (corner.x(), corner.y(), area.width(), area.height()), area.titleBarGeometry().height()))
+        if isinstance(source, ads.CDockWidget):
+            own = source.dockAreaWidget()
+            alone = own is not None and own.openDockWidgetsCount() == 1
+        else:
+            own, alone = source, True
+        point = manager.mapFromGlobal(at)
+        drop = drop_zone(
+            (point.x(), point.y()), (manager.width(), manager.height()), places, own=own, alone=alone, movement=self._movement(),
+        )
+        if drop is not None and drop.strip:
+            bar = drop.place.titleBar().tabBar()
+            drop = replace(drop, index=bar.tabInsertIndexAt(bar.mapFromGlobal(at)))
+        return drop
+
+    def _shaded(self, drop: Drop | None) -> QRect:
+        """The part of the panels a drop would take, in their terms: as ADS shades it, a third of them along an edge, half
+        of a place beside it, and the whole of a place as one of its tabs."""
+        if drop is None:
+            return QRect()
+        if drop.kind == "edge":
+            whole = self._manager.rect()
+            third_across, third_down = whole.width() // 3, whole.height() // 3
+            return {
+                "left": whole.adjusted(0, 0, -(whole.width() - third_across), 0),
+                "right": whole.adjusted(whole.width() - third_across, 0, 0, 0),
+                "top": whole.adjusted(0, 0, 0, -(whole.height() - third_down)),
+                "bottom": whole.adjusted(0, whole.height() - third_down, 0, 0),
+            }[drop.side]
+        place = QRect(drop.place.mapTo(self._manager, QPoint(0, 0)), drop.place.size())
+        if drop.kind == "tab":
+            return place
+        half_across, half_down = place.width() // 2, place.height() // 2
+        return {
+            "left": place.adjusted(0, 0, -half_across, 0),
+            "right": place.adjusted(half_across, 0, 0, 0),
+            "top": place.adjusted(0, 0, 0, -half_down),
+            "bottom": place.adjusted(0, half_down, 0, 0),
+        }[drop.side]
+
+    def _end(self, *, drop: bool) -> None:
+        if self._watched is not None and isValid(self._watched):
+            self._watched.releaseKeyboard()
+        QApplication.restoreOverrideCursor()
+        preview = self._preview
+        preview.hide()
+        preview.target, preview.name = QRect(), ""
+        chosen, source, self.drop, self._source = self.drop, self._source, None, None
+        if drop and chosen is not None and source is not None and isValid(source):
+            # Once the letting go is over: what is dropped may take the tab or strip it came by out of its place.
+            QTimer.singleShot(0, lambda: self._dropped(source, chosen))
 
 
 class Pinches(QObject):
@@ -1513,7 +1805,6 @@ class DocketWindow(QMainWindow):
         self._changes_settle.setInterval(CHANGES_SETTLE)
         self._changes_settle.timeout.connect(self._fetch_changed)
         # No panel can be dragged out of the window, but should one get out anyway, this puts it back.
-        self.keep_inside = KeepInside(self)
         self._taking_back = QTimer(self)
         self._taking_back.setInterval(150)
         self._taking_back.timeout.connect(self._take_back)
@@ -2008,11 +2299,68 @@ class DocketWindow(QMainWindow):
         arrived = self._note_places()
         if self._arranging:
             return
+        self._settle(arrived)
+
+    def _settle(self, arrived: list) -> None:
+        """What follows a drop: the places it made share the room, what came into view has its pane, and it is noted."""
         self._share_room(arrived)
         self._fill()
         self._capture()
         if self.row is not None and self.visible() != self._told_panels:
             self._tell_list()
+
+    def _dropped(self, source, drop: Drop) -> None:
+        """Put a panel dragged by its tab, or a place dragged by its strip, where it was let go: see PanelDrag.
+
+        A panel goes as ADS would have put it, and the window follows that as it followed ADS's drops (see _dock_moved):
+        it is the one you are in, and the tab you were in before it comes back to the front of the place it left. A place
+        goes as a whole, its tabs in order with the same one in front, its closed tabs still closed. It moves a tab at a
+        time, which no one should see the window follow: no pane is made for a tab only passing through the front.
+        """
+        if not isValid(source) or (drop.place is not None and not isValid(drop.place)):
+            return
+        sides = {
+            "left": ads.DockWidgetArea.LeftDockWidgetArea,
+            "right": ads.DockWidgetArea.RightDockWidgetArea,
+            "top": ads.DockWidgetArea.TopDockWidgetArea,
+            "bottom": ads.DockWidgetArea.BottomDockWidgetArea,
+        }
+        manager = self.dock_manager
+
+        def put(dock, index: int = -1):
+            """Put one panel where it was let go, and say the place it is in now."""
+            if drop.kind == "tab":
+                return manager.addDockWidgetTabToArea(dock, drop.place, index)
+            if drop.kind == "beside":
+                return manager.addDockWidget(sides[drop.side], dock, drop.place)
+            return manager.addDockWidget(sides[drop.side], dock)
+
+        if isinstance(source, ads.CDockWidget):
+            put(source, drop.index)
+            return
+        opened, front = source.openedDockWidgets(), source.currentDockWidget()
+        closed = [dock for dock in source.dockWidgets() if dock.isClosed()]
+        if not opened:
+            return
+        self._arranging = True
+        try:
+            if drop.kind == "tab":
+                into, rest, at = drop.place, opened, drop.index
+            else:
+                into, rest, at = put(opened[0]), opened[1:], -1
+            for offset, dock in enumerate(rest):
+                manager.addDockWidgetTabToArea(dock, into, at + offset if at >= 0 else -1)
+            for dock in closed:
+                manager.addDockWidgetTabToArea(dock, into)
+                dock.toggleView(False)                     # ADS opens a tab it moves
+            if front is not None:
+                front.setAsCurrentTab()
+        finally:
+            self._arranging = False
+        self._watch_splitters()
+        self._place_tabs()
+        self._note_places()
+        self._settle([] if drop.kind == "tab" else [into])
 
     def _tab_choosing(self, area) -> None:
         """A tab is about to come to the front of its place. The keyboard lets go of the one it covers, if it has it.
@@ -2404,8 +2752,7 @@ class DocketWindow(QMainWindow):
         area.titleBar().tabBar().tabMoved.connect(lambda _from, _to: self._place_tabs())
         strip = area.titleBar()
         strip.setContextMenuPolicy(Qt.ContextMenuPolicy.PreventContextMenu)   # its menu is for floating and closing places
-        for widget in (strip, *strip.findChildren(QWidget)):
-            widget.installEventFilter(self.keep_inside)
+        self.panel_drag.watch(strip)
         # A plus just after the place's last tab, as in a browser, that opens a new tab of your own as its last: see
         # new_tab. On a Mac, where the tabs share their bar's width as Safari's do, it is at the bar's end, as there.
         plus = QToolButton()
@@ -3413,11 +3760,14 @@ class DocketWindow(QMainWindow):
             # double click that floats
         side = QWidget()
         self.dock_manager = ads.CDockManager(side)
+        self.docks: dict[str, ads.CDockWidget] = {}
+        # The panels are dragged by this window, not ADS, and go where they are let go: see PanelDrag.
+        self.drop_preview = DropPreview(self.dock_manager)
+        self.panel_drag = PanelDrag(self.dock_manager, self.docks, self.drop_preview, self._dropped, self)
         self.dock_manager.dockAreaCreated.connect(self._watch_area)
         self.dock_manager.dockAreasAdded.connect(self._dock_moved)
         self.dock_manager.dockAreasRemoved.connect(self._dock_moved)
         self.dock_manager.floatingWidgetCreated.connect(self._floated)
-        self.docks: dict[str, ads.CDockWidget] = {}
         self.tab_clicks = TabClicks(self.close_tab, self.rename_tab, self)
         first_place = None
         # The four panels every pull request has, and then a panel for each tab of your own that one may have. Those
@@ -3432,10 +3782,11 @@ class DocketWindow(QMainWindow):
                 dock.setProperty("panel", panel)
                 content = self._browser_panel(panel) if panel == FIRST_PANEL or panel in EXTRAS else self.stacks[panel]
                 dock.setWidget(content, ads.CDockWidget.eInsertMode.ForceNoScrollArea)   # a page scrolls itself
-                dock.setFeatures(MOVABLE)
+                dock.setFeatures(NO_FEATURES)
                 tab = dock.tabWidget()
                 tab.setContextMenuPolicy(Qt.ContextMenuPolicy.PreventContextMenu)     # its menu is for floating and closing
-                tab.installEventFilter(self.keep_inside)
+                tab.setProperty("panel", panel)
+                self.panel_drag.watch(tab)
                 if panel in EXTRAS:
                     self._closable(dock)
                 centre = ads.DockWidgetArea.CenterDockWidgetArea

@@ -42,13 +42,27 @@ does, with the panel you were last in at the front.
 
 **The panels can be rearranged.** They are drawn by the [Advanced Docking
 System](https://github.com/githubuser0xFFFF/Qt-Advanced-Docking-System) (through
-[PySide6-QtAds](https://github.com/mborgerson/pyside6_qtads)). Drag a panel by its tab and
-arrows appear: on the place under the pointer, to put it beside, above, or below that place,
-or in among its tabs, and at the edges of the panels, to give it a whole side. Let go on
-one. Put the details under Claude, say, beside GitHub. A place holds as many tabs as you
-drop on it, and each place keeps the one in front that you chose, underlined in your theme's
-highlight color. Choosing a tab whose place has the keyboard gives the keyboard to it, as in
-a browser. Drag a tab out of its place and the tab you were in before it comes back to the
+[PySide6-QtAds](https://github.com/mborgerson/pyside6_qtads)). Drag a panel by its tab, or
+a whole place by the empty part of its row of tabs, and let go over the panels. There is
+nothing to aim for: the place under the pointer is the target, and the part of the panels
+the panel would take is shaded in your theme's highlight color as you go.
+
+- **Over a side of a place**, the panel gets a new place there, taking half of it. The place
+  is cut into four by its diagonals, and the side you are nearest is the one. Close to a
+  diagonal, where it could be either, the way you are moving decides: more across than up
+  or down, and it is the side across.
+- **Over the middle third of a place, or its row of tabs**, the panel becomes one of its
+  tabs: after the last, or, let go on the row, just before the tab under the pointer.
+- **In the band along an outer edge of the panels**, the panel gets a new place along that
+  whole edge. The band is 3% of the panels' shorter side, from 24 to 64 pixels, so it grows
+  with the window.
+
+Press Escape to call a drag off. A tab moved along its own row, without leaving it, stays
+in that place, in the order you put it. Put the details under Claude, say, beside GitHub. A
+place holds as many tabs as you drop on it, and each place keeps the one in front that you
+chose, underlined in your theme's highlight color. Choosing a tab whose place has the
+keyboard gives the keyboard to it, as in a browser. Drag a tab out of its place and the tab
+you were in before it comes back to the
 front there: drag Claude's out from GitHub's tabs, and GitHub is beside it. Among tabs you
 have not been in yet, GitHub's comes first. The one you dragged is still the panel you are
 in.
@@ -60,10 +74,8 @@ and Notes, with GitHub in front and any tabs of your own after them, and the arr
 had for it is forgotten. Each panel's page stays as it was, and so do your tabs. Other pull
 requests keep their own arrangements.
 
-No panel can be dragged out of the window into one of its own. Let go of one outside the
-window and it stays where it was. On Wayland the drag stops at the window's edge instead:
-the docking library would otherwise turn a drag that leaves the window into a window of its
-own.
+No panel can be dragged out of the window into one of its own. Let go of one anywhere off
+the panels, outside the window too, and it stays where it was.
 
 A pull request whose panels you arranged before the Notes panel was added gets it as the
 last of the tabs in GitHub's place. The rest stay as you left them.
