@@ -198,6 +198,16 @@ other row with panes kept open carries a fainter one.
   afresh, with nothing to go Back to, and Home still takes it to the pull request's own
   page. One left on that page has nothing to remember. The pages are kept with the
   arrangements, for the 400 pull requests you looked at last.
+- **Misspelled words are underlined as you type**, in a comment on GitHub, in your notes, and in
+  the text boxes of any other page. Right-click one and choose from the corrections at the top
+  of the menu. The dictionary is US English. It is on this machine, and nothing you type is
+  sent anywhere to be checked. Review Docket's own search boxes are not checked.
+- **Teach it words of your own**, such as XBlock: right-click the underlined word and choose
+  **Add "XBlock" to your dictionary**. It is right from then on in every panel, and so is
+  "XBlock's". Its plural is another word. To take one back, select it in what you are writing,
+  right-click it, and choose **Remove "XBlock" from your dictionary**. Your words are in
+  `words.txt` in `data_dir`, one to a line. You can edit that file yourself, to add many at
+  once, say: the window reads it as it opens.
 - **A link to one comment** (in a pull request's details) brings its GitHub panel to the
   front and takes it to the comment. Nothing else moves a GitHub page that is already open.
 
@@ -386,6 +396,8 @@ Markdown, as you like: it is kept as you typed it.
   colors change, never a character's size or place, so what you see is exactly what is in
   the file. Code in a block is one color, whatever its language.
 
+- **Misspelled words are underlined**, as they are in the browser panels: right-click one for
+  corrections. See [The GitHub panel](#the-github-panel).
 - **It saves as you type**, a moment after you stop, and again whenever you click away or
   switch to another tab or pull request. Ctrl+S saves at once. The line over the box says
   **Saving…** or **Saved**. Closing the panels (Shift+F9), or the window, saves anything not

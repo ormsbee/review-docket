@@ -10,7 +10,7 @@
     {% for name, value in filters.params(q=None).items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
     <label class="visually-hidden" for="q">Find a pull request</label>
     <svg class="search-icon" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><circle cx="6.75" cy="6.75" r="4.6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M10.3 10.3 14 14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
-    <input id="q" type="search" name="q" value="{{ filters.query or '' }}" placeholder="Find by title, repository, or person" autocomplete="off">
+    <input id="q" type="search" name="q" value="{{ filters.query or '' }}" placeholder="Find by title, repository, or person" autocomplete="off" spellcheck="false">
   </form>
   <div class="sync" id="sync" data-last="{{ sync.last_sync or '' }}" data-running="{{ 'true' if sync.running else 'false' }}" data-generation="{{ sync.generation }}" data-changes="{{ sync.changes }}" data-failed="{{ synced.failed or '' }}" data-stale-after="{{ stale_after }}" data-level="{{ synced.bar.level }}">
     {# How old the list is, in a word: "now", "4m". It says more only when something needs you: the list has gone

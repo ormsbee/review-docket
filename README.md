@@ -207,4 +207,6 @@ second `serve` says which one is serving and stops.
 
 Review Docket is licensed under the [Apache License, Version 2.0](LICENSE). It ships
 [xterm.js](https://xtermjs.org) in `src/review_docket/static/vendor/xterm/`, which is under
-the MIT license that comes with it there.
+the MIT license that comes with it there, and a US English dictionary in
+`src/review_docket/dictionaries/`, whose words are from [SCOWL](http://wordlist.aspell.net),
+under the license that comes with it there.

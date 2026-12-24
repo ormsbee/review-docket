@@ -212,6 +212,22 @@ def test_hiding_explanations_is_remembered_by_the_browser_and_said_before_the_li
 # ------------------------------------------------------ the terminal's page
 
 TERMINAL_SCRIPT = (STATIC / "terminal.js").read_text()
+TEMPLATES = STATIC.parent / "templates"
+DICTIONARIES = STATIC.parent / "dictionaries"
+
+
+def test_no_search_box_is_checked_for_spelling():
+    """What is typed in one is names, of people and repositories and branches: each would be underlined."""
+    boxes = [box for page in TEMPLATES.glob("*.html") for box in re.findall(r'<input[^>]*type="search"[^>]*>', page.read_text())]
+    assert len(boxes) >= 4 and all('spellcheck="false"' in box for box in boxes), boxes
+
+
+def test_the_dictionary_comes_with_its_license():
+    assert (DICTIONARIES / "en-US.bdic").read_bytes()[:4] == b"BDic"           # the form that Qt's web view reads
+    said = (DICTIONARIES / "LICENSE-en-US.txt").read_text()
+    assert "Copyright 2000-2018 by Kevin Atkinson" in said and "Permission to use, copy, modify, distribute and sell" in said
+
+
 VENDOR = STATIC / "vendor" / "xterm"
 
 

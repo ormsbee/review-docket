@@ -2588,6 +2588,94 @@ def test_typing_a_bookmarks_name_in_any_address_offers_it_and_enter_goes_there(q
         del guard
 
 
+def typing_in_a_box(window, words: str):
+    """A tab of your own with one big text box in it, `words` typed there, and a way to ask what a right click would offer
+    so far along it: the misspelled word there, if there is one, and the menu, which is made but not opened."""
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+
+    window.activateWindow()
+    window.show_row("PR1")
+    view = window.new_tab()
+    loaded, asked = [], []
+    view.loadFinished.connect(loaded.append)
+    view.setHtml('<body style="margin: 0"><textarea style="font: 40px monospace; width: 900px; height: 200px; padding: 0; border: 0">')
+    assert wait_for(lambda: loaded and view.focusProxy() is not None)
+    view.setFocus()
+    view.page().runJavaScript("document.querySelector('textarea').focus()")
+    QTest.qWait(100)
+    QTest.keyClicks(view.focusProxy(), words)
+    view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+    view.customContextMenuRequested.connect(lambda _at: asked.append((view.lastContextMenuRequest().misspelledWord(), view.menu())))
+
+    def at(x: int, picked: int = 0):
+        asked.clear()
+        if picked:                                  # as many letters from the start, as a double click picks out a word
+            view.page().runJavaScript(f"document.querySelector('textarea').setSelectionRange(0, {picked})")
+            QTest.qWait(50)
+        QTest.mouseClick(view.focusProxy(), Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, QPoint(x, 25))
+        assert wait_for(lambda: asked)
+        return asked[0]
+
+    return view, at
+
+
+def menu_words(menu) -> list[str]:
+    return [action.text() for action in menu.actions()]
+
+
+@needs_qt
+def test_misspelled_words_in_a_pages_text_box_are_found_and_a_right_click_offers_corrections(qt, tmp_path):
+    window = a_shown_window(qt, tmp_path)
+    try:
+        _view, at = typing_in_a_box(window, "mispeled words ")
+        # Each is checked a moment after it is typed.
+        assert wait_for(lambda: at(60)[0] == "mispeled")
+        menu = menu_words(at(60)[1])
+        assert menu[0] == "misspelled" and menu.index("Add “mispeled” to your dictionary") == menu.index("") - 1    # after the corrections
+        word, menu = at(270)
+        assert word == "" and not any("dictionary" in item for item in menu_words(menu)) and "misspelled" not in menu_words(menu)
+    finally:
+        window.close()
+        window.release()
+
+
+@needs_qt
+def test_a_word_is_added_to_your_dictionary_from_the_menu_and_taken_back_and_the_open_page_goes_by_it(qt, tmp_path):
+    window = a_shown_window(qt, tmp_path)
+    try:
+        _view, at = typing_in_a_box(window, "Xqblock mispeled ")
+        assert wait_for(lambda: at(60)[0] == "Xqblock")
+
+        def item(menu, start: str):
+            return next(action for action in menu.actions() if action.text().startswith(start))
+
+        item(at(60)[1], "Add “Xqblock”").trigger()
+        assert window.words.words() == ["Xqblock"] and "Xqblock" in (tmp_path / "words.txt").read_text()
+        # The page is not typed in again: what it had underlined is right now, and the other word is still wrong.
+        assert wait_for(lambda: at(60)[0] == "") and at(260)[0] == "mispeled"
+        # Pick it out, and the menu offers to take it back.
+        assert wait_for(lambda: any("dictionary" in words for words in menu_words(at(60, picked=7)[1])))
+        item(at(60, picked=7)[1], "Remove “Xqblock”").trigger()
+        assert window.words.words() == []
+        assert wait_for(lambda: at(60)[0] == "Xqblock")
+    finally:
+        window.close()
+        window.release()
+
+
+@needs_qt
+def test_your_words_are_right_from_the_start_in_the_next_window(qt, tmp_path):
+    (tmp_path / "words.txt").write_text("Xqblock\n")
+    window = a_shown_window(qt, tmp_path)
+    try:
+        _view, at = typing_in_a_box(window, "Xqblock's mispeled ")
+        assert wait_for(lambda: at(300)[0] == "mispeled") and at(60)[0] == ""
+    finally:
+        window.close()
+        window.release()
+
+
 @needs_qt
 def test_ctrl_d_bookmarks_the_page_you_are_in_and_is_nothing_elsewhere(qt, tmp_path):
     from PySide6.QtCore import Qt

@@ -3,9 +3,10 @@ name = "review-docket"
 version = "0.1.0"
 description = "Track pull requests through the review cycle, with their epics, stacks, and Claude review sessions."
 readme = "README.md"
-# Review Docket's own code is Apache-2.0; the xterm.js it ships in static/vendor/xterm/ is MIT.
-license = "Apache-2.0 AND MIT"
-license-files = ["LICENSE", "src/review_docket/static/vendor/xterm/LICENSE*"]
+# Review Docket's own code is Apache-2.0; the xterm.js it ships in static/vendor/xterm/ is MIT; and the word list in
+# dictionaries/ is under SCOWL's license, in the file beside it.
+license = "Apache-2.0 AND MIT AND LicenseRef-SCOWL"
+license-files = ["LICENSE", "src/review_docket/static/vendor/xterm/LICENSE*", "src/review_docket/dictionaries/LICENSE*"]
 authors = [{ name = "David Ormsbee" }]
 requires-python = ">=3.11"
 classifiers = [

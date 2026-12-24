@@ -58,6 +58,7 @@ from __future__ import annotations
 import itertools
 import json
 import math
+import os
 import re
 import sys
 import time
@@ -130,10 +131,26 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid
 
-from . import launcher
+from . import launcher, spelling
 from .bookmarks import NAME_LONGEST, Bookmark, Bookmarks, is_web_page, tidy
 
 APP_NAME = "Review Docket"
+# Has a page check the spelling in the box you are typing in again, now that the dictionaries have changed: its words keep
+# the underlines they have until they are typed in. Turning the check off and on again for the box does it. What the page
+# itself says of the box, if anything, is put back.
+CHECK_AGAIN = """(() => {
+  let box = document.activeElement;
+  while (box?.shadowRoot?.activeElement) box = box.shadowRoot.activeElement;
+  if (!box || !(box.isContentEditable || box.matches("textarea, input")) || !box.spellcheck) return;
+  const said = box.getAttribute("spellcheck");
+  box.spellcheck = false;
+  box.spellcheck = true;
+  if (said === null) box.removeAttribute("spellcheck");
+  else box.setAttribute("spellcheck", said);
+})();"""
+# How long after the dictionaries change, in milliseconds, the pages check again: once they will have been read, and once
+# more in case the computer was busy.
+CHECK_AGAIN_AFTER = (300, 1_500)
 LIST_SHARE = 0.42          # how much of the window the list takes until the divider is moved
 KEEP_OPEN = 20             # how many pull requests keep their panes, unless the configuration says otherwise
 KEPT_LAYOUTS = 400         # how many pull requests' layouts, and GitHub pages, are remembered from one run to the next
@@ -605,6 +622,26 @@ class ChangeHeard(QWebEngineUrlRequestInterceptor):
             # The page's address as it is now, even just after the page changed it itself: the pane's own
             # address catches up with that a moment later.
             self._heard(info.firstPartyUrl().toString())
+
+
+class Pane(QWebEngineView):
+    """A pane's view. Its right-click menu is Qt's own, corrections for a misspelled word and all, with what `more` adds
+    to it: see DocketWindow.add_to_menu."""
+
+    def __init__(self, more) -> None:
+        super().__init__()
+        self._more = more
+
+    def menu(self):
+        """The menu for what was just clicked."""
+        made = self.createStandardContextMenu()
+        self._more(self, made)
+        return made
+
+    def contextMenuEvent(self, event) -> None:  # noqa: N802 (Qt's naming)
+        made = self.menu()
+        made.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        made.popup(event.globalPos())
 
 
 class GitHubPage(QWebEnginePage):
@@ -2366,10 +2403,18 @@ class DocketWindow(QMainWindow):
         self._highlight = self._accents["accent"] if self._accents else "palette(highlight)"
 
         # One browser profile for every view, kept with the rest of this machine's data.
+        self.words = spelling.OwnWords(data_dir / "words.txt")
+        # The dictionaries are there before the first profile is made: Qt has no spellcheck at all if it then finds none.
+        self._dictionaries = _dictionary_folder(data_dir)
+        dictionaries = spelling.fill(self._dictionaries, self.words.words())
         self.profile = QWebEngineProfile("review-docket", self)
         self.profile.setPersistentStoragePath(str(data_dir / "desktop" / "profile"))
         self.profile.setCachePath(str(data_dir / "desktop" / "cache"))
         self.profile.setPersistentCookiesPolicy(QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies)
+        # Words misspelled in the pages' text fields are underlined as you type, and a right click on one lists corrections.
+        # Nothing typed leaves this machine for it. This comes last: a new storage path turns it off again.
+        self.profile.setSpellCheckLanguages(dictionaries)
+        self.profile.setSpellCheckEnabled(bool(dictionaries))
 
         # The panes, least recently shown first: one for each panel that has been seen, and one for
         # odds and ends. Each panel has a stack of its own, holding that kind of pane for every pull
@@ -2649,7 +2694,7 @@ class DocketWindow(QMainWindow):
         """
         view = self.panes.get(key)
         if view is None:
-            view = QWebEngineView()
+            view = Pane(self.add_to_menu)
             if side == "github":
                 page = GitHubPage(
                     self.profile, view, heard=self.heard_change, opens=lambda kind, view=view: self.open_tab_from(view, kind)
@@ -3896,6 +3941,51 @@ class DocketWindow(QMainWindow):
     def _still_ours(self, view: QWebEngineView) -> bool:
         """Whether `view` is still one of this window's: the list, or a pane it keeps, not one it has let go of."""
         return isValid(view) and (view is self.list or any(kept is view for kept in self.panes.values()))
+
+    # ----------------------------------------------------- spelling
+
+    def _read_dictionaries(self) -> None:
+        """Write your words out as a dictionary, and have the pages check against it and the English one from here on.
+
+        Chromium reads the dictionaries when the list of them changes, and only then: so it is first given none of yours.
+        """
+        there = spelling.fill(self._dictionaries, self.words.words())
+        self.profile.setSpellCheckLanguages(there[:1])
+        self.profile.setSpellCheckLanguages(there)
+
+    def add_to_menu(self, view: QWebEngineView, menu) -> None:
+        """Add to a pane's right-click menu: for a misspelled word, after the corrections, to have it be right from now on;
+        and for a word of yours that is picked out, to take it back."""
+        asked = view.lastContextMenuRequest()
+        if asked is None:
+            return
+        wrong, picked = asked.misspelledWord(), asked.selectedText().strip()
+        if spelling.a_word(wrong):
+            says, does = f"Add \u201c{wrong}\u201d to your dictionary", lambda: self.words.add(wrong)
+        elif picked in self.words.words():
+            says, does = f"Remove \u201c{picked}\u201d from your dictionary", lambda: self.words.remove(picked)
+        else:
+            return
+        teach = QAction(says.replace("&", "&&"), menu)          # one & would be a key to press
+        teach.triggered.connect(lambda _checked=False: self._teach(does))
+        after_corrections = next((each for each in menu.actions() if each.isSeparator()), None) if asked.spellCheckerSuggestions() else None
+        first = after_corrections or next(iter(menu.actions()), None)
+        menu.insertAction(first, teach)
+        if after_corrections is None and first is not None:
+            menu.insertSeparator(first)
+
+    def _teach(self, change) -> None:
+        """Change your words, and have every page that is open go by them."""
+        change()
+        self._read_dictionaries()
+        for after in CHECK_AGAIN_AFTER:
+            QTimer.singleShot(after, self, self._check_again)
+
+    def _check_again(self) -> None:
+        if not self._released:
+            for view in self.panes.values():
+                if view.property("side") in ("github", "notes"):
+                    view.page().runJavaScript(CHECK_AGAIN, QWebEngineScript.ScriptWorldId.ApplicationWorld)
 
     # ------------------------------------------- while a page comes in
 
@@ -5237,6 +5327,19 @@ class DocketWindow(QMainWindow):
         # Then the profile, with everything it holds open: its cookies, its cache, its browser's own processes.
         self.profile.deleteLater()
         QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
+
+
+def _dictionary_folder(data_dir: Path) -> Path:
+    """The folder Qt looks for dictionaries in. It is told only this way, and asks once in the life of the program: a window
+    opened later in it, as in the tests, shares the first one's."""
+    global _dictionaries_in
+    if _dictionaries_in is None:
+        _dictionaries_in = data_dir / "desktop" / "dictionaries"
+        os.environ["QTWEBENGINE_DICTIONARIES_PATH"] = str(_dictionaries_in)
+    return _dictionaries_in
+
+
+_dictionaries_in: Path | None = None
 
 
 def name_this_app() -> None:
