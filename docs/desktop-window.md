@@ -208,7 +208,7 @@ its conversation, say, or the issue it fixes, or a page of documentation. They a
 like the others, so you can drag one beside GitHub, or anywhere else.
 
 - **The plus after the last tab of a place opens one there**, blank, with the keyboard in
-  its address to type where to go. Its Home goes to the pull request's own page. **Ctrl+T**
+  its address to type where to go, over a list of your [bookmarks](#bookmarks). Its Home goes to the pull request's own page. **Ctrl+T**
   does the same in the place you are in, or with the keyboard in the list, in the place of
   the panel in front. In a terminal, Ctrl+T is Claude Code's.
 - **A link you ask to open in a new tab opens in one**, as the last tab of the place you
@@ -226,7 +226,8 @@ like the others, so you can drag one beside GitHub, or anywhere else.
 - **Each is named for the page it is on.** A page of the pull request goes by GitHub's own
   name for it, such as "Files changed" or "Checks". Another issue or pull request goes by
   its number, such as "Issue #88", with its repository's name when that is not this one's.
-  A file goes by its name, and a page of another site by the site. Rest the pointer on the
+  A file goes by its name, and a page of another site by the site, or by your
+  [bookmark](#bookmarks) for it. Rest the pointer on the
   tab for the page's whole title.
 - **Double-click a tab to name it yourself.** Its name becomes a box, with the name picked
   out to type over. Enter keeps what you typed, and so does clicking anywhere else; Escape
@@ -247,6 +248,34 @@ like the others, so you can drag one beside GitHub, or anywhere else.
   only once you see it. A tab left blank, on no page, is not kept. Each is a live page, as a
   GitHub panel is, and goes with its pull request's other panes when those are closed to make
   room (see `keep_open` above).
+
+## Bookmarks
+
+Bookmarks are for the pages you go back to from any pull request, such as your local LMS and
+Studio, or a wiki. There is one list, the same for every pull request and every browser
+panel, in alphabetical order.
+
+- **The star at the end of the address bookmarks the page**, in the GitHub panel or a tab of
+  your own, and so does **Ctrl+D** (⌘D on a Mac) while the keyboard is in the panel. A box
+  opens under it with a name for the page, picked out to type over: Enter adds the bookmark,
+  and Escape, or going anywhere else, does not. In a terminal, Ctrl+D is Claude Code's.
+- **A new tab lists them.** Open one with the plus or Ctrl+T, then choose a bookmark to go
+  there. From the keyboard, press the down arrow to reach the list, the arrows to move in it,
+  and Enter.
+- **Type the start of a bookmark's name in any address** and it is offered just below: `st`
+  finds Studio, and so does the start of any other word in a name. Enter goes to the one picked out,
+  and the arrows pick another. If what you typed looks like an address, with a dot, a colon,
+  or a slash in it, Enter goes to that instead, unless you pick a bookmark.
+- **To rename or remove one**, rest the pointer on it in a new tab's list, and choose its
+  pencil or its cross. Or go to its page, where the star is filled in, and choose the star.
+  A bookmark's address cannot be changed: remove it, and add the page it should have.
+- **A tab goes by its bookmark's name** on the bookmarked page, and on the rest of its site
+  too, so that your LMS is "LMS" wherever you are in it. With several bookmarks on one site,
+  a tab goes by the one whose page it is on or under. On GitHub, whose pages have names of
+  their own, only the bookmarked page itself does. A name you gave the tab comes first.
+
+They are kept in `bookmarks.json` in `data_dir`, on this machine only. Deleting `desktop/`
+there to sign out of GitHub leaves them.
 
 ## How it runs
 
@@ -315,6 +344,7 @@ on Linux; see [Setup](../README.md#setup).)
   grayed for a tab alone in its place. Find and Open Location
   show their keys only while the keyboard is in the GitHub panel or a tab of your own, where
   those keys work.
+- **Bookmark Page… (⌘D)** is in the Go menu, and works where Find does.
 - **Settings… (⌘,)**, in the Review Docket menu, opens your configuration file in your text
   editor. Review Docket reads it as it starts, so what you change takes effect when you next
   open the window.

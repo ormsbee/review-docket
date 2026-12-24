@@ -82,6 +82,7 @@ from PySide6.QtCore import (
     Qt,
     QTimer,
     QUrl,
+    Signal,
     qUncompress,
 )
 from PySide6.QtGui import (
@@ -115,6 +116,8 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QProgressBar,
+    QPushButton,
+    QScrollArea,
     QSizePolicy,
     QSplitter,
     QStackedWidget,
@@ -128,6 +131,7 @@ from PySide6.QtWidgets import (
 from shiboken6 import isValid
 
 from . import launcher
+from .bookmarks import NAME_LONGEST, Bookmark, Bookmarks, is_web_page, tidy
 
 APP_NAME = "Review Docket"
 LIST_SHARE = 0.42          # how much of the window the list takes until the divider is moved
@@ -151,6 +155,7 @@ LINUX_KEYS = {
     "close tab": ("Ctrl+W",),              # a browser's: a tab of your own, as its cross closes it
     "find": ("Ctrl+F",),
     "address": ("Ctrl+L",),
+    "bookmark": ("Ctrl+D",),
     "list": ("F9",),
     "close panels": ("Shift+F9",),         # the list's key, for the other side of the window
     "new tab": ("Ctrl+T",),
@@ -203,6 +208,10 @@ SYMBOLS = {
     "next": "chevron.down",
     "closer": "xmark",
     "outside": "arrow.up.forward.app",
+    "star": "star",
+    "starred": "star.fill",
+    "rename": "pencil",
+    "remove": "xmark",
 }
 # The GitHub strip's sizes: the pictures on its buttons, the padding round them, the height of the address inside its
 # ring, and how round both are. Chrome's on Linux; on a Mac, Safari's smaller pictures, in a box 28 high.
@@ -210,6 +219,7 @@ STRIP_SIZES = {
     "linux": {"icon": 20, "padding": 5, "field": 26, "round": 15},
     "mac": {"icon": 16, "padding": 6, "field": 24, "round": 14},
 }
+ADDRESS_MARGINS = (6, 4)   # pixels of the strip left clear before the address's pill and after it
 # What a page "goes" to when it wants something of this window; see DocketWindow.answer.
 SHELL = "/shell/"
 ROW_PATH = "/shell/row"            # show a pull request beside the list, with one of its panels in front
@@ -410,13 +420,10 @@ def may_show(url: str, base: str) -> bool:
 def to_reopen(url: str, base: str) -> bool:
     """Say whether a GitHub panel left on `url` should open on it again once its pane is gone: any web page but one
     of this app's, such as the one that sends the pane on to its pull request, which is passed through on the way.
-    Not an address with a name and password in it either, which an address typed in the strip may not have.
+    Not an address with a name and password in it either, which an address typed in the strip may not have. The same
+    pages are the ones that can be bookmarked.
     """
-    there = urlparse(url)
-    return (
-        0 < len(url) <= 8000 and there.scheme in ("http", "https") and bool(there.hostname)
-        and not (there.username or there.password) and not same_site(url, base)
-    )
+    return is_web_page(url) and not same_site(url, base)
 
 
 def typed_address(text: str) -> str | None:
@@ -706,13 +713,61 @@ class AddressBox(QLineEdit):
     passes over. Enter goes to what you typed, and Escape puts the page's own address back. While you
     type, the page's comings and goings do not overwrite what you typed; leave the box without pressing
     Enter and the page's own address comes back.
+
+    At its end is a star for the page you are on, filled in once it is bookmarked: it opens the box that names the
+    bookmark (see BookmarkBox). It goes while you type, since what is typed is not yet a page.
     """
+
+    stepped = Signal(int)                  # the down arrow, as 1, or the up arrow, as -1: the box has only one line
+    put_back = Signal()                    # what was typed has given way to the page's own address
 
     def __init__(self, go, parent=None) -> None:
         super().__init__(parent)
         self._page_address = ""            # where the page is, as the box last heard
         self._pick_all = False             # set by a click that brought the keyboard here: see mouseReleaseEvent
         self.returnPressed.connect(go)
+        self._marked: bool | None = None   # whether the page is bookmarked; None for no page that could be
+        self._stars: dict[bool, QIcon] = {}
+        self.star = QToolButton(self)
+        self.star.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.star.setCursor(Qt.CursorShape.ArrowCursor)       # not the text cursor of the box around it
+        self.star.hide()
+        self.textChanged.connect(lambda _text: self._show_star())
+
+    def restyle(self, words: QColor, stars: dict[bool, QIcon]) -> None:
+        """Draw the star, a circle showing behind it under the pointer, as behind the strip's buttons."""
+        tint = f"{words.red()}, {words.green()}, {words.blue()}"
+        side = STRIP_SIZES["mac" if MAC else "linux"]["field"] - 2
+        self._stars = stars
+        self.star.setFixedSize(side, side)
+        self.star.setIconSize(QSize(side - 6, side - 6))
+        self.star.setStyleSheet(
+            f"QToolButton {{ border: 0; border-radius: {side // 2}px; padding: 0; margin: 0; background: transparent; }}"
+            f"QToolButton:hover {{ background: rgba({tint}, 0.09); }}"
+            f"QToolButton:pressed {{ background: rgba({tint}, 0.16); }}"
+        )
+        self._show_star()
+
+    def mark(self, marked: bool | None) -> None:
+        """Have the star say whether the page is bookmarked. None for no page, or one that cannot be: there is no star."""
+        self._marked = marked
+        self._show_star()
+
+    def _show_star(self) -> None:
+        shown = self._marked is not None and not self.isModified()
+        if shown:
+            self.star.setIcon(self._stars.get(self._marked, QIcon()))
+            words = "Rename or remove this page's bookmark" if self._marked else "Bookmark this page"
+            self.star.setToolTip(f"{words} ({key_names(keys_for('bookmark'))})")
+            self.star.setAccessibleName(words)
+        if self.star.isHidden() == shown:
+            self.star.setVisible(shown)
+            self.setTextMargins(0, 0, self.star.width() - 4 if shown else 0, 0)     # the address stops short of it
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 (Qt's naming)
+        super().resizeEvent(event)
+        side = self.star.width()
+        self.star.move(self.width() - ADDRESS_MARGINS[1] - 3 - side, (self.height() - side) // 2)
 
     def show_address(self, address: str) -> None:
         """Have the box say where the page is, unless you are typing another address there."""
@@ -728,6 +783,7 @@ class AddressBox(QLineEdit):
         self.setText(self._shown())            # which also has it count as not typed in
         self.setCursorPosition(0)              # show the start of a long address, not its tail
         self.setToolTip(self._page_address)
+        self.put_back.emit()
 
     def _shown(self) -> str:
         """The address as the box says it: on a Mac while you are not in it, as Safari does, without https://."""
@@ -759,6 +815,9 @@ class AddressBox(QLineEdit):
         if event.key() == Qt.Key.Key_Escape and event.modifiers() == Qt.KeyboardModifier.NoModifier:
             self._put_back()
             self.selectAll()
+            return
+        if event.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down):
+            self.stepped.emit(1 if event.key() == Qt.Key.Key_Down else -1)
             return
         super().keyPressEvent(event)
 
@@ -925,6 +984,506 @@ class FindBar(QFrame):
         return False
 
 
+class BookmarkBox(QFrame):
+    """Where you name a bookmark: a box under the star at the end of a browser panel's address, over its page.
+
+    For a page with no bookmark it adds one, by the name it is offered or another you type; for one that has a
+    bookmark, it changes the name, or removes the bookmark. Enter is its last button, and Escape its Cancel. Going
+    anywhere else, or the page moving on, closes it with nothing changed. It floats, as the find box does.
+    """
+
+    WIDTH = 330
+    MARGIN = 8             # from the edges of the page, in a panel too narrow for the whole of it
+
+    def __init__(self, bookmarks: Bookmarks, address: AddressBox, over: QWidget, parent: QWidget) -> None:
+        super().__init__(parent)
+        self._bookmarks = bookmarks
+        self._address = address                          # the strip's, whose star it is under
+        self._over = over
+        self._back_to: QWidget | None = None             # the pane the keyboard goes back to
+        self.page = ""                                   # the address of the page it names while it is open
+        self.setObjectName("bookmark")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        column = QVBoxLayout(self)
+        column.setContentsMargins(16, 14, 16, 14)
+        column.setSpacing(0)
+        self.heading = QLabel()
+        self.heading.setObjectName("heading")
+        column.addWidget(self.heading)
+        column.addSpacing(10)
+        label = QLabel("Name")
+        column.addWidget(label)
+        column.addSpacing(4)
+        self.field = QLineEdit()
+        self.field.setMaxLength(NAME_LONGEST)
+        self.field.setAccessibleName("Name of this bookmark")
+        self.field.returnPressed.connect(self.keep)
+        label.setBuddy(self.field)
+        column.addWidget(self.field)
+        column.addSpacing(8)
+        self.where = Elided()
+        self.where.setObjectName("where")
+        column.addWidget(self.where)
+        column.addSpacing(14)
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        self.remover = self._button("Remove", self._remove)
+        self.canceler = self._button("Cancel", self.close_box)
+        self.keeper = self._button("Add", self.keep)
+        self.keeper.setObjectName("keep")
+        row.addWidget(self.remover)
+        row.addStretch(1)
+        row.addWidget(self.canceler)
+        row.addWidget(self.keeper)
+        column.addLayout(row)
+        over.installEventFilter(self)                    # to stay under the star as the panel changes size
+        self.hide()
+
+    def _button(self, text: str, run) -> QPushButton:
+        button = QPushButton(text)
+        button.setAutoDefault(True)                      # Enter presses the one the keyboard is on
+        button.clicked.connect(lambda _checked=False: run())
+        return button
+
+    def restyle(self, words: QColor, highlight: str) -> None:
+        """Draw the box in the window's colors. Done again when the desktop goes from light to dark."""
+        tint = f"{words.red()}, {words.green()}, {words.blue()}"
+        self.setStyleSheet(
+            "#bookmark { background: palette(window); border: 1px solid palette(mid); border-radius: 8px; }"
+            "#bookmark #heading { font-weight: 700; }"
+            f"#bookmark #where {{ color: rgba({tint}, 0.7); }}"
+            f"#bookmark QLineEdit {{ border: 1px solid rgba({tint}, 0.3); border-radius: 5px; padding: 5px 8px; background: palette(base); }}"
+            f"#bookmark QLineEdit:focus {{ border-color: {highlight}; }}"
+            f"#bookmark QPushButton {{ border: 1px solid transparent; border-radius: 5px; padding: 5px 13px; background: rgba({tint}, 0.1); }}"
+            f"#bookmark QPushButton:hover {{ background: rgba({tint}, 0.16); }}"
+            f"#bookmark QPushButton:pressed {{ background: rgba({tint}, 0.24); }}"
+            f"#bookmark QPushButton:focus {{ border-color: {highlight}; }}"
+            f"#bookmark #keep {{ background: {highlight}; color: palette(highlighted-text); font-weight: 600; }}"
+            "#bookmark #keep:focus { border-color: palette(window-text); }"
+        )
+
+    def open_on(self, page: str, offered: str, back_to: QWidget) -> None:
+        """Open the box for the page at `page`, the keyboard in its name, all of it picked out to type another over it.
+
+        `offered` is the name for a page that has no bookmark yet. A name left empty is the one the box opened with,
+        which it then says faintly. The keyboard goes back to `back_to` once it closes.
+        """
+        kept = self._bookmarks.at(page)
+        name = tidy(kept.name if kept is not None else offered)
+        self.page, self._back_to = page, back_to
+        self.heading.setText("Bookmark" if kept is not None else "Bookmark this page")
+        self.field.setText(name)
+        self.field.setPlaceholderText(name)
+        self.where.setText(page.split("://", 1)[-1].rstrip("/"))
+        self.where.setToolTip(page)
+        self.remover.setVisible(kept is not None)
+        self.keeper.setText("Save" if kept is not None else "Add")
+        self.place()
+        self.show()
+        self.raise_()
+        self.field.setFocus(Qt.FocusReason.ShortcutFocusReason)
+        self.field.selectAll()
+
+    def keep(self) -> None:
+        page, name = self.page, tidy(self.field.text()) or self.field.placeholderText()
+        self.close_box()
+        self._bookmarks.put(page, name)
+
+    def _remove(self) -> None:
+        page = self.page
+        self.close_box()
+        self._bookmarks.remove(page)
+
+    def close_box(self) -> None:
+        """Close the box with nothing changed. The keyboard, if it was in the box, goes back to the page."""
+        focused = QApplication.focusWidget()
+        self.page = ""                                   # closed from here on: see focus_moved
+        if focused is not None and self.isAncestorOf(focused):
+            # Before the box is hidden, as for the find box: see FindBar.close_find.
+            if self._back_to is not None and isValid(self._back_to):
+                self._back_to.setFocus()
+            else:
+                focused.clearFocus()
+        self.hide()
+
+    def focus_moved(self, now: QWidget | None) -> None:
+        """The keyboard has gone to `now`: outside the box, it closes. None is another window's, for a while."""
+        if self.page and now is not None and not self.isAncestorOf(now):
+            self.close_box()
+
+    def place(self) -> None:
+        """Keep under the star, its right edge at the address's, as wide as it likes to be where there is the room for it."""
+        room = self._over.geometry()                     # in the panel's terms, as the box is
+        edge = self._address.mapTo(self.parentWidget(), QPoint(self._address.width() - ADDRESS_MARGINS[1], 0)).x()
+        width = max(min(self.WIDTH, room.width() - 2 * self.MARGIN), self.minimumSizeHint().width())
+        left = max(min(edge, room.right() + 1 - self.MARGIN) - width, room.left() + self.MARGIN)
+        self.setGeometry(left, room.top() + 4, width, self.sizeHint().height())
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802 (Qt's naming)
+        if event.key() == Qt.Key.Key_Escape:
+            self.close_box()
+            return
+        super().keyPressEvent(event)
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if watched is self._over and event.type() in (QEvent.Type.Resize, QEvent.Type.Move) and not self.isHidden():
+            self.place()
+        return False
+
+
+class BookmarkRow(QPushButton):
+    """A bookmark to choose: its name, then where it goes. In a blank tab's list it has two buttons of its own at its end,
+    to rename it and to remove it, there while the pointer or the keyboard is on the row."""
+
+    def __init__(self, bookmark: Bookmark, run, *, star: bool = False, rename=None, remove=None) -> None:
+        super().__init__()
+        self.bookmark = bookmark
+        self.setAccessibleName(f"{bookmark.name}, {bookmark.address}")
+        self.setToolTip(bookmark.address)
+        self.clicked.connect(lambda _checked=False: run(bookmark))
+        row = QHBoxLayout(self)
+        row.setContentsMargins(12, 4, 6, 4)
+        row.setSpacing(12)
+        self.star = QLabel() if star else None
+        if self.star is not None:
+            row.addWidget(self.star)
+        self.name = QLabel(bookmark.name)
+        self.name.setTextFormat(Qt.TextFormat.PlainText)
+        self.name.setObjectName("name")
+        row.addWidget(self.name)
+        self.where = Elided()
+        self.where.setObjectName("where")
+        self.where.setText(bookmark.address.split("://", 1)[-1].rstrip("/"))
+        row.addWidget(self.where, 1)
+        for words in (self.star, self.name, self.where):
+            if words is not None:
+                words.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)      # the row is what is chosen
+        self.tools: list[QToolButton] = []
+        beside = QHBoxLayout()
+        beside.setSpacing(2)
+        row.addLayout(beside)
+        for what, tip, does in (("rename", "Rename", rename), ("remove", "Remove", remove)):
+            if does is None:
+                continue
+            tool = QToolButton()
+            tool.setObjectName(what)
+            tool.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+            tool.setCursor(Qt.CursorShape.ArrowCursor)
+            tool.setIconSize(QSize(16, 16))
+            tool.setToolTip(tip)
+            tool.setAccessibleName(f"{tip} {bookmark.name}")
+            tool.clicked.connect(lambda _checked=False, does=does: does(self))
+            tool.installEventFilter(self)
+            room = tool.sizePolicy()
+            room.setRetainSizeWhenHidden(True)           # so that nothing on the row moves as they come and go
+            tool.setSizePolicy(room)
+            tool.hide()
+            beside.addWidget(tool)
+            self.tools.append(tool)
+
+    def sizeHint(self) -> QSize:  # noqa: N802 (Qt's naming)
+        return self.layout().sizeHint()                  # a button's own is for its words, and it has none
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return self.layout().minimumSize()
+
+    def show_tools(self) -> None:
+        """Show the row's buttons while the pointer is on it, or the keyboard, or while the keyboard is on one of them."""
+        focused = QApplication.focusWidget()
+        wanted = self.underMouse() or focused is self or focused in self.tools
+        for tool in self.tools:
+            tool.setVisible(wanted)
+
+    def enterEvent(self, event) -> None:  # noqa: N802
+        super().enterEvent(event)
+        self.show_tools()
+
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        super().leaveEvent(event)
+        self.show_tools()
+
+    def focusInEvent(self, event) -> None:  # noqa: N802
+        super().focusInEvent(event)
+        self.show_tools()
+
+    def focusOutEvent(self, event) -> None:  # noqa: N802
+        super().focusOutEvent(event)
+        self.show_tools()
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.click()
+            return
+        if event.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down):
+            event.ignore()                               # the list's, to go from row to row
+            return
+        super().keyPressEvent(event)
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if event.type() in (QEvent.Type.FocusIn, QEvent.Type.FocusOut):
+            self.show_tools()
+        return False
+
+
+class BookmarkMatches(QFrame):
+    """The bookmarks that what you are typing in an address may mean, by name, in a list just under it.
+
+    The first is picked, for Enter to go to, and the arrows pick another; but not while what is typed looks like an
+    address itself, which Enter then goes to unless you pick one. The keyboard stays in the address throughout.
+    """
+
+    def __init__(self, address: AddressBox, over: QWidget, parent: QWidget, go) -> None:
+        super().__init__(parent)
+        self._address = address
+        self._over = over
+        self._go = go
+        self._star = QPixmap()
+        self.rows: list[BookmarkRow] = []
+        self.at = -1                                     # which of the rows is picked; -1 for none
+        self.setObjectName("matches")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self._column = QVBoxLayout(self)
+        self._column.setContentsMargins(5, 5, 5, 5)
+        self._column.setSpacing(0)
+        over.installEventFilter(self)
+        self.hide()
+
+    def restyle(self, words: QColor, star: QIcon) -> None:
+        tint = f"{words.red()}, {words.green()}, {words.blue()}"
+        self._star = star.pixmap(QSize(16, 16), self.devicePixelRatioF())
+        self.setStyleSheet(
+            "#matches { background: palette(window); border: 1px solid palette(mid); border-radius: 8px; }"
+            "#matches QPushButton { border: 0; border-radius: 5px; min-height: 26px; background: transparent; }"
+            f"#matches QPushButton:hover {{ background: rgba({tint}, 0.09); }}"
+            f'#matches QPushButton[picked="true"] {{ background: rgba({tint}, 0.16); }}'
+            "#matches #name { font-weight: 600; }"
+            f"#matches #where {{ color: rgba({tint}, 0.7); }}"
+        )
+        for row in self.rows:
+            row.star.setPixmap(self._star)
+
+    def offer(self, found: list[Bookmark], typed: str) -> None:
+        """List these for what is typed; with none, the list goes."""
+        for row in self.rows:
+            self._column.removeWidget(row)
+            row.hide()
+            row.deleteLater()
+        self.rows = []
+        for bookmark in found:
+            row = BookmarkRow(bookmark, self._go, star=True)
+            row.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            row.star.setPixmap(self._star)
+            self._column.addWidget(row)
+            row.show()                                   # now, not a moment later as the layout would: a hidden one has no height
+            self.rows.append(row)
+        self._pick(-1 if not found or any(mark in typed for mark in ".:/") else 0)
+        if found:
+            self._place()
+            self.show()
+            self.raise_()
+        else:
+            self.hide()
+
+    def picked(self) -> Bookmark | None:
+        """The one Enter goes to, or None for the address as it is typed."""
+        return self.rows[self.at].bookmark if not self.isHidden() and 0 <= self.at < len(self.rows) else None
+
+    def step(self, by: int) -> None:
+        """Pick the next one down or up, going round by way of none: what is typed, as it is."""
+        self._pick((self.at + 1 + by) % (len(self.rows) + 1) - 1)
+
+    def _pick(self, at: int) -> None:
+        self.at = at
+        for index, row in enumerate(self.rows):
+            row.setProperty("picked", "true" if index == at else "false")
+            row.style().unpolish(row)
+            row.style().polish(row)
+
+    def _place(self) -> None:
+        """Keep under the address, as wide as it is."""
+        before, after = ADDRESS_MARGINS
+        left = self._address.mapTo(self.parentWidget(), QPoint(before, 0)).x()
+        self.setGeometry(left, self._over.geometry().top() + 1, self._address.width() - before - after, self.sizeHint().height())
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802 (Qt's naming)
+        if watched is self._over and event.type() in (QEvent.Type.Resize, QEvent.Type.Move) and not self.isHidden():
+            self._place()
+        return False
+
+
+class BookmarkList(QScrollArea):
+    """Your bookmarks, over the page of a new tab you opened, for as long as it is blank: choose one to go there.
+
+    Each can be renamed in its place, as a tab can, or removed. Down in the empty address comes to the first, the up
+    and down arrows go from one to the next, and up from the first goes back to the address.
+    """
+
+    WIDTH = 520
+
+    def __init__(self, bookmarks: Bookmarks, over: QWidget, parent: QWidget, go, leave) -> None:
+        super().__init__(parent)
+        self._bookmarks = bookmarks
+        self._over = over
+        self._go = go                                    # called with the bookmark chosen
+        self._leave = leave                              # takes the keyboard back to the address
+        self._icons: dict[str, QIcon] = {}
+        self._highlight = ""
+        self.rows: list[BookmarkRow] = []
+        self.setObjectName("bookmarks")
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setWidgetResizable(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)      # its rows take the keyboard, not the room around them
+        within = QWidget()
+        within.setObjectName("within")
+        across = QHBoxLayout(within)
+        across.setContentsMargins(16, 32, 16, 16)
+        across.addStretch(1)
+        middle = QWidget()
+        middle.setMaximumWidth(self.WIDTH)
+        across.addWidget(middle, 1000)                   # all the room there is, up to its width
+        across.addStretch(1)
+        self._column = QVBoxLayout(middle)
+        self._column.setContentsMargins(0, 0, 0, 0)
+        self._column.setSpacing(2)
+        self.heading = QLabel("Bookmarks")
+        self.heading.setObjectName("heading")
+        self._column.addWidget(self.heading)
+        self.none = QLabel(
+            f"You have none yet. To add the page you are on, choose the star at the end of its address, or press {key_names(keys_for('bookmark'))}."
+        )
+        self.none.setObjectName("none")
+        self.none.setWordWrap(True)
+        self._column.addWidget(self.none)
+        self._column.addStretch(1)
+        self.setWidget(within)
+        over.installEventFilter(self)
+        self.fill()
+        self.hide()
+
+    def restyle(self, words: QColor, highlight: str, icons: dict[str, QIcon]) -> None:
+        """Draw the list on the color of this app's own pages. Done again when the desktop goes from light to dark."""
+        tint = f"{words.red()}, {words.green()}, {words.blue()}"
+        self._icons, self._highlight = icons, highlight
+        size = QApplication.font().pointSizeF()
+        self.setStyleSheet(
+            f"#bookmarks, #within {{ background: {BLANK['details']['dark' if _is_dark() else 'light']}; }}"
+            f"#bookmarks #heading, #bookmarks #none {{ color: rgba({tint}, 0.7); padding: 0 11px 6px; }}"
+            f"#bookmarks QPushButton {{ border: 1px solid transparent; border-radius: 5px; min-height: 34px; background: transparent; }}"
+            f"#bookmarks QPushButton:hover {{ background: rgba({tint}, 0.08); }}"
+            f"#bookmarks QPushButton:pressed {{ background: rgba({tint}, 0.14); }}"
+            f"#bookmarks QPushButton:focus {{ border-color: {highlight}; }}"
+            f"#bookmarks #name {{ color: rgb({tint}); font-size: {round(size * 1.12, 1)}pt; font-weight: 600; }}"
+            f"#bookmarks #where {{ color: rgba({tint}, 0.7); }}"
+            f"#bookmarks QToolButton {{ border: 1px solid transparent; border-radius: 4px; padding: 4px; background: transparent; }}"
+            f"#bookmarks QToolButton:hover {{ background: rgba({tint}, 0.12); }}"
+            f"#bookmarks QToolButton:pressed {{ background: rgba({tint}, 0.2); }}"
+            f"#bookmarks QToolButton:focus {{ border-color: {highlight}; }}"
+            f"#bookmarks QLineEdit {{ border: 1px solid {highlight}; border-radius: 3px; padding: 2px 5px; background: palette(base); }}"
+        )
+        self._dress()
+
+    def _dress(self) -> None:
+        """Give each row's buttons their pictures, and the names one width, so that the addresses after them line up."""
+        for row in self.rows:
+            for tool in row.tools:
+                tool.setIcon(self._icons.get(tool.objectName(), QIcon()))
+            row.name.ensurePolished()
+        widest = max((row.name.sizeHint().width() for row in self.rows), default=0)
+        for row in self.rows:
+            row.name.setFixedWidth(min(max(widest, 60), self.WIDTH // 2))
+
+    def fill(self) -> None:
+        """List the bookmarks as they are now. The keyboard, if it was on one, stays with it, wherever a new name has put
+        it, or goes to the one that took its place, or with none left, back to the address."""
+        focused = QApplication.focusWidget()
+        was = next((index for index, row in enumerate(self.rows) if focused is not None and (focused is row or row.isAncestorOf(focused))), None)
+        its_page = self.rows[was].bookmark.address if was is not None else ""
+        gone, self.rows = self.rows, []
+        for bookmark in self._bookmarks:
+            row = BookmarkRow(bookmark, self._go, rename=self.rename, remove=lambda row: self._bookmarks.remove(row.bookmark.address))
+            self._column.insertWidget(1 + len(self.rows), row)          # after the heading, and before the words for none
+            self.rows.append(row)
+        self.none.setVisible(not self.rows)
+        self._dress()
+        if was is not None and self.rows:
+            for row in self.rows:
+                row.show()                                              # a hidden row cannot take the keyboard
+            still = next((row for row in self.rows if row.bookmark.address == its_page), None)
+            still = still or self.rows[min(was, len(self.rows) - 1)]
+            still.setFocus()
+            self.ensureWidgetVisible(still)
+        elif was is not None:
+            self._leave()
+        for row in gone:                                                # once the keyboard is off them
+            self._column.removeWidget(row)
+            row.hide()
+            row.deleteLater()
+
+    def take_keyboard(self) -> bool:
+        """Take the keyboard to the first bookmark, if there is one to take it to."""
+        if self.isHidden() or not self.rows:
+            return False
+        self.rows[0].setFocus()
+        return True
+
+    def rename(self, row: BookmarkRow) -> None:
+        """Have a box take the place of a bookmark's name, to type another over it, as for a tab: see TabNameBox."""
+        if row.findChild(TabNameBox) is not None:
+            return                                       # being named already
+        box = TabNameBox(self._renamed, row)
+        box.setText(row.bookmark.name)
+        box.setPlaceholderText(row.bookmark.name)
+        box.setMaxLength(NAME_LONGEST)
+        box.setAccessibleName(f"Name of the bookmark {row.bookmark.name}")
+        box.setToolTip("Enter keeps this name. Escape leaves it as it was")
+        box.setFont(row.name.font())
+        box.setMinimumWidth(max(row.name.width(), 160))
+        row.layout().insertWidget(row.layout().indexOf(row.name), box)
+        row.name.hide()
+        box.show()
+        box.selectAll()
+        box.setFocus(Qt.FocusReason.OtherFocusReason)
+
+    def _renamed(self, box: TabNameBox, keep: bool) -> None:
+        """Put a bookmark's name back in place of the box it was being named in, or its new one, if `keep`. An empty one is
+        no name: the bookmark keeps the one it had."""
+        row = box.parentWidget()
+        typing_there = box.hasFocus()
+        name = tidy(box.text())
+        if row not in self.rows:
+            return                                       # the list was filled again meanwhile, and the row is on its way out
+        if typing_there:
+            row.setFocus()
+        row.layout().removeWidget(box)
+        box.hide()
+        box.setParent(None)                              # at once, so that it can be named again
+        box.deleteLater()
+        row.name.show()
+        if keep and name:
+            self._bookmarks.put(row.bookmark.address, name)
+
+    def place(self) -> None:
+        self.setGeometry(self._over.geometry())
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802 (Qt's naming)
+        by = {Qt.Key.Key_Down: 1, Qt.Key.Key_Up: -1}.get(event.key())
+        focused = QApplication.focusWidget()
+        at = next((index for index, row in enumerate(self.rows) if focused is row or row.isAncestorOf(focused)), None) if focused else None
+        if by is None or at is None:
+            super().keyPressEvent(event)
+        elif at + by < 0:
+            self._leave()
+        elif at + by < len(self.rows):
+            self.rows[at + by].setFocus()
+            self.ensureWidgetVisible(self.rows[at + by])
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if watched is self._over and event.type() in (QEvent.Type.Resize, QEvent.Type.Move, QEvent.Type.Show):
+            self.place()
+        return super().eventFilter(watched, event)
+
+
 class Overlaid(QObject):
     """Keeps a widget lying along the top edge of another, over the line just above it, as the other moves and changes
     size: on a Mac, the GitHub panel's loading line, over the hairline under its strip (see Browser)."""
@@ -954,14 +1513,21 @@ class Browser(QWidget):
     window's keys for the same act on the browser panel you are in, or were last in: see DocketWindow.browser.
     Ctrl+F finds in the page, in a box over its top right. A line under the strip fills as the page loads.
 
+    The star in the address bookmarks its page. Bookmarks are the same in every panel. A new tab you opened lists them
+    for as long as it is blank, and typing the start of one's name in any panel's address offers it: see BookmarkList
+    and BookmarkMatches.
+
     Qt's web view has no keys or buttons of its own for any of these: in Chrome they belong to the browser around
     the page, not to the page, so each one this window has is one the strip gives it here.
     """
 
-    def __init__(self, panel: str, stack: QStackedWidget, highlight: str, go) -> None:
+    def __init__(self, panel: str, stack: QStackedWidget, highlight: str, go, bookmarks: Bookmarks, may_mark, offered) -> None:
         super().__init__()
         self.panel = panel
         self.stack = stack
+        self.bookmarks = bookmarks
+        self._may_mark = may_mark         # says whether the page at an address is one to bookmark
+        self._offered = offered           # called with this browser, for the name to offer for its page's bookmark
         self._go = go             # called with this browser and the address typed into its strip, to go there
         bar = self.bar = QToolBar()
         bar.setMovable(False)
@@ -1007,8 +1573,15 @@ class Browser(QWidget):
         else:
             layout.addWidget(self.progress)
         layout.addWidget(stack, 1)
-        # Made after the stack, so that it is drawn over it.
+        # Made after the stack, so that they are drawn over it.
+        self.list = BookmarkList(bookmarks, stack, self, self.go_to, self.edit_address)
         self.finder = FindBar(stack, self)
+        self.namer = BookmarkBox(bookmarks, self.address, stack, self)
+        self.matches = BookmarkMatches(self.address, stack, self, self.go_to)
+        self.address.star.clicked.connect(lambda _checked=False: self.bookmark())
+        self.address.textEdited.connect(lambda typed: self.matches.offer(bookmarks.matching(typed), typed))
+        self.address.put_back.connect(self.matches.hide)
+        self.address.stepped.connect(self._stepped)
         stack.currentChanged.connect(lambda _index: self._pane_changed())
 
     def _button(self, text: str, tip: str, command: str | None, run) -> QAction:
@@ -1051,15 +1624,55 @@ class Browser(QWidget):
 
         The pane goes there as it would follow a link: it may be another pull request's page, or not
         GitHub's at all. What is not an address (see typed_address) stays as it was typed, to put right.
+        With a bookmark picked in the list under the address, it goes there instead.
         """
         view = self.view()
+        picked = self.matches.picked()
+        if picked is not None:
+            self.go_to(picked)
+            return
         address = typed_address(self.address.text())
         if view is None or address is None:
             return
+        self._send(view, address)
+
+    def _send(self, view: QWebEngineView, address: str) -> None:
+        self.matches.hide()
         self.address.setModified(False)
         self.address.show_address(address)           # until the page says where it has got to
+        view.setFocus()                              # first, as a blank tab's list goes once the pane is on a page
         view.setUrl(QUrl(address))
-        view.setFocus()
+
+    def go_to(self, bookmark: Bookmark) -> None:
+        """Send the pane to a bookmark's page, and the keyboard with it."""
+        view = self.view()
+        if view is not None:
+            self._send(view, bookmark.address)
+
+    def can_bookmark(self) -> bool:
+        """Whether the pane is on a page to bookmark: any web page but one of this app's."""
+        view = self.view()
+        return view is not None and self._may_mark(view.url().toString())
+
+    def bookmark(self) -> None:
+        """Open the box that names the page's bookmark, as the star and its key ask; or, for the star again, close it."""
+        if self.namer.page:
+            self.namer.close_box()
+        elif self.can_bookmark():
+            self.finder.close_find()                 # which has the same corner of the page
+            self.matches.hide()
+            self.namer.open_on(self.view().url().toString(), self._offered(self), self.view())
+
+    def bookmarks_changed(self) -> None:
+        self.list.fill()
+        self.refresh()
+
+    def _stepped(self, by: int) -> None:
+        """An arrow up or down in the address: through the bookmarks offered under it, or down into a blank tab's list."""
+        if not self.matches.isHidden():
+            self.matches.step(by)
+        elif by > 0:
+            self.list.take_keyboard()
 
     def refresh(self) -> None:
         """Make the strip describe the pane. While there is none, there is nothing to describe."""
@@ -1073,6 +1686,13 @@ class Browser(QWidget):
         url = view.url() if browsing else QUrl()
         self.address.setReadOnly(not browsing)
         self.address.show_address(url.toString() if url.scheme() in ("http", "https") else "")
+        self.address.mark(self.bookmarks.at(url.toString()) is not None if self.can_bookmark() else None)
+        if self.namer.page and self.namer.page != url.toString():
+            self.namer.close_box()                   # the page it was naming has gone
+        blank = browsing and bool(view.property("blank")) and url.isEmpty()
+        if blank != (not self.list.isHidden()):
+            self.list.place()
+            self.list.setVisible(blank)
         self.show_progress()
 
     def show_progress(self) -> None:
@@ -1108,11 +1728,16 @@ class Browser(QWidget):
         self.bar.setIconSize(QSize(size["icon"], size["icon"]))
         self.address.setStyleSheet(
             f"QLineEdit {{ border: 2px solid transparent; border-radius: {round_}px; padding: 0 10px; min-height: {size['field']}px;"
-            f" margin: 0 4px 0 6px; background: rgba({tint}, 0.06); }}"
+            f" margin: 0 {ADDRESS_MARGINS[1]}px 0 {ADDRESS_MARGINS[0]}px; background: rgba({tint}, 0.06); }}"
             f"QLineEdit:focus {{ border-color: {highlight}; background: palette(base); }}"
             "QLineEdit:read-only { background: transparent; }"           # nothing in the panel to send anywhere
         )
         self.finder.restyle(words)
+        marks = _symbols(_bookmarking(words, QApplication.palette().color(QPalette.ColorRole.Highlight)))
+        self.address.restyle(words, {False: marks["star"], True: marks["starred"]})
+        self.namer.restyle(words, highlight)
+        self.matches.restyle(words, marks["starred"])
+        self.list.restyle(words, highlight, marks)
         circle = (
             f"QToolButton {{ border: 0; border-radius: {round_}px; padding: {size['padding']}px; margin: 0 1px;"
             " background: transparent; }"
@@ -1150,7 +1775,8 @@ class TabClicks(QObject):
 
 
 class TabNameBox(QLineEdit):
-    """Where you type a name for a tab of your own, in place of its name on the tab: see DocketWindow.rename_tab.
+    """Where you type a name for a tab of your own, in place of its name on the tab: see DocketWindow.rename_tab. A
+    bookmark in a blank tab's list is renamed in one too: see BookmarkList.rename.
 
     Enter keeps what you typed, and so does going anywhere else: a click on the page, say. Escape leaves
     the name as it was. Either way the box goes, and `done` is told, with the box and whether to keep it.
@@ -1172,6 +1798,7 @@ class TabNameBox(QLineEdit):
             self.finish(False)
             return
         super().keyPressEvent(event)
+        event.accept()              # no key goes on to what the box is on: Enter would choose the bookmark being named
 
     def focusOutEvent(self, event) -> None:  # noqa: N802
         super().focusOutEvent(event)
@@ -1754,6 +2381,9 @@ class DocketWindow(QMainWindow):
         self.row: str | None = None
         self.stacks = {panel: QStackedWidget() for panel in (*PANELS, *EXTRAS)}
         self.blanks = {panel: QWidget() for panel in (*PANELS, *EXTRAS)}
+        # Your bookmarks, the same for every pull request and in every browser panel. They are kept beside the window's own
+        # folder, not in it, so that deleting that folder, which signs you out of GitHub, leaves them.
+        self.bookmarks = Bookmarks(data_dir / "bookmarks.json", self._bookmarks_changed)
         # The browser panels, each with a strip of its own over its stack: GitHub's, and each tab of your own. The
         # window's keys for browsing act on the one you are in, or were last in: see browser.
         self.browsers: dict[str, Browser] = {}
@@ -2527,7 +3157,7 @@ class DocketWindow(QMainWindow):
 
         The tab is the last of `area`, one of the places of its panels; with none, of the place of the panel in
         front. It is blank, on no page, as a browser's new tab is: a page is loaded into it by whatever asked for it,
-        such as a link, or typed into its address. Its Home is its pull request's own page. It comes to the front of
+        such as a link, or typed into its address, or a bookmark chosen from the list it then shows. Its Home is its pull request's own page. It comes to the front of
         its place, and is the one you are in, unless it is opened in the `background`, as a link does that asks for a
         tab behind the one it is in. With `take_keyboard`, the keyboard goes to its address, to type where to go.
         """
@@ -2550,6 +3180,7 @@ class DocketWindow(QMainWindow):
             self._note_places()
         key, home = self._pane_of(row, panel)
         view = self.pane(key, "github", row=row, tab=panel, home=home)
+        view.setProperty("blank", take_keyboard)     # yours to say where it goes: it lists your bookmarks until it is on a page
         self.stacks[panel].setCurrentWidget(view)
         if background:
             self.panes = {key: self.panes.pop(key), **self.panes}   # not yet in front: the least recently shown of all
@@ -2692,12 +3323,12 @@ class DocketWindow(QMainWindow):
                 self._call_tab(panel, address)
 
     def _call_tab(self, panel: str, address: str, title: str = "") -> None:
-        """Give a tab of your own the name tab_name finds for its page, and the page's whole title, or its address, as its
-        tooltip. This app's own way to GitHub, passed through on the way to a pull request, is no page of its own yet."""
+        """Give a tab of your own the name of its page's bookmark (see Bookmarks.name_for), or else the name tab_name finds
+        for its page, and the page's whole title, or its address, as its tooltip. This app's own way to GitHub, passed through on the way to a pull request, is no page of its own yet."""
         if same_site(address, self.base):
             address, title = "", ""
         dock = self.docks[panel]
-        own = tab_name(address, self.addresses.get(self.row or "", ""), title)
+        own = self.bookmarks.name_for(address) or tab_name(address, self.addresses.get(self.row or "", ""), title)
         dock.setProperty("page_name", own)                 # what an empty name goes back to: see rename_tab
         name = self.tab_titles.get(self.row or "", {}).get(panel) or own
         if dock.windowTitle() != name:
@@ -4094,12 +4725,17 @@ class DocketWindow(QMainWindow):
         # keyboard is in it, as the page is all they are for.
         self.find_action = command("Find", "Find in this page", self.open_find, "find")
         self.address_action = command("Address", "Type an address to go to", self.edit_address, "address")
-        self._panel_keys = (self.find_action, self.address_action)
+        # So is Chrome's key for bookmarking the page, as the star in the address does.
+        self.bookmark_action = command("Bookmark", "Bookmark this page", self.bookmark_page, "bookmark")
+        self._panel_keys = (self.find_action, self.address_action, self.bookmark_action)
         self._finding_again: tuple[QAction, ...] = ()       # a Mac's Find Next and the rest: see _mac_menus
 
     def _browser_panel(self, panel: str) -> Browser:
         """A browser panel's content: GitHub's, or a tab of your own. See Browser."""
-        browser = Browser(panel, self.stacks[panel], self._highlight, self._went_typed)
+        browser = Browser(
+            panel, self.stacks[panel], self._highlight, self._went_typed, self.bookmarks,
+            lambda address: to_reopen(address, self.base), self._bookmark_name,
+        )
         self.browsers[panel] = browser
         return browser
 
@@ -4157,13 +4793,16 @@ class DocketWindow(QMainWindow):
         for made in self._finding_again:
             made.setEnabled(browsing)
         self.address_action.setEnabled(browsing)
+        self.bookmark_action.setEnabled(self.browser().can_bookmark())
         self.close_panels_action.setEnabled(self.current is not None)
         self.close_tab_action.setEnabled(self._own_tab_in() is not None)
         self._refresh_new_tab()
         self._refresh_split()
         self._scope_keys()
 
-    def _focus_moved(self, _old, _new) -> None:
+    def _focus_moved(self, _old, new) -> None:
+        for browser in self.browsers.values():
+            browser.namer.focus_moved(new)
         self._note_browser()
         self._refresh_commands()
 
@@ -4174,8 +4813,8 @@ class DocketWindow(QMainWindow):
         The one is the key that splits a tab off to the right, since Claude's is a tab often wanted beside another,
         and Claude Code has no use for the key. The details and the notes are each one page of this app, with
         nothing to go back to or reload; there Shift+F9 still puts the panels away, Ctrl+T opens a new tab, and
-        the tab can be split off. Ctrl+F and Ctrl+L are a browser panel's only while the keyboard is in it: its
-        page, its address, or its find box.
+        the tab can be split off. Ctrl+F, Ctrl+L, and Ctrl+D are a browser panel's only while the keyboard is in
+        it: its page, its address, or its find box.
         Ctrl+W is a tab of your own's only while the keyboard is in it: anywhere else it is nothing's,
         so that a hand used to closing a browser's tab with it does nothing it did not mean to.
         The strips' buttons work whatever has the keyboard.
@@ -4220,6 +4859,28 @@ class DocketWindow(QMainWindow):
     def edit_address(self) -> None:
         """Take the keyboard to the address of the browser panel you are in, all of it picked out, to type another over it."""
         self.browser().edit_address()
+
+    def bookmark_page(self) -> None:
+        """Open the box that bookmarks the page of the browser panel you are in, or changes its bookmark."""
+        self.browser().bookmark()
+
+    def _bookmark_name(self, browser: Browser) -> str:
+        """The name to offer for the bookmark of a browser panel's page: yours for the tab, if you named it; or else the
+        page's title, or for a page of GitHub's, the first part of it; or for a page with none, what its tab goes by."""
+        view = browser.view()
+        address, title = view.url().toString(), view.title()
+        yours = self.tab_titles.get(self.row or "", {}).get(browser.panel)
+        if yours:
+            return yours
+        if not title or title == address or address.endswith(title):        # a page with no title says its address there
+            return tab_name(address, self.addresses.get(self.row or "", ""))
+        return title.split(" · ")[0] if urlparse(address).hostname in ("github.com", "www.github.com") else title
+
+    def _bookmarks_changed(self) -> None:
+        """A bookmark was added, renamed, or removed: every panel's star and list say so, and the tabs that go by one."""
+        for browser in self.browsers.values():
+            browser.bookmarks_changed()
+        self._name_tabs()
 
     def open_find(self) -> None:
         """Open the find box over the page of the browser panel you are in, or take the keyboard back to it if it is open."""
@@ -4280,6 +4941,7 @@ class DocketWindow(QMainWindow):
         self.close_panels_action.setText("Close Panels")
         self.close_tab_action.setText("Close Tab")
         self.find_action.setText("Find…")
+        self.bookmark_action.setText("Bookmark Page…")
         self.reload.setText("Reload Page")
 
         file = bar.addMenu("File")
@@ -4316,6 +4978,8 @@ class DocketWindow(QMainWindow):
 
         go = bar.addMenu("Go")                     # as Finder has it; Safari's is History
         go.addActions([self.back, self.forward, self.home])
+        go.addSeparator()
+        go.addAction(self.bookmark_action)
 
         window = bar.addMenu("Window")
         window.addAction(self._command("Minimize", self.showMinimized, "minimize"))
@@ -4719,6 +5383,31 @@ def _finding(colour: QColor) -> dict[str, QIcon]:
     })
 
 
+def _bookmarking(colour: QColor, highlight: QColor) -> dict[str, QIcon]:
+    """The pictures for bookmarks: a star, the same one filled in and in the desktop's highlight for a page that has a
+    bookmark, a pencil to rename one, and a cross to remove it. Drawn as the strip's are, and for the same reason."""
+    points = []
+    for step in range(10):                                # five points and the five dips between them, from the top round
+        reach, turn = (26 if step % 2 == 0 else 11.5), math.radians(36 * step - 90)
+        points.append(QPointF(32 + reach * math.cos(turn), 34.5 + reach * math.sin(turn)))
+
+    def star(filled: bool):
+        def paint(painter: QPainter) -> None:
+            if filled:
+                painter.setBrush(highlight)
+            painter.drawPolygon(QPolygonF(points))
+        return paint
+
+    return {
+        **_pictures(colour, {
+            "star": star(False),
+            "rename": _lines([(12, 52), (15, 40), (42, 13), (51, 22), (24, 49), (12, 52)], [(35, 20), (44, 29)]),
+            "remove": _lines([(18, 18), (46, 46)], [(46, 18), (18, 46)]),
+        }),
+        **_pictures(highlight, {"starred": star(True)}, strength=1.0),
+    }
+
+
 def _lines(*outlines):
     """A picture of lines, each through the points given, on a square 64 across."""
 
@@ -4729,10 +5418,10 @@ def _lines(*outlines):
     return paint
 
 
-def _pictures(colour: QColor, shapes: dict) -> dict[str, QIcon]:
+def _pictures(colour: QColor, shapes: dict, strength: float = 0.8) -> dict[str, QIcon]:
     """Draw each of the shapes as a button's picture, in round-ended strokes of `colour`.
 
-    Like Chrome's, each is a little quieter than the words, and fainter still while its button cannot be used.
+    Like Chrome's, each is a little quieter than the words, by `strength`, and fainter still while its button cannot be used.
     Each is drawn solid and then faded as a whole, so that where its strokes cross is no darker than the rest.
     """
     side = 64
@@ -4746,11 +5435,11 @@ def _pictures(colour: QColor, shapes: dict) -> dict[str, QIcon]:
         paint(painter)
         painter.end()
         icon = QIcon()
-        for mode, strength in ((QIcon.Mode.Normal, 0.8), (QIcon.Mode.Disabled, 0.3)):
+        for mode, strong in ((QIcon.Mode.Normal, strength), (QIcon.Mode.Disabled, 0.3)):
             faded = QPixmap(side, side)
             faded.fill(Qt.GlobalColor.transparent)
             painter = QPainter(faded)
-            painter.setOpacity(strength)
+            painter.setOpacity(strong)
             painter.drawPixmap(0, 0, drawn)
             painter.end()
             icon.addPixmap(faded, mode)

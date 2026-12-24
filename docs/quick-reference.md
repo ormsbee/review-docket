@@ -81,6 +81,7 @@ Above the lanes, beside **Group by**:
 | On a tab of your own | A cross | Closes the tab. A middle click on the tab does too, and so does `Ctrl` `W` in it. |
 | A tab of your own, double-clicked | A box in place of its name | Name the tab yourself. Empty the box to go back to the page's name. |
 | Over the GitHub panel, and each tab of your own | Arrows, a house, and the address | Back, forward, reload, and home, which goes to the pull request's own page. |
+| Over the GitHub panel, and each tab of your own, at the end of the address | A star | **Bookmark this page.** Filled in for a page that has a bookmark: choose it to rename or remove the bookmark. |
 | Over the GitHub panel, and each tab of your own, after the address | A box with an arrow going out of it | **Open in browser.** Hands the page to your usual browser. |
 | The Claude tab | A mark that pulses | Claude is at work. |
 | The Claude tab | A dot in the highlight color | Review ready, Input needed, or Finished: something is there for you. |
@@ -136,6 +137,7 @@ box to the first pull request it found.
 | `Alt` `Home` | `⇧` `⌘` `H` | Take that panel back to the pull request's own page |
 | `Ctrl` `L` | `⌘` `L` | Go to that panel's address, to type one in |
 | `Ctrl` `F` | `⌘` `F` | Find in that panel's page |
+| `Ctrl` `D` | `⌘` `D` | Bookmark that panel's page, or rename or remove its bookmark |
 | `Ctrl` `S` | `⌘` `S` | In your notes: save at once |
 | | `⌘` `,` | Open your configuration file |
 

@@ -2292,6 +2292,356 @@ def test_the_names_you_gave_tabs_are_remembered_from_one_run_to_the_next(qt, tmp
     fresh.release()
 
 
+LMS, STUDIO = "http://local.openedx.io:8000/dashboard", "http://studio.local.openedx.io:8001/home/"
+
+
+def on_a_page(window, address: str):
+    """Send the pane in front to a page. Nothing is fetched (see offline), but that is where the pane then is."""
+    from PySide6.QtCore import QUrl
+
+    view = window.view()
+    view.setUrl(QUrl(address))
+    assert wait_for(lambda: view.url().toString() == address and view.property("loading") in (None, 0, 100))
+    return view
+
+
+def kept_names(window) -> list[str]:
+    return [each.name for each in window.bookmarks]
+
+
+@needs_qt
+def test_the_star_in_the_address_bookmarks_the_page_and_renames_or_removes_its_bookmark(qt, tmp_path):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    window = a_shown_window(qt, tmp_path)
+    guard = offline(window)
+    try:
+        window.activateWindow()
+        window.show_row("PR1")
+        window.addresses["PR1"] = "https://github.com/openedx/openedx-core/pull/102"
+        star = window.address.star
+        assert star.isHidden() and not window.bookmark_action.isEnabled()              # this app's own page is not one to bookmark
+        window.new_tab_here()
+        browser = window.browsers["extra-1"]
+        star, namer = browser.address.star, browser.namer
+        assert star.isHidden() and namer.isHidden()                                    # nor is a blank tab
+        view = on_a_page(window, LMS)
+        view.setFocus()
+        qt.processEvents()
+        assert star.isVisible() and star.toolTip() == "Bookmark this page (Ctrl+D)" and window.bookmark_action.isEnabled()
+        assert window.docks["extra-1"].windowTitle() == "local.openedx.io"
+        # The star is within the address, and the address's words stop short of it.
+        assert browser.address.rect().contains(star.geometry()) and browser.address.textMargins().right() >= star.width() - 4
+
+        # It opens a box under it, with a name for the page picked out, to type another over it.
+        empty = star.icon().cacheKey()
+        star.click()
+        assert namer.isVisible() and has_keyboard(window, namer.field) and namer.field.selectedText() == "local.openedx.io"
+        assert namer.heading.text() == "Bookmark this page" and namer.keeper.text() == "Add" and namer.remover.isHidden()
+        assert namer.where.text() == "local.openedx.io:8000/dashboard" and browser.rect().contains(namer.geometry())
+        QTest.keyClicks(namer.field, "LMS")
+        QTest.keyClick(namer.field, Qt.Key.Key_Return)
+        assert namer.isHidden() and has_keyboard(window, view)
+        assert [(each.name, each.address) for each in window.bookmarks] == [("LMS", LMS)] and (tmp_path / "bookmarks.json").exists()
+        # The star is filled in, and the tab goes by the bookmark's name, on whatever page of that site it is.
+        assert star.icon().cacheKey() != empty and star.toolTip() == "Rename or remove this page's bookmark (Ctrl+D)"
+        assert window.docks["extra-1"].windowTitle() == "LMS"
+        on_a_page(window, "http://local.openedx.io:8000/courses/")
+        assert window.docks["extra-1"].windowTitle() == "LMS" and "Bookmark this page" in star.toolTip()
+        on_a_page(window, "https://example.invalid/")
+        assert window.docks["extra-1"].windowTitle() == "example.invalid"
+
+        # On the page again, the box changes the name. One left empty is the name it had.
+        on_a_page(window, LMS)
+        star.click()
+        assert namer.heading.text() == "Bookmark" and namer.keeper.text() == "Save" and namer.remover.isVisible()
+        namer.field.clear()
+        namer.keeper.click()
+        assert kept_names(window) == ["LMS"]
+        star.click()
+        namer.field.setText("Local LMS")
+        namer.keeper.click()
+        assert kept_names(window) == ["Local LMS"] and window.docks["extra-1"].windowTitle() == "Local LMS"
+        # A name of your own for the tab comes before the bookmark's, and is the one offered for another page there.
+        window.set_tab_title("PR1", "extra-1", "Mine")
+        assert window.docks["extra-1"].windowTitle() == "Mine"
+        on_a_page(window, "http://local.openedx.io:8000/courses/")
+        star.click()
+        assert namer.field.text() == "Mine"
+        # The star again, Escape, Cancel, the keyboard going anywhere else, and the page moving on, close it with nothing changed.
+        star.click()
+        assert namer.isHidden()
+        star.click()
+        QTest.keyClick(namer.field, Qt.Key.Key_Escape)
+        assert namer.isHidden() and has_keyboard(window, view)
+        star.click()
+        namer.canceler.click()
+        assert namer.isHidden()
+        star.click()
+        window.list.setFocus()
+        assert wait_for(namer.isHidden) and has_keyboard(window, window.list)
+        star.click()
+        on_a_page(window, LMS)
+        assert namer.isHidden() and kept_names(window) == ["Local LMS"]
+        star.click()
+        namer.remover.click()
+        assert kept_names(window) == [] and star.toolTip() == "Bookmark this page (Ctrl+D)"
+        # The find box has the same corner of the page: one closes as the other opens.
+        view.setFocus()
+        window.open_find()
+        star.click()
+        assert browser.finder.isHidden() and namer.isVisible()
+        window.open_find()
+        assert wait_for(namer.isHidden) and browser.finder.isVisible()
+    finally:
+        window.close()
+        window.release()
+        del guard
+
+
+@needs_qt
+def test_a_new_tab_lists_your_bookmarks_until_it_is_on_a_page(qt, tmp_path):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWebEngineCore import QWebEnginePage
+
+    window = a_shown_window(qt, tmp_path)
+    guard = offline(window)
+    try:
+        window.activateWindow()
+        window.show_row("PR1")
+        window.new_tab_here()
+        browser, view = window.browsers["extra-1"], window.view()
+        shown = browser.list
+        # With none yet, it says how to add one.
+        assert shown.isVisible() and shown.rows == [] and shown.none.isVisible() and "Ctrl+D" in shown.none.text()
+        window.bookmarks.put("https://openedx.atlassian.net/wiki", "Wiki")       # listed by name, not in the order added
+        window.bookmarks.put(STUDIO, "Studio")
+        window.bookmarks.put(LMS, "LMS")
+        qt.processEvents()
+        assert [row.name.text() for row in shown.rows] == ["LMS", "Studio", "Wiki"] and shown.none.isHidden()
+        assert [row.where.text() for row in shown.rows][:2] == ["local.openedx.io:8000/dashboard", "studio.local.openedx.io:8001/home"]
+        assert shown.geometry() == browser.stack.geometry()                       # over the whole of the blank page
+        assert len({row.where.x() for row in shown.rows}) == 1                     # where each goes lines up under the last
+        assert has_keyboard(window, browser.address)                              # still where you type
+
+        # Down from the empty address comes to the first, and Enter goes to the one you are on.
+        QTest.keyClick(browser.address, Qt.Key.Key_Down)
+        assert has_keyboard(window, shown.rows[0]) and all(tool.isVisible() for tool in shown.rows[0].tools)
+        QTest.keyClick(shown.rows[0], Qt.Key.Key_Down)
+        assert has_keyboard(window, shown.rows[1]) and not any(tool.isVisible() for tool in shown.rows[0].tools)
+        QTest.keyClick(shown.rows[1], Qt.Key.Key_Up)
+        QTest.keyClick(shown.rows[0], Qt.Key.Key_Up)
+        assert has_keyboard(window, browser.address)
+        QTest.keyClick(browser.address, Qt.Key.Key_Down)
+        QTest.keyClick(shown.rows[0], Qt.Key.Key_Return)
+        assert view.page().requestedUrl().toString() == LMS and has_keyboard(window, view)
+        assert shown.isHidden() and window.docks["extra-1"].windowTitle() == "LMS" and browser.address.text() == LMS
+
+        # Another new tab, of another pull request: the same list. A click goes to one too.
+        window.show_row("PR2")
+        window.new_tab_here()
+        shown = window.browsers["extra-1"].list
+        assert shown.isVisible() and [row.name.text() for row in shown.rows] == ["LMS", "Studio", "Wiki"]
+        QTest.mouseClick(shown.rows[1], Qt.MouseButton.LeftButton)
+        assert window.view().page().requestedUrl().toString() == STUDIO and shown.isHidden()
+        # Back at the first, its tab is on its page still, with no list over it.
+        window.show_row("PR1", "extra-1")
+        assert window.browsers["extra-1"].list.isHidden()
+        # A tab that a link opens is on its way to a page: it lists nothing meanwhile.
+        opened = view.page().createWindow(QWebEnginePage.WebWindowType.WebBrowserTab)
+        assert opened is window.view().page() and window.browsers["extra-2"].list.isHidden()
+    finally:
+        window.close()
+        window.release()
+        del guard
+
+
+@needs_qt
+def test_a_bookmark_is_renamed_or_removed_in_a_new_tabs_list(qt, tmp_path):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    from review_docket.desktop import TabNameBox
+
+    window = a_shown_window(qt, tmp_path)
+    try:
+        window.activateWindow()
+        for name, address in (("LMS", LMS), ("Studio", STUDIO), ("Wiki", "https://openedx.atlassian.net/wiki")):
+            window.bookmarks.put(address, name)
+        window.show_row("PR1")
+        window.new_tab_here()
+        shown = window.browsers["extra-1"].list
+
+        def rename(at: int):
+            tool = shown.rows[at].tools[0]
+            assert tool.accessibleName().startswith("Rename ")
+            tool.click()
+            return shown.rows[at].findChild(TabNameBox)
+
+        # A box takes the place of the name, with the name in it picked out. Enter keeps what you type over it.
+        box = rename(1)
+        assert has_keyboard(window, box) and box.selectedText() == "Studio" and shown.rows[1].name.isHidden()
+        QTest.keyClicks(box, "Author")
+        QTest.keyClick(box, Qt.Key.Key_Return)
+        assert window.view().url().isEmpty()                                      # and goes nowhere
+        assert kept_names(window) == ["Author", "LMS", "Wiki"] and [row.name.text() for row in shown.rows] == ["Author", "LMS", "Wiki"]
+        assert has_keyboard(window, shown.rows[0])                                # the one you were on, where its new name puts it
+        # The pencil again, while it is being named, is nothing new. Escape leaves it as it was, and so does an empty name.
+        # Going anywhere else keeps what was typed.
+        box = rename(0)
+        assert rename(0) is box
+        QTest.keyClicks(box, "Not this")
+        QTest.keyClick(box, Qt.Key.Key_Escape)
+        assert kept_names(window)[0] == "Author" and not shown.rows[0].name.isHidden() and has_keyboard(window, shown.rows[0])
+        box = rename(0)
+        box.clear()
+        QTest.keyClick(box, Qt.Key.Key_Return)
+        assert kept_names(window)[0] == "Author" and not shown.rows[0].name.isHidden()
+        box = rename(0)
+        QTest.keyClicks(box, "Studio")
+        window.list.setFocus()
+        assert wait_for(lambda: kept_names(window)[1] == "Studio") and has_keyboard(window, window.list)
+        qt.processEvents()
+        assert shown.isVisible() and shown.rows[1].name.text() == "Studio"
+
+        # Its cross removes it, and the keyboard goes to the one that took its place, or in the end to the address.
+        shown.rows[1].setFocus()
+        shown.rows[1].tools[1].click()
+        assert kept_names(window) == ["LMS", "Wiki"] and has_keyboard(window, shown.rows[1])
+        shown.rows[1].tools[1].click()
+        assert kept_names(window) == ["LMS"] and has_keyboard(window, shown.rows[0])
+        shown.rows[0].tools[1].click()
+        assert kept_names(window) == [] and shown.none.isVisible() and has_keyboard(window, window.browsers["extra-1"].address)
+    finally:
+        window.close()
+        window.release()
+
+
+@needs_qt
+def test_typing_a_bookmarks_name_in_any_address_offers_it_and_enter_goes_there(qt, tmp_path):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    window = a_shown_window(qt, tmp_path)
+    guard = offline(window)
+    try:
+        window.activateWindow()
+        for name, address in (("LMS", LMS), ("Studio", STUDIO), ("Local Studio", "http://local.test/"), ("docs.openedx.org", "https://docs.openedx.org/en/")):
+            window.bookmarks.put(address, name)
+        window.show_row("PR1")
+        browser, address, matches = window.browsers["github"], window.address, window.browsers["github"].matches
+        page = window.panes["github:PR1"].page()
+        on_a_page(window, "https://example.invalid/")
+        window.panes["github:PR1"].setFocus()
+        window.edit_address()
+
+        def offered() -> list[str]:
+            return [row.name.text() for row in matches.rows] if matches.isVisible() else []
+
+        assert offered() == [] and address.star.isVisible()
+        QTest.keyClicks(address, "st")
+        assert offered() == ["Studio", "Local Studio"] and matches.picked().name == "Studio" and has_keyboard(window, address)
+        assert address.star.isHidden()                                             # what is typed is not yet a page
+        assert browser.rect().contains(matches.geometry()) and matches.y() >= browser.stack.y()
+        assert all(row.height() >= row.name.sizeHint().height() and matches.rect().contains(row.geometry()) for row in matches.rows)
+        # The arrows go round them, by way of what is typed as it is.
+        QTest.keyClick(address, Qt.Key.Key_Down)
+        assert matches.picked().name == "Local Studio" and address.text() == "st"
+        QTest.keyClick(address, Qt.Key.Key_Down)
+        assert matches.picked() is None
+        QTest.keyClick(address, Qt.Key.Key_Up)
+        assert matches.picked().name == "Local Studio"
+        # Escape puts the page's address back, and takes them away. So does leaving the address.
+        QTest.keyClick(address, Qt.Key.Key_Escape)
+        assert offered() == [] and address.text() == "https://example.invalid/" and address.star.isVisible()
+        QTest.keyClicks(address, "lm")
+        assert offered() == ["LMS"]
+        window.list.setFocus()
+        assert wait_for(lambda: offered() == [])
+        # What finds none is an address, as it always was.
+        window.panes["github:PR1"].setFocus()
+        window.edit_address()
+        QTest.keyClicks(address, "stx")
+        assert offered() == [] and matches.picked() is None
+        # Enter goes to the one picked, in the panel you typed in, and the keyboard to its page.
+        address.selectAll()
+        QTest.keyClicks(address, "st")
+        QTest.keyClick(address, Qt.Key.Key_Return)
+        assert page.requestedUrl().toString() == STUDIO and offered() == [] and address.text() == STUDIO
+        assert has_keyboard(window, window.panes["github:PR1"])
+        # A click goes to one too.
+        window.edit_address()
+        QTest.keyClicks(address, "local")
+        QTest.mouseClick(matches.rows[0], Qt.MouseButton.LeftButton)
+        assert page.requestedUrl().toString() == "http://local.test/"
+        # What looks like an address itself is where Enter goes, unless you pick a bookmark.
+        window.edit_address()
+        QTest.keyClicks(address, "docs.openedx.org")
+        assert offered() == ["docs.openedx.org"] and matches.picked() is None
+        QTest.keyClick(address, Qt.Key.Key_Return)
+        assert page.requestedUrl().host() == "docs.openedx.org" and page.requestedUrl().path() in ("", "/") and offered() == []
+    finally:
+        window.close()
+        window.release()
+        del guard
+
+
+@needs_qt
+def test_ctrl_d_bookmarks_the_page_you_are_in_and_is_nothing_elsewhere(qt, tmp_path):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    window = a_shown_window(qt, tmp_path)
+    guard = offline(window)
+    try:
+        window.activateWindow()
+        window.learn("PR1", SESSION)
+        window.show_row("PR1")
+        view = on_a_page(window, "https://example.invalid/")
+        assert wait_for(lambda: view.focusProxy() is not None)
+        view.setFocus()
+        qt.processEvents()
+        namer = window.browsers["github"].namer
+        QTest.keyClick(view.focusProxy(), Qt.Key.Key_D, Qt.KeyboardModifier.ControlModifier)
+        assert wait_for(namer.isVisible) and has_keyboard(window, namer.field)
+        QTest.keyClick(namer.field, Qt.Key.Key_Escape)
+        window.edit_address()
+        QTest.keyClick(window.address, Qt.Key.Key_D, Qt.KeyboardModifier.ControlModifier)
+        assert wait_for(namer.isVisible)
+        QTest.keyClick(namer.field, Qt.Key.Key_Escape)
+        # In a terminal it is Claude Code's, whose way out it is.
+        window.show_row("PR1", "claude")
+        qt.processEvents()
+        assert has_keyboard(window, window.panes[CLAUDE]) and window.bookmark_action.shortcuts() == []
+        window.list.setFocus()
+        qt.processEvents()
+        assert window.bookmark_action.shortcuts() == []
+    finally:
+        window.close()
+        window.release()
+        del guard
+
+
+@needs_qt
+def test_bookmarks_are_the_same_in_the_next_window(qt, tmp_path):
+    window = a_window(tmp_path)
+    try:
+        window.bookmarks.put(LMS, "LMS")
+    finally:
+        window.close()
+        window.release()
+    again = a_window(tmp_path)
+    try:
+        again.show_row("PR9")
+        again.new_tab_here()
+        assert [row.name.text() for row in again.browsers["extra-1"].list.rows] == ["LMS"]
+    finally:
+        again.close()
+        again.release()
+
+
 @needs_qt
 def test_the_keys_for_browsing_act_on_the_browser_panel_you_are_in(qt, tmp_path):
     import PySide6QtAds as ads
@@ -3146,7 +3496,7 @@ def test_a_mac_has_its_own_keys_for_what_its_option_arrows_and_f_keys_cannot_do(
     linux = keys()
     assert linux == {
         "back": ["Alt+Left"], "forward": ["Alt+Right"], "reload": ["F5", "Ctrl+R"], "home": ["Alt+Home"],
-        "close tab": ["Ctrl+W"], "find": ["Ctrl+F"], "address": ["Ctrl+L"], "list": ["F9"], "close panels": ["Shift+F9"],
+        "close tab": ["Ctrl+W"], "find": ["Ctrl+F"], "address": ["Ctrl+L"], "bookmark": ["Ctrl+D"], "list": ["F9"], "close panels": ["Shift+F9"],
         "new tab": ["Ctrl+T"], "split right": ["Ctrl+\\"], "zoom in": ["Ctrl++", "Ctrl+="], "zoom out": ["Ctrl+-"], "actual size": ["Ctrl+0"],
     }
     monkeypatch.setattr(desktop, "MAC", True)
@@ -3250,7 +3600,7 @@ def test_only_a_mac_has_a_menu_bar_and_its_items_are_the_windows_own_commands(qt
             "Undo", "Redo", "Cut", "Copy", "Paste", "Select All", "Find…", "Find Next", "Find Previous", "Use Selection for Find",
         ]
         assert items("View") == ["Hide List", "Split Right", "Reload Page", "Actual Size", "Zoom In", "Zoom Out"]
-        assert items("Go") == ["Back", "Forward", "Home"]
+        assert items("Go") == ["Back", "Forward", "Home", "Bookmark Page…"]
         assert items("Window") == ["Minimize", "Zoom"]
         assert items("Help") == ["Review Docket Help", "About Review Docket"]
         # An item is the command its key and its button are, and so greyed with them: there is no GitHub page yet.
