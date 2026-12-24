@@ -68,6 +68,12 @@ front there: drag Claude's out from GitHub's tabs, and GitHub is beside it. Amon
 have not been in yet, GitHub's comes first. The one you dragged is still the panel you are
 in.
 
+**To split a tab off to the right without dragging it**, press **Ctrl+\\**, as in VS Code
+(⌘\\ on a Mac). The tab you are in gets a place of its own at the right of the one it was in,
+as if you had dragged it over that side, and keeps the keyboard. With the keyboard in the
+list, it is the tab of the panel in front that goes. This key works in a Claude terminal too.
+A tab alone in its place has nothing to be split from, so there it does nothing.
+
 **To put them back as they started**, choose **Reset tabs**, the button near the right end
 of the strip, before the cross: a window with three tabs along its top and an arrow going
 round. The pull request's panels become tabs of one place again, GitHub, Claude, Details,
@@ -173,8 +179,8 @@ other row with panes kept open carries a fainter one.
   strip, and the keys act on the one you are in: see [Tabs of your own](#tabs-of-your-own). **Home** takes it back to its pull
   request's own page, wherever you have wandered from it. **Open in browser**, the box with
   an arrow going out of it, after the address, hands the page to your usual browser. The
-  keys are the panel's only while you are not typing in a terminal, where every key is
-  Claude Code's, or in your notes, or reading the details. Shift+F9 closes the panels from
+  keys are the panel's only while you are not typing in a terminal, where every key but
+  Ctrl+\\ is Claude Code's, or in your notes, or reading the details. Shift+F9 closes the panels from
   anywhere but a terminal.
 - **The address can be typed in**, as in Chrome. Click it, or press Ctrl+L, and all of it is
   selected, ready to type over. Enter goes to what you typed (`https://` is added if you
@@ -297,7 +303,7 @@ not write.
 On a Mac the window has a Mac's keys, menu bar, and look. (Review Docket is made and tested
 on Linux; see [Setup](../README.md#setup).)
 
-- **Its Ctrl keys are ⌘ keys**: ⌘W, ⌘T, ⌘F, ⌘L, ⌘R, ⌘+, ⌘−, and ⌘0, and ⌘S in your notes.
+- **Its Ctrl keys are ⌘ keys**: ⌘W, ⌘T, ⌘\\, ⌘F, ⌘L, ⌘R, ⌘+, ⌘−, and ⌘0, and ⌘S in your notes.
   ⌘+click on a link opens it in a tab of your own, behind, as Ctrl+click does elsewhere.
 - **Back and forward are ⌘[ and ⌘]**, as in Safari, since the Option arrows move a word at a
   time in what you type. Home is ⇧⌘H, and ⌃⌘S shows and hides the list, as Finder does its
@@ -305,14 +311,16 @@ on Linux; see [Setup](../README.md#setup).)
 - **It has a menu bar**, at the top of the screen: File, Edit, View, Go, Window, and Help,
   with the window's commands and their keys. An item is grayed while its command cannot be
   used, as its button is. File has New Tab (⌘T), Close Tab (⌘W), and Close Panels (⇧⌃⌘S).
-  Close Tab is grayed unless the keyboard is in a tab of your own. Find and Open Location
+  Close Tab is grayed unless the keyboard is in a tab of your own. View has Split Right (⌘\\),
+  grayed for a tab alone in its place. Find and Open Location
   show their keys only while the keyboard is in the GitHub panel or a tab of your own, where
   those keys work.
 - **Settings… (⌘,)**, in the Review Docket menu, opens your configuration file in your text
   editor. Review Docket reads it as it starts, so what you change takes effect when you next
   open the window.
 - **In a terminal**, ⌘C copies and ⌘V pastes, and keys with Control are Claude Code's,
-  Control+C included. ⇧⌃⌘S still closes the panels there, since a terminal has no use for ⌘.
+  Control+C included. ⇧⌃⌘S still closes the panels there, and ⌘\\ splits the tab off, since a
+  terminal has no use for ⌘.
 - **It is Review Docket to the Mac** when you open it from the app that `review-docket
   launcher` makes (see [In your list of applications](#in-your-list-of-applications) above):
   its name and icon are in the Dock and the app switcher. Started from a terminal, those say

@@ -154,6 +154,7 @@ LINUX_KEYS = {
     "list": ("F9",),
     "close panels": ("Shift+F9",),         # the list's key, for the other side of the window
     "new tab": ("Ctrl+T",),
+    "split right": ("Ctrl+\\",),           # VS Code's, for splitting its editor to the right
     "zoom in": ("Ctrl++", "Ctrl+="),
     "zoom out": ("Ctrl+-",),
     "actual size": ("Ctrl+0",),
@@ -2319,6 +2320,7 @@ class DocketWindow(QMainWindow):
         self._share_room(arrived)
         self._fill()
         self._capture()
+        self._refresh_split()
         if self.row is not None and self.visible() != self._told_panels:
             self._tell_list()
 
@@ -2374,6 +2376,46 @@ class DocketWindow(QMainWindow):
         self._place_tabs()
         self._note_places()
         self._settle([] if drop.kind == "tab" else [into])
+
+    def _tab_to_split(self):
+        """The panel split_right would move: the one with the keyboard, or with the keyboard in none, the one in front.
+        None if it is the only tab of its place, or if nothing of a pull request's is on show."""
+        if self.row is None:
+            return None
+        focused = QApplication.focusWidget()
+        docks = [self.docks[panel] for panel in self.visible()]
+        dock = next((each for each in docks if focused is not None and each.isAncestorOf(focused)), self.docks[self.tab() or FIRST_PANEL])
+        place = dock.dockAreaWidget()
+        return dock if place is not None and place.openDockWidgetsCount() > 1 else None
+
+    def _refresh_split(self) -> None:
+        """Have the key for splitting say whether it can be used just now.
+
+        A Mac's menu bar grays it for a panel alone in its place. Elsewhere nothing shows it grayed, and the key stays
+        the window's while a pull request is on show, though it then does nothing: grayed, it would go on to a terminal,
+        where it is the key that quits a program.
+        """
+        self.split_action.setEnabled(self._tab_to_split() is not None if MAC else self.row is not None)
+
+    def split_right(self) -> None:
+        """Give the tab you are in a place of its own at the right of the one it is in, as dragging it over that side does.
+
+        It is the one you are in still, with the keyboard if it had it, and the tab you were in before it comes back to the
+        front of the place it left: see _dropped. A panel alone in its place has nothing to be split from, and stays.
+        """
+        self._finish_naming()                       # what was typed for a tab's name is kept
+        dock = self._tab_to_split()
+        if dock is None or self.panel_drag.dragging:
+            return
+        if dock.property("panel") != self.tab():
+            self.show_row(self.row, dock.property("panel"))      # the keyboard is in it, and another place's was chosen last
+        focused = QApplication.focusWidget()
+        typing_there = focused is not None and dock.isAncestorOf(focused)
+        if typing_there:
+            focused.clearFocus()                    # see _arrange: hidden while it held the keyboard, a page would pass it on
+        self._dropped(dock, Drop("beside", side="right", place=dock.dockAreaWidget()))
+        if typing_there and isValid(focused):
+            focused.setFocus()
 
     def _tab_choosing(self, area) -> None:
         """A tab is about to come to the front of its place. The keyboard lets go of the one it covers, if it has it.
@@ -4046,6 +4088,8 @@ class DocketWindow(QMainWindow):
         self.close_tab_action = command("Close tab", "Close this tab", self.close_tab_here, "close tab")
         # A new tab of your own, as a tab's plus makes one: see new_tab_here.
         self.new_tab_action = command("New tab", "New tab", self.new_tab_here, "new tab")
+        # The tab you are in, given a place of its own to the right, as dragging it there does: see split_right.
+        self.split_action = command("Split right", "Put this tab in a place of its own to the right", self.split_right, "split right")
         # Chrome's keys for finding in the page and for typing an address. They are a browser panel's only while the
         # keyboard is in it, as the page is all they are for.
         self.find_action = command("Find", "Find in this page", self.open_find, "find")
@@ -4116,6 +4160,7 @@ class DocketWindow(QMainWindow):
         self.close_panels_action.setEnabled(self.current is not None)
         self.close_tab_action.setEnabled(self._own_tab_in() is not None)
         self._refresh_new_tab()
+        self._refresh_split()
         self._scope_keys()
 
     def _focus_moved(self, _old, _new) -> None:
@@ -4125,10 +4170,12 @@ class DocketWindow(QMainWindow):
     def _scope_keys(self) -> None:
         """Give the window's keys only where they cannot be meant for the page you are in.
 
-        In a terminal every key is Claude Code's: Shift+F9, Ctrl+T, F5, Ctrl+R and the Alt arrows included.
-        The details and the notes are each one page of this app, with nothing to go back to or
-        reload; there Shift+F9 still puts the panels away, and Ctrl+T opens a new tab. Ctrl+F and Ctrl+L
-        are a browser panel's only while the keyboard is in it: its page, its address, or its find box.
+        In a terminal every key but one is Claude Code's: Shift+F9, Ctrl+T, F5, Ctrl+R and the Alt arrows included.
+        The one is the key that splits a tab off to the right, since Claude's is a tab often wanted beside another,
+        and Claude Code has no use for the key. The details and the notes are each one page of this app, with
+        nothing to go back to or reload; there Shift+F9 still puts the panels away, Ctrl+T opens a new tab, and
+        the tab can be split off. Ctrl+F and Ctrl+L are a browser panel's only while the keyboard is in it: its
+        page, its address, or its find box.
         Ctrl+W is a tab of your own's only while the keyboard is in it: anywhere else it is nothing's,
         so that a hand used to closing a browser's tab with it does nothing it did not mean to.
         The strips' buttons work whatever has the keyboard.
@@ -4145,14 +4192,14 @@ class DocketWindow(QMainWindow):
         in_terminal = side == "claude"
         # The details or the notes, or a Claude panel with no review; or a tab's name being typed: the keys are for typing.
         in_details = side in ("details", "notes") or isinstance(focused, TabNameBox)
-        anywhere = (self.close_panels_action, self.new_tab_action)
+        anywhere = (self.close_panels_action, self.new_tab_action, self.split_action)
         for action, keys in self._keys:
             if action is self.close_tab_action:
                 off = self._own_tab_in() is None
             elif action in self._panel_keys:
                 off = side != "github"
             elif in_terminal and not MAC:
-                off = True
+                off = action is not self.split_action
             else:
                 off = (in_details or in_terminal) and action not in anywhere
             wanted = [] if off else keys
@@ -4228,6 +4275,7 @@ class DocketWindow(QMainWindow):
         bar = self.menuBar()
         self.address_action.setText("Open Location…")
         self.new_tab_action.setText("New Tab")
+        self.split_action.setText("Split Right")
         self.outside.setText("Open in Browser")
         self.close_panels_action.setText("Close Panels")
         self.close_tab_action.setText("Close Tab")
@@ -4260,7 +4308,7 @@ class DocketWindow(QMainWindow):
         self._panel_keys = (*self._panel_keys, *self._finding_again)
 
         view = bar.addMenu("View")
-        view.addAction(self.list_key)
+        view.addActions([self.list_key, self.split_action])
         view.addSeparator()
         view.addAction(self.reload)
         view.addSeparator()

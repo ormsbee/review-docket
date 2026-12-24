@@ -129,6 +129,7 @@ box to the first pull request it found.
 | `Shift` `F9` | `⇧` `⌃` `⌘` `S` | Close the panels |
 | `Ctrl` `W` | `⌘` `W` | Close the tab of your own you are in |
 | `Ctrl` `T` | `⌘` `T` | Open a blank browser tab of your own in the place you are in |
+| `Ctrl` `\` | `⌘` `\` | Split the tab you are in off to the right |
 | `Ctrl`+click or a middle click on a link | `⌘`+click on a link | Open the link in a tab of your own, behind |
 | `Alt` `←`, `Alt` `→` | `⌘` `[`, `⌘` `]` | Go back and forward in the browser panel you are in: GitHub's, or a tab of your own |
 | `F5` or `Ctrl` `R` | `⌘` `R` | Reload that panel |
@@ -145,6 +146,7 @@ box to the first pull request it found.
 | `Shift` `Enter` | `Shift` `Enter` | Start a new line in what you are writing |
 | `Ctrl` `Shift` `C` | `⌘` `C` | Copy what is selected |
 | `Ctrl` `Shift` `V` | `⌘` `V` | Paste |
+| `Ctrl` `\` | `⌘` `\` | Split the Claude tab off to the right |
 
 Every other key goes to Claude Code while a terminal has the keyboard. On Linux that
 includes `Shift` `F9` and `F5`. On a Mac, `⇧` `⌃` `⌘` `S` still closes the panels. Click the list to

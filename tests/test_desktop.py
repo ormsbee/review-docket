@@ -1040,6 +1040,160 @@ def test_a_tab_dragged_out_of_its_place_leaves_the_one_you_were_in_before_it_in_
         window.release()
 
 
+def press_split(widget) -> None:
+    """Press the key that splits a tab off to the right, as you would, with the keyboard in `widget`."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    QTest.keyClick(widget, Qt.Key.Key_Backslash, Qt.KeyboardModifier.ControlModifier)
+
+
+@needs_qt
+def test_the_split_key_gives_the_tab_you_are_in_a_place_to_the_right_as_dragging_it_there_does(qt, tmp_path):
+    import PySide6QtAds as ads
+
+    dragged = a_shown_window(qt, tmp_path / "dragged")
+    try:
+        dragged.show_row("PR1", "details")
+        dragged.show_row("PR1", "github")
+        drop(dragged, "github", ads.DockWidgetArea.RightDockWidgetArea)
+        qt.processEvents()
+        by_hand = (on_show(dragged), in_front(dragged), tab_order(dragged, "details"), dragged.current, dragged.arrangement_of("PR1"))
+    finally:
+        dragged.close()
+        dragged.release()
+
+    window = a_shown_window(qt, tmp_path / "pressed")
+    try:
+        window.show_row("PR1", "details")
+        window.show_row("PR1", "github")
+        window.activateWindow()
+        view = window.view()
+        assert wait_for(lambda: view.focusProxy() is not None)
+        view.setFocus()
+        qt.processEvents()
+        assert has_keyboard(window, view)
+        press_split(view.focusProxy())
+        assert wait_for(lambda: beside(window, "details", "github"))
+        qt.processEvents()
+        # The tab you were in before it is in front of the place it left. It is the one you are in, with the keyboard.
+        assert (on_show(window), in_front(window), tab_order(window, "details"), window.current) == by_hand[:4]
+        assert window.tab() == "github" and window.visible() == ["github", "details"] and has_keyboard(window, view)
+        assert even(place(window, "details").width(), place(window, "github").width())
+        assert window.arrangement_of("PR1") and by_hand[4]                # noted, to come back with its pull request
+        window.show_row("PR2")
+        assert together(window, "github", "details")
+        window.show_row("PR1")
+        assert beside(window, "details", "github")
+
+        # Alone in its place, it has nothing to be split from: pressed again, nothing moves.
+        window.view().setFocus()
+        qt.processEvents()
+        before = window.arrangement_of("PR1")
+        press_split(window.view().focusProxy())
+        qt.processEvents()
+        assert window.dock_manager.dockAreaCount() == 2 and window.arrangement_of("PR1") == before
+    finally:
+        window.close()
+        window.release()
+
+
+@needs_qt
+def test_the_split_key_acts_on_the_tab_with_the_keyboard_or_from_the_list_on_the_one_in_front(qt, tmp_path):
+    window = a_shown_window(qt, tmp_path)
+    try:
+        # From the list, with nothing beside it, there is no tab to split.
+        assert not window.split_action.isEnabled()
+        window.split_right()
+        window.show_row("PR1", "notes")
+        window.show_row("PR1", "details")
+        window.activateWindow()
+        window.list.setFocus()
+        qt.processEvents()
+        assert wait_for(lambda: window.list.focusProxy() is not None)
+        press_split(window.list.focusProxy())
+        assert wait_for(lambda: beside(window, "notes", "details"))
+        assert window.tab() == "details" and has_keyboard(window, window.list)           # which stays in the list
+
+        # Two places: the tab with the keyboard goes, not the one last chosen, which is in the other.
+        window.panes["notes:PR1"].setFocus()
+        qt.processEvents()
+        assert window.current == "details:PR1"
+        window.split_right()
+        qt.processEvents()
+        assert beside(window, "github", "notes") and beside(window, "notes", "details")   # just after the place it left
+        assert window.tab() == "notes" and has_keyboard(window, window.panes["notes:PR1"])
+        assert even(*(place(window, panel).width() for panel in ("github", "notes", "details")))
+
+        # A tab of your own, with the keyboard in its address, or with its name being typed, which is kept.
+        window.show_row("PR2")
+        window.new_tab(take_keyboard=True)
+        address = window.browsers["extra-1"].address
+        assert has_keyboard(window, address)
+        window.split_right()
+        qt.processEvents()
+        assert beside(window, "github", "extra-1") and has_keyboard(window, address)
+        window.reset_arrangement()
+        window.show_row("PR2", "extra-1")
+        window.rename_tab("extra-1")
+        name_box(window, "extra-1").setText("Ticket")
+        window.split_right()
+        qt.processEvents()
+        assert beside(window, "github", "extra-1") and window.docks["extra-1"].windowTitle() == "Ticket"
+
+        # A page that is no pull request's has only GitHub's tab.
+        window.show_other("https://example.invalid/docs")
+        assert not window.split_action.isEnabled()
+        window.split_right()
+        assert on_show(window) == ["github"]
+    finally:
+        window.close()
+        window.release()
+
+
+@needs_qt
+def test_the_split_key_is_the_windows_in_a_terminal_too_even_with_nothing_to_split(qt, tmp_path):
+    """Claude's is the tab most often wanted beside another. The key is never sent on: it is the one that quits a program."""
+    window = a_shown_window(qt, tmp_path)
+    try:
+        window.learn("PR1", SESSION)
+        window.show_row("PR1", "github")
+        window.show_row("PR1", "claude")
+        window.activateWindow()
+        terminal = window.panes[CLAUDE]
+        assert wait_for(lambda: terminal.focusProxy() is not None)
+        terminal.setFocus()
+        qt.processEvents()
+        assert has_keyboard(window, terminal) and window.side() == "claude"
+        press_split(terminal.focusProxy())
+        assert wait_for(lambda: beside(window, "github", "claude"))
+        qt.processEvents()
+        assert window.tab() == "claude" and window.panes[CLAUDE] is terminal and has_keyboard(window, terminal)
+        assert window.split_action.isEnabled() and [key.toString() for key in window.split_action.shortcuts()] == ["Ctrl+\\"]
+    finally:
+        window.close()
+        window.release()
+
+
+@needs_qt
+def test_on_a_mac_split_right_is_grayed_for_a_panel_alone_in_its_place(on_a_mac, tmp_path):
+    window = a_shown_window(on_a_mac, tmp_path)
+    try:
+        assert not window.split_action.isEnabled()
+        window.show_row("PR1", "details")
+        assert window.split_action.isEnabled()
+        window.split_right()
+        on_a_mac.processEvents()
+        assert beside(window, "github", "details") and not window.split_action.isEnabled()
+        window.show_row("PR1", "github")                    # still a tab among others
+        assert window.split_action.isEnabled()
+        window.reset_arrangement()
+        assert window.split_action.isEnabled()
+    finally:
+        window.close()
+        window.release()
+
+
 @needs_qt
 def test_where_a_dragged_panel_goes_is_the_zone_of_the_place_under_the_pointer():
     from review_docket.desktop import Drop, drop_zone, edge_band
@@ -2944,7 +3098,8 @@ def test_the_lists_button_is_a_sidebar_toggle_that_says_what_it_will_do_and_f9_w
 
 @needs_qt
 def test_the_strips_keys_are_not_taken_from_a_terminal_or_the_details(qt, tmp_path):
-    """In a terminal every key is Claude Code's. The details have nothing to go back to; Shift+F9 still puts the panels away."""
+    """In a terminal every key but the one that splits a tab off is Claude Code's. The details have nothing to go back to;
+    Shift+F9 still puts the panels away."""
     window = a_window(tmp_path)
     try:
         window.show()
@@ -2955,21 +3110,25 @@ def test_the_strips_keys_are_not_taken_from_a_terminal_or_the_details(qt, tmp_pa
         window.show_row("PR1", "claude")            # all three tabs of one place, the keyboard in the terminal
         qt.processEvents()
         assert has_keyboard(window, window.panes[CLAUDE])
-        keys = (window.back, window.forward, window.reload, window.home, window.close_panels_action, window.new_tab_action)
+        keys = (
+            window.back, window.forward, window.reload, window.home, window.close_panels_action, window.new_tab_action, window.split_action,
+        )
 
         def shortcuts():
             return [[key.toString() for key in action.shortcuts()] for action in keys]
 
-        assert shortcuts() == [[], [], [], [], [], []]   # Ctrl+R and Ctrl+T too: Claude Code's search and its list of tasks
+        assert shortcuts() == [[], [], [], [], [], [], ["Ctrl+\\"]]   # Ctrl+R and Ctrl+T too: Claude Code's search and its list of tasks
         assert all(action.isEnabled() for action in (window.reload, window.home))   # the buttons still work
 
         window.show_row("PR1", "details")            # in front of the terminal, which lets the keyboard go to it
         qt.processEvents()
         assert has_keyboard(window, window.panes["details:PR1"])
-        assert shortcuts() == [[], [], [], [], ["Shift+F9"], ["Ctrl+T"]]
+        assert shortcuts() == [[], [], [], [], ["Shift+F9"], ["Ctrl+T"], ["Ctrl+\\"]]
         window.list.setFocus()
         qt.processEvents()
-        assert shortcuts() == [["Alt+Left"], ["Alt+Right"], ["F5", "Ctrl+R"], ["Alt+Home"], ["Shift+F9"], ["Ctrl+T"]]
+        assert shortcuts() == [
+            ["Alt+Left"], ["Alt+Right"], ["F5", "Ctrl+R"], ["Alt+Home"], ["Shift+F9"], ["Ctrl+T"], ["Ctrl+\\"],
+        ]
     finally:
         window.close()
         window.release()
@@ -2988,13 +3147,33 @@ def test_a_mac_has_its_own_keys_for_what_its_option_arrows_and_f_keys_cannot_do(
     assert linux == {
         "back": ["Alt+Left"], "forward": ["Alt+Right"], "reload": ["F5", "Ctrl+R"], "home": ["Alt+Home"],
         "close tab": ["Ctrl+W"], "find": ["Ctrl+F"], "address": ["Ctrl+L"], "list": ["F9"], "close panels": ["Shift+F9"],
-        "new tab": ["Ctrl+T"], "zoom in": ["Ctrl++", "Ctrl+="], "zoom out": ["Ctrl+-"], "actual size": ["Ctrl+0"],
+        "new tab": ["Ctrl+T"], "split right": ["Ctrl+\\"], "zoom in": ["Ctrl++", "Ctrl+="], "zoom out": ["Ctrl+-"], "actual size": ["Ctrl+0"],
     }
     monkeypatch.setattr(desktop, "MAC", True)
     assert {command: names for command, names in keys().items() if names != linux[command]} == {
         "back": ["Ctrl+["], "forward": ["Ctrl+]"], "reload": ["Ctrl+R"], "home": ["Ctrl+Shift+H"], "list": ["Meta+Ctrl+S"],
         "close panels": ["Meta+Ctrl+Shift+S"],
     }
+
+
+@needs_qt
+@pytest.mark.parametrize("mac", [True, False])
+def test_the_lists_own_list_of_keys_has_every_one_of_the_windows(qt, monkeypatch, mac):
+    """What `?` shows is written by hand, once for a Mac and once for elsewhere: a key added to the window is added there."""
+    from pathlib import Path
+
+    from review_docket import desktop
+
+    monkeypatch.setattr(desktop, "MAC", mac)
+    page = (Path(desktop.__file__).parent / "templates" / "board.html").read_text()
+    on_mac, elsewhere = page.split("<h3>In the desktop window</h3>")[1].split("{% else %}")[:2]
+    listed = (on_mac if mac else elsewhere).split("<h3>In a Claude terminal</h3>")[0]
+    drawn = {"Left": "←", "Right": "→", "-": "−", **({"Shift": "⇧", "Meta": "⌃", "Ctrl": "⌘"} if mac else {})}
+    for command in desktop.LINUX_KEYS:
+        *held, key = desktop.keys_for(command)[0].toString().replace("++", "+plus").split("+")
+        held.sort(key=["Shift", "Meta", "Ctrl", "Alt"].index)                # the order the docs write them in
+        names = [drawn.get(name, name) for name in (*held, "+" if key == "plus" else key)]
+        assert " ".join(f"<kbd>{name}</kbd>" for name in names) in listed, command
 
 
 @needs_qt
@@ -3070,7 +3249,7 @@ def test_only_a_mac_has_a_menu_bar_and_its_items_are_the_windows_own_commands(qt
         assert items("Edit") == [
             "Undo", "Redo", "Cut", "Copy", "Paste", "Select All", "Find…", "Find Next", "Find Previous", "Use Selection for Find",
         ]
-        assert items("View") == ["Hide List", "Reload Page", "Actual Size", "Zoom In", "Zoom Out"]
+        assert items("View") == ["Hide List", "Split Right", "Reload Page", "Actual Size", "Zoom In", "Zoom Out"]
         assert items("Go") == ["Back", "Forward", "Home"]
         assert items("Window") == ["Minimize", "Zoom"]
         assert items("Help") == ["Review Docket Help", "About Review Docket"]
