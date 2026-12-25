@@ -150,6 +150,29 @@ def test_the_type_of_change_a_title_starts_with_is_a_filter(site):
     assert "1 of 4 pull requests" in client.get("/?type=fix").text
 
 
+def test_whether_a_pull_request_is_a_draft_is_a_filter(site):
+    client, _, _ = site
+    home = client.get("/").text
+    rail = home.split("<h2>Review state</h2>")[1].split("</ul>")[0]
+    # Both, and in this order whatever their counts. The masked one is counted: its row says as much of it.
+    assert re.findall(r'href="([^"]+)"[^>]*><span class="facet-name">([^<]+)</span> <span class="count">(\d+)</span>', rail) == [
+        ("/?state=draft", "Draft", "1"), ("/?state=ready", "Ready for review", "3"),
+    ]
+    # A draft's tag is a link to the filter, and keeps what else narrows the list.
+    assert home.count('<a class="tag" href="/?state=draft" title="Show only drafts">draft</a>') == 1
+    assert '<a class="tag" href="/?role=author&amp;state=draft"' in client.get("/?role=author").text
+
+    drafts = client.get("/?state=draft").text
+    assert "1 of 4 pull requests" in drafts and "/pr/PR3" in drafts and "/pr/PR1" not in drafts
+    # Chosen, it is marked, and is the way to clear it.
+    assert '<a href="/" aria-current="true" title="Pull requests still in draft">' in drafts
+    assert '<a href="/">Clear filters</a>' in drafts
+    ready = client.get("/?state=ready").text
+    assert "3 of 4 pull requests" in ready and "/pr/PR3" not in ready and "/pr/PR1" in ready
+    assert "No pull requests match" in client.get("/?state=ready&role=author").text
+    assert "of 4" not in client.get("/?state=bogus").text
+
+
 def test_detail_shows_standing_evidence_and_activity(site):
     client, _, _ = site
     html = client.get("/pr/PR1").text
@@ -159,6 +182,21 @@ def test_detail_shows_standing_evidence_and_activity(site):
     assert "requested changes, with 1 inline comment" in html
     assert "Faster imports" in html
     assert client.get("/pr/NOPE").status_code == 404
+
+
+def test_the_pinned_filter_says_how_many_are_pinned(site):
+    client, _, _ = site
+
+    def pinned(path="/"):
+        return re.search(r'>Pinned <span class="count">(\d+)</span></a>', client.get(path).text).group(1)
+
+    assert pinned() == "0"
+    for pr_id in ("PR2", "PR4"):
+        client.post(f"/pr/{pr_id}/pin", content="pinned=1", headers={"X-Requested-With": "fetch"})
+    # The masked one too, in the redraw that follows a pin, and whatever else narrows the list.
+    assert pinned() == pinned("/?partial=1") == pinned("/?pinned=1") == pinned("/?author=bob") == "2"
+    client.post("/pr/PR2/pin", content="pinned=0", headers={"X-Requested-With": "fetch"})
+    assert pinned() == "1"
 
 
 def test_pinning_writes_to_the_right_store(site):
@@ -440,7 +478,9 @@ def test_a_pull_requests_details_are_a_page_that_can_stand_as_a_tab(site):
 def test_the_filters_on_the_left_come_in_their_order(site):
     client, _, _ = site
     rail = client.get("/").text.split('id="filters"')[1].split("</nav>")[0]
-    assert re.findall(r"<h2>([^<]+)</h2>", rail) == ["Your part", "Epics", "Repositories", "People", "Labels", "Types"]
+    assert re.findall(r"<h2>([^<]+)</h2>", rail) == [
+        "Your part", "Review state", "Epics", "Repositories", "People", "Labels", "Types",
+    ]
 
 
 def test_the_page_carries_the_list_of_keyboard_shortcuts(site, monkeypatch):

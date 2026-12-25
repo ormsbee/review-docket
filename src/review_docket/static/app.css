@@ -457,6 +457,9 @@ details.lane:not([open]) > summary.lane-head .hint { display: none; }
   border: 1px solid var(--rule); border-radius: 999px;
   color: var(--ink-2); white-space: nowrap;
 }
+/* One that is a filter too, as "draft" is. */
+a.tag { text-decoration: none; }
+a.tag:hover { color: var(--ink); border-color: var(--ink-3); }
 .tag-bad { color: var(--red); border-color: color-mix(in srgb, var(--red) 45%, transparent); }
 .tag-unsure { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 45%, transparent); border-style: dashed; }
 /* A lane or reason that came from Claude's reading rather than from the rules. Marked, never coloured:

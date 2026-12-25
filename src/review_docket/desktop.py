@@ -156,7 +156,7 @@ KEEP_OPEN = 20             # how many pull requests keep their panes, unless the
 KEPT_LAYOUTS = 400         # how many pull requests' layouts, and GitHub pages, are remembered from one run to the next
 # The parts of the list's address that say how it is filtered and grouped, in the order the list writes them (see
 # views.Filters.params). The window keeps them from one run to the next, and the list opens on them.
-LIST_FILTERS = ("group", "role", "repo", "label", "epic", "author", "type", "q", "pinned", "session")
+LIST_FILTERS = ("group", "role", "state", "repo", "label", "epic", "author", "type", "q", "pinned", "session")
 LONGEST_FILTER = 300       # characters: the search box's 200, and room for any name a filter goes by
 
 # The keys of the window's own commands. On Linux they are a browser's, with GNOME's F9 for a sidebar, and Shift with it

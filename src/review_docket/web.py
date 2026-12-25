@@ -44,6 +44,7 @@ from .terminal import TerminalManager, holders_dir
 from .usage import UsageKeeper, build_view
 from .views import (
     GROUPINGS,
+    REVIEW_STATES,
     ROLES,
     TITLE_TYPES,
     Filters,
@@ -550,10 +551,12 @@ def create_app(
         query = request.query_params
         group = query.get("group", "none")
         role = query.get("role")
+        state = query.get("state")
         kind = (query.get("type") or "").lower()
         return Filters(
             group_by=group if group in GROUPINGS else "none",
             role=role if role in ROLES else None,
+            state=state if state in REVIEW_STATES else None,
             repo=query.get("repo") or None,
             label=query.get("label") or None,
             epic=query.get("epic") or None,

@@ -38,7 +38,7 @@ Pin and Snooze are outlined when off and colored when on.
 | Words | Meaning |
 |---|---|
 | `2d \| 4h` | How long the pull request has waited, then how long since a person last acted on it. One time alone means the two are the same, and `?` is a wait the app cannot tell. |
-| draft, merge conflicts | What GitHub says of the pull request. |
+| draft, merge conflicts | What GitHub says of the pull request. Choose draft to see only drafts. |
 | moved by you | You chose this lane. It holds until someone next acts on the pull request. |
 | unsure | The rules cannot tell whether the author is finished. |
 | Claude's reading | The lane or the sentence comes from Claude's reading of the conversation. Rest the pointer on it for what the rules alone say. |

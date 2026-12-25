@@ -36,6 +36,11 @@ HIDDEN_TITLE = "Sensitive pull request, masked"
 GROUPINGS = ("none", "epic", "stack", "advisory", "label", "repo")
 NO_CHOICE = PrState()          # a pull request you have pinned, moved, snoozed and tracked by hand nothing of
 ROLES = ("reviewer", "author", "watching")
+# Whether a pull request is still a draft, in GitHub's words for the two: what the list calls each, and says of it.
+REVIEW_STATES = {
+    "draft": ("Draft", "Pull requests still in draft"),
+    "ready": ("Ready for review", "Pull requests that are not drafts"),
+}
 # The types of change a title can start with, as a conventional commit's does ("feat:", "fix(api):", "feat!:"): the set
 # Open edX uses. Any other word before a colon, as in "WIP:" or "Studio:", is no type.
 TITLE_TYPES = ("feat", "fix", "perf", "docs", "test", "build", "ci", "refactor", "style", "chore", "revert", "temp")
@@ -89,6 +94,7 @@ REVIEW_WORDS = {
 class Filters:
     group_by: str = "none"
     role: str | None = None
+    state: str | None = None   # one of REVIEW_STATES: whether it is still a draft
     repo: str | None = None
     label: str | None = None
     epic: str | None = None
@@ -103,6 +109,7 @@ class Filters:
         current = {
             "group": self.group_by if self.group_by != "none" else None,
             "role": self.role,
+            "state": self.state,
             "repo": self.repo,
             "label": self.label,
             "epic": self.epic,
@@ -118,7 +125,8 @@ class Filters:
     @property
     def narrowing(self) -> bool:
         return any(
-            (self.role, self.repo, self.label, self.epic, self.author, self.kind, self.query, self.pinned, self.session)
+            (self.role, self.state, self.repo, self.label, self.epic, self.author, self.kind, self.query, self.pinned,
+             self.session)
         )
 
 
@@ -194,6 +202,11 @@ class PrView:
         return self.status.lane
 
     @property
+    def review_state(self) -> str:
+        """Which of REVIEW_STATES it is in. One that has finished has the one it was in when it ended."""
+        return "draft" if self.is_draft else "ready"
+
+    @property
     def snoozed(self) -> bool:
         return self.status.snoozed
 
@@ -258,6 +271,7 @@ class Board:
     hidden_count: int
     show_sensitive: bool
     launch: Launch = field(default_factory=lambda: Launch(False))
+    pinned: int = 0              # the open ones you have pinned, and those with a Claude session
     with_session: int = 0
     session_summary: str = ""
     finished_shown: int = 0      # the rows in Recently finished that the filters let through
@@ -332,6 +346,7 @@ def build_board(
         hidden_count=sum(1 for view in everything if view.hidden),
         show_sensitive=show_sensitive,
         launch=launch_options(config),
+        pinned=sum(1 for view in still_open if view.pinned),
         with_session=sum(1 for view in still_open if view.session),
         session_summary=_session_summary([view.session for view in everything if view.session]),
         finished_shown=len(ended),
@@ -579,6 +594,8 @@ def _matches(view: PrView, filters: Filters) -> bool:
         return False
     if filters.role and view.status.role != filters.role:
         return False
+    if filters.state and view.review_state != filters.state:
+        return False
     if filters.repo and view.repo.lower() != filters.repo.lower():
         return False
     if filters.author and (view.author or "").lower() != filters.author.lower():
@@ -758,13 +775,19 @@ def _facets(views: list[PrView]) -> dict[str, list[Facet]]:
         kind = title_type(view.title)
         if kind:
             add("type", kind, kind, f"Titles that start with {kind}")
-    return {
+    facets = {
         kind: sorted(
             (Facet(value, label, count, hint) for value, (label, count, hint) in entries.items()),
             key=lambda facet: (-facet.count, facet.label.lower()),
         )
         for kind, entries in counts.items()
     }
+    # Always both, and in the one order, so that neither moves or goes as the counts change.
+    facets["state"] = [
+        Facet(value, label, sum(1 for view in views if view.review_state == value), hint)
+        for value, (label, hint) in REVIEW_STATES.items()
+    ] if views else []
+    return facets
 
 
 # ----------------------------------------------------------------- detail

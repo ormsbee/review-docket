@@ -3,7 +3,7 @@
   <nav class="rail" id="filters" aria-label="Filters">
     <ul class="plain">
       <li><a href="/"{% if not filters.narrowing %} aria-current="true"{% endif %}>Everything <span class="count">{{ board.total }}</span></a></li>
-      <li><a href="{{ link(pinned=None if filters.pinned else '1') }}"{% if filters.pinned %} aria-current="true"{% endif %}>Pinned</a></li>
+      <li><a href="{{ link(pinned=None if filters.pinned else '1') }}"{% if filters.pinned %} aria-current="true"{% endif %}>Pinned <span class="count">{{ board.pinned }}</span></a></li>
       {% if board.with_session or filters.session %}
       <li><a href="{{ link(session=None if filters.session else '1') }}"{% if filters.session %} aria-current="true"{% endif %}>With a Claude session <span class="count">{{ board.with_session }}</span></a></li>
       {% endif %}
@@ -17,6 +17,7 @@
       {% endfor %}
     </ul>
 
+    {{ facet_list("Review state", "state", board.facets.state, filters.state, link) }}
     {{ facet_list("Epics", "epic", board.facets.epic, filters.epic, link) }}
     {{ facet_list("Repositories", "repo", board.facets.repo, filters.repo, link) }}
     {{ facet_list("People", "author", board.facets.author, filters.author, link) }}
@@ -32,7 +33,7 @@
       <p class="summary">
         {# Open pull requests: those in Recently finished are counted in their lane, and said here only when the filters
            let some through, which a count of the open ones alone would not account for. #}
-        {% if filters.narrowing %}{{ board.shown }} of {{ board.total }} pull requests{% if board.finished_shown %}, and {{ board.finished_shown }} recently finished{% endif %}. <a href="{{ link(role=None, repo=None, label=None, epic=None, author=None, type=None, q=None, pinned=None, session=None) }}">Clear filters</a>
+        {% if filters.narrowing %}{{ board.shown }} of {{ board.total }} pull requests{% if board.finished_shown %}, and {{ board.finished_shown }} recently finished{% endif %}. <a href="{{ link(role=None, state=None, repo=None, label=None, epic=None, author=None, type=None, q=None, pinned=None, session=None) }}">Clear filters</a>
         {% else %}{{ board.total }} pull requests{% endif %}
         {% if board.session_summary %}<a class="claude-summary" href="{{ link(session='1') }}">Claude: {{ board.session_summary }}</a>{% endif %}
         <a class="to-filters" href="#filters">Filters</a>

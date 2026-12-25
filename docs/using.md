@@ -34,6 +34,8 @@ somewhere in its title, its repository and number, its author, or its sentence.
 - **Your part**: **Reviewing**, where your review was asked for, or you have reviewed or
   commented; **Developing**, the pull requests you opened; and **Watching**, the ones you
   only watch.
+- **Review state**: **Draft**, or **Ready for review**, which is every pull request that is
+  not a draft.
 - **Epics**, **Repositories**, **People** (each pull request's author), **Labels**, and
   **Types**.
 
@@ -42,7 +44,7 @@ heading can be on at a time, and those that are on narrow the list together, alo
 what is in the search box. A heading with more than seven shows the rest under a line such
 as **3 more**. While anything narrows the list, the line over the lanes says how many pull
 requests it lets through, and offers **Clear filters**. On a row, the repository, the
-author, an epic, and a label are links to the same filters.
+author, an epic, a label, and the "draft" tag are links to the same filters.
 
 Labels that say nothing to you, such as those a bot puts on every pull request, can be left
 out with `hidden_labels` under `[status]` in `config.toml`: glob patterns, with case

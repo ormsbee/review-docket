@@ -143,6 +143,9 @@ def test_a_pull_request_that_merges_or_closes_on_your_list_goes_to_recently_fini
     # The list counts what is still open; the lane counts the rest. The filters' own counts are of the open ones.
     assert (page.total, page.shown, page.finished_shown) == (2, 2, 2)
     assert {facet.value: facet.count for facet in page.facets["role"]} == {"reviewer": 2}
+    assert [(facet.value, facet.count) for facet in page.facets["state"]] == [("draft", 0), ("ready", 2)]
+    ready = board(world, "01-02 13:00", state="ready")
+    assert (ready.shown, ready.finished_shown) == (2, 2)
 
     # History writes down the merge and the close as it always has, and nothing of the lane.
     assert [(move["pr_id"], move["kind"]) for move in world.moves()] == [("PR2", "closed"), ("PR1", "merged")]
@@ -308,7 +311,8 @@ def test_only_a_pin_set_once_it_has_finished_keeps_it_there(tmp_path):
         "kept by your pin", "Last updated 4 hours ago. Your pin keeps it on the list until you unpin or clear it.",
     )
     assert [row.id for row in lane_rows(board(world, "01-20 12:00"))] == ["PR3"]
-    assert [row.id for row in lane_rows(board(world, "01-20 12:00", pinned=True))] == ["PR3"]
+    page = board(world, "01-20 12:00", pinned=True)
+    assert [row.id for row in lane_rows(page)] == ["PR3"] and page.pinned == 0     # the filter's count is of the open ones
     world.store.set_pinned(CORE, 3, sensitive=False, pinned=False)
     assert standing(world, "01-20 12:00") == {}
 

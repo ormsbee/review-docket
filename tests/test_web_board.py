@@ -737,7 +737,7 @@ def test_a_row_does_not_say_twice_what_its_checks_are_doing(tmp_path):
             '<svg class="icon icon-checks-running"') in running
     assert running.lower().count("checks running") == 2 and 'class="tag">checks' not in running
     # What has no column is still a label beside the title.
-    assert '<span class="tag">draft</span>' in failing and '<span class="tag tag-bad">merge conflicts</span>' in failing
+    assert 'title="Show only drafts">draft</a>' in failing and '<span class="tag tag-bad">merge conflicts</span>' in failing
     # A pull request's details keep the full account of where it stands.
     assert '<span class="tag tag-bad">checks failing</span>' in client.get("/pr/PR1").text
 
