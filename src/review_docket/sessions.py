@@ -1128,6 +1128,13 @@ class SessionManager:
             if "error" in entry and self._require(session.id).later_state == "working":
                 self.store.update(session.id, later_state="cleared")      # it was cut off, and is not at work any more
 
+    def taken_apart(self, session_id: str, entry: dict) -> dict:
+        """A question kept with a tour, with its answer taken apart, if that could not be done when it came: its sources
+        are then still at the end of it, in the words Claude was asked to give them in."""
+        if entry.get("sources") or "\nFrom: " not in str(entry.get("answer") or ""):
+            return entry
+        return {**entry, **self._take_apart(self.store.get(session_id), entry["answer"])}
+
     def _take_apart(self, session: Session | None, text: str) -> dict:
         """An answer as the tour keeps it, its sources checked against the pull request as it was when the tour was made."""
         try:

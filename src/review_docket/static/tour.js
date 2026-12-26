@@ -88,9 +88,13 @@
     const count = Number(section.dataset.asks);
     tour.querySelector("[data-ask-count]").textContent = count;
     tour.querySelector(".tour-questions").classList.toggle("has-none", count === 0);
-    const done = section.querySelector("[data-done]");
-    if (done) done.textContent = "read" in section.dataset ? "Mark as not read" : at === steps() ? "Mark as read" : "Mark as read and go on";
+    // On the start page there are no lines for them to be under, and the whole tour's say nothing by themselves.
+    tour.querySelector(".tour-questions").hidden = at === 0;
     if (at === 0) drawMap();
+    else {
+      sayFoot(section);
+      widen(section);
+    }
     if (top) window.scrollTo(0, 0);
     if (offer) offer.hidden = true;
   }
@@ -122,7 +126,13 @@
     else if (button.dataset.turn) go(wanted() + Number(button.dataset.turn));
     else if ("questionsSwitch" in button.dataset) switchQuestions(button);
     else if ("closeItem" in button.dataset) toggle(button.closest(".tour-item"));
-    else if ("done" in button.dataset) mark();
+    else if ("tick" in button.dataset) tick(button.closest(".tour-item"));
+    else if ("openFold" in button.dataset) toggleFold(button.closest(".tour-fold"));
+    else if ("allDone" in button.dataset) finish(true);
+    else if ("noneDone" in button.dataset) finish(false);
+    else if ("goOn" in button.dataset) goOn();
+    else if ("cancelDialog" in button.dataset) button.closest("dialog").close();
+    else if ("makeAgain" in button.dataset) tour.querySelector("[data-again]").showModal();
     else if ("wholeFile" in button.dataset) openFile(button.closest(".tour-item"));
     else if ("askItem" in button.dataset) askAll(button.closest(".tour-item"));
     else if ("quick" in button.dataset) askQuickly(button);
@@ -136,18 +146,102 @@
 
   // ------------------------------------------------------------- your marks
 
-  async function mark() {
+  // How much of a step you are done with. It is done when all its items are. One with none is done as a whole.
+  function progress(section) {
+    const items = [...section.querySelectorAll(".tour-item")];
+    if (!items.length) return { of: 1, done: "done" in section.dataset ? 1 : 0 };
+    return { of: items.length, done: items.filter((item) => "done" in item.dataset).length };
+  }
+
+  // Say so wherever a step has its number: a tick once it is done, and until then a ring that fills as you go.
+  function sayProgress() {
+    let finished = 0;
+    for (const section of sections().slice(1)) {
+      const { of, done } = progress(section);
+      const whole = done === of;
+      const n = section.dataset.step;
+      finished += whole;
+      if (whole) section.dataset.done = "";
+      else delete section.dataset.done;
+      for (const place of tour.querySelectorAll(`[data-go="${n}"]:is(.tour-dot, .tour-row, .tour-node, .tour-related button)`)) {
+        place.classList.toggle("is-done", whole);
+        place.classList.toggle("is-part", done > 0 && !whole);
+        place.style.setProperty("--part", `${done / of * 100}%`);
+      }
+      const dot = tour.querySelector(`.tour-dot[data-go="${n}"]`);
+      dot.setAttribute("aria-label", `Step ${n}: ${dot.title}${whole ? ", done" : done ? `, ${done} of ${of} done` : ""}`);
+      const part = tour.querySelector(`.tour-row[data-go="${n}"] [data-part]`);
+      part.hidden = whole || !done;
+      part.textContent = `${done} of ${of} done`;
+    }
+    tour.querySelector("[data-done-count]").textContent = `${finished} of ${steps()} done`;
+  }
+
+  // Where the button at the foot of a step goes: to the next one, or from the last to the first you left something in, or
+  // to the start.
+  function following(number) {
+    if (number < steps()) return number + 1;
+    const left = sections().slice(1).find((section) => Number(section.dataset.step) !== number && progress(section).done < progress(section).of);
+    return left ? Number(left.dataset.step) : 0;
+  }
+
+  const titleOf = (number) => tour.querySelector(`.tour-dot[data-go="${number}"]`).title;
+
+  // What the foot of a step offers. With nothing marked, one button says that you are done with all of it. Once you have
+  // marked some and not the rest, going on leaves the rest as it is, for you to come back to.
+  function sayFoot(section) {
+    const foot = section.querySelector(".tour-on");
+    if (!foot) return;
+    const { of, done } = progress(section);
+    const number = Number(section.dataset.step);
+    const to = following(number);
+    const left = of - done;
+    const [says, next] = foot.querySelector("[data-go-on]").children;
+    says.textContent = left === of ? "Done with this step" : left ? `Go on, ${left} left to come back to` : "Go on";
+    next.textContent = to > number ? `Next: ${to}. ${titleOf(to)}` : to ? `Back to ${to}. ${titleOf(to)}` : "That was the last step. Back to the start page";
+    foot.querySelector("[data-all-done]").hidden = !left || left === of;
+    foot.querySelector("[data-none-done]").hidden = left > 0;
+  }
+
+  // An item you are done with, or not after all. It closes as it is done, and what follows it comes up in its place.
+  async function tick(item) {
+    const done = !("done" in item.dataset);
+    if (!(await noteDone(done, item.closest(".tour-page"), item))) return;
+    keepingHeading(item, () => setDone(item, done));
+    sayProgress();
+    sayFoot(here());
+  }
+
+  const noteDone = (done, section, item) => send(`${address}/marks`, {
+    session: tour.dataset.session, step: section.dataset.mark, done: done ? "1" : "0", ...(item ? { item: item.dataset.item } : {}),
+  });
+
+  function setDone(item, done) {
+    if (done) item.dataset.done = "";
+    else delete item.dataset.done;
+    delete item.dataset.reopened;
+    item.querySelector("[data-tick]").setAttribute("aria-pressed", String(done));
+    setItem(item, done);
+  }
+
+  // The whole step, at its foot.
+  async function finish(done) {
     const section = here();
-    const number = wanted();
-    const read = !("read" in section.dataset);
-    if (!(await send(`${address}/marks`, { session: tour.dataset.session, step: section.dataset.mark, read: read ? "1" : "0" }))) return;
-    if (read) section.dataset.read = "";
-    else delete section.dataset.read;
-    for (const place of tour.querySelectorAll(`[data-go="${number}"].tour-dot, [data-go="${number}"].tour-row`)) place.classList.toggle("is-read", read);
-    const count = sections().filter((each) => "read" in each.dataset).length;
-    tour.querySelector("[data-read-count]").textContent = `${count} of ${steps()} read`;
-    if (read && number < steps()) go(number + 1);
-    else show();
+    if (!(await noteDone(done, section))) return false;
+    holding(section.querySelector(".tour-on"), () => {
+      for (const item of section.querySelectorAll(".tour-item")) setDone(item, done);
+      if (done) section.dataset.done = "";
+      else delete section.dataset.done;
+    });
+    sayProgress();
+    sayFoot(section);
+    return true;
+  }
+
+  async function goOn() {
+    const to = following(wanted());
+    if (progress(here()).done === 0 && !(await finish(true))) return;
+    go(to);
   }
 
   // Do something that changes how much is on the page, and leave `steady` where it is on the screen, however much comes
@@ -178,11 +272,39 @@
   // what it is can be seen, too.
   function toggle(item) {
     const closed = !("closed" in item.dataset);
-    const was = item.querySelector("header").getBoundingClientRect().top;
-    setItem(item, closed);
-    window.scrollBy(0, item.getBoundingClientRect().top + item.clientTop - was);      // the heading is inside its border
+    keepingHeading(item, () => setItem(item, closed));
     delete item.dataset.reopened;            // you have said how you want this one, so the questions leave it so
     send(`${address}/marks`, { session: tour.dataset.session, item: item.dataset.item, closed: closed ? "1" : "0" });
+  }
+
+  function keepingHeading(item, change) {
+    const was = item.querySelector("header").getBoundingClientRect().top;
+    change();
+    window.scrollBy(0, item.getBoundingClientRect().top + item.clientTop - was);      // the heading is inside its border
+    widen(item.closest(".tour-page"));
+  }
+
+  // Open a question in an item, or close it to its first line: one Claude answered as it made the tour, one for the author,
+  // or what you asked. Those of Claude's own begin closed, so it is the ones you opened that are kept track of.
+  function toggleFold(fold) {
+    const closed = !("closed" in fold.dataset);
+    if (closed) fold.dataset.closed = "";
+    else delete fold.dataset.closed;
+    fold.querySelector("[data-open-fold]").setAttribute("aria-expanded", String(!closed));
+    const how = "beginsClosed" in fold.dataset ? { opened: closed ? "0" : "1" } : { closed: closed ? "1" : "0" };
+    send(`${address}/marks`, { session: tour.dataset.session, item: fold.dataset.fold, ...how });
+  }
+
+  // Code that is wider than the page's column gets the room beside it, up to all that the panel has, before it scrolls. All
+  // the items of a step are as wide as its widest needs.
+  function widen(section) {
+    section.style.removeProperty("--wider");
+    const codes = [...section.querySelectorAll(".tour-item:not([data-closed]) .tour-code")];
+    const needs = Math.max(0, ...codes.map((code) => code.scrollWidth - code.clientWidth));
+    if (!needs) return;
+    const item = section.querySelector(".tour-item").getBoundingClientRect();
+    const beside = document.documentElement.clientWidth - item.right - parseFloat(getComputedStyle(section).paddingRight);
+    section.style.setProperty("--wider", `${Math.max(0, Math.min(Math.ceil(needs), Math.floor(beside)))}px`);
   }
 
   // Show the questions for the author, or put them away. What you are looking at stays where it is on the screen. An item
@@ -227,7 +349,7 @@
   }
 
   // A row of an item's code that holds something else than code, as wide as what you can see of it.
-  function under(row, thing) {
+  function insertUnder(row, thing) {
     const made = element("tr", "tour-between", element("td", "", element("div", "tour-under", thing)));
     made.cells[0].colSpan = 3;
     let last = row;
@@ -246,7 +368,7 @@
     box.querySelector("[data-about]").textContent = `Ask about ${inWords(item, first, last)}`;
     refuse(box, "");
     sayLater(box);
-    under(rowsOf(item)[last], box);
+    insertUnder(rowsOf(item)[last], box);
     paint(item, first, last);
     if (offer) offer.hidden = true;
     box.scrollIntoView({ block: "nearest" });
@@ -265,7 +387,7 @@
     const item = tour.querySelector(`.tour-item[data-item="${box.dataset.item}"]`);
     const [first, last] = [Number(box.dataset.first), Number(box.dataset.last)];
     if (!item || !rowsOf(item)[last] || !canAsk()) return closeBox();
-    under(rowsOf(item)[last], box);
+    insertUnder(rowsOf(item)[last], box);
     paint(item, first, last);
   }
 
@@ -495,7 +617,7 @@
     const section = tour.querySelector(`.tour-page[data-mark="${talk.dataset.step}"]`);
     const item = talk.dataset.item && section?.querySelector(`.tour-item[data-item="${talk.dataset.item}"]`);
     const row = item && rowsOf(item)[Number(talk.dataset.last)];
-    if (row) under(row, talk);
+    if (row) insertUnder(row, talk);
     else section?.querySelector("[data-whole]")?.append(talk);
   }
 
@@ -526,6 +648,8 @@
     const show = () => {
       const item = exchange.closest(".tour-item");
       if (item && "closed" in item.dataset) toggle(item);
+      const talk = exchange.closest(".tour-fold");
+      if ("closed" in talk.dataset) toggleFold(talk);
       exchange.scrollIntoView({ block: "center" });
     };
     const number = Number(exchange.closest(".tour-talk").dataset.n);
@@ -604,6 +728,7 @@
     button.disabled = false;
     if (!done) return;
     say("");
+    form.closest("dialog")?.close();
     await refresh();
     if (form.matches("[data-tour-make]")) go(0);
     look(WRITING);
@@ -746,11 +871,24 @@
   }
 
   dialog.addEventListener("close", () => dialog.replaceChildren());         // a long file is a lot of page to keep
-  dialog.addEventListener("click", (event) => {
-    if (event.target !== dialog) return;                 // and beside it is the backdrop, which is the dialog's own
-    const box = dialog.getBoundingClientRect();
-    if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) dialog.close();
+
+  // The backdrop beside a dialog is the dialog's own, and a click on it closes the dialog.
+  root.addEventListener("click", (event) => {
+    if (event.target.nodeName !== "DIALOG") return;
+    const box = event.target.getBoundingClientRect();
+    if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) event.target.close();
   });
+
+  // While the file is open, the wheel is for it, wherever the browser would send it. A browser goes on sending the wheel to
+  // what it last scrolled until the pointer has moved or some time has passed: to the tour, that is, if you scrolled that
+  // and then opened the file. So this scrolls the file itself.
+  window.addEventListener("wheel", (event) => {
+    const scroller = dialog.open && !event.ctrlKey && dialog.querySelector(".file-scroll");
+    if (!scroller) return;
+    event.preventDefault();
+    const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 18 : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? scroller.clientHeight : 1;
+    scroller.scrollBy({ left: event.deltaX * unit, top: event.deltaY * unit, behavior: "instant" });
+  }, { passive: false, capture: true });
 
   function lookAround(view) {
     const scroller = view.querySelector(".file-scroll");
@@ -885,11 +1023,10 @@
     const map = JSON.parse(place.dataset.map);
     // The boxes come first, on the page for a moment, to be measured: each is as tall as its words need, and as wide as
     // its longest one.
-    const next = sections().find((section) => Number(section.dataset.step) > 0 && !("read" in section.dataset))?.dataset.step;
+    const next = sections().find((section) => Number(section.dataset.step) > 0 && progress(section).done < progress(section).of)?.dataset.step;
     const boxes = new Map(map.nodes.map((node) => {
-      const section = tour.querySelector(`.tour-page[data-step="${node.step}"]`);
       const button = element(
-        "button", `tour-node${section && "read" in section.dataset ? " is-read" : ""}${String(node.step) === next ? " is-next" : ""}`,
+        "button", `tour-node${String(node.step) === next ? " is-next" : ""}`,
         element("span", "tour-n", element("span", "", String(node.step))),
         element("span", "", element("b", "", node.label), document.createTextNode(node.note)),
       );
@@ -962,6 +1099,7 @@
     }
     drawn.style.zoom = Math.min(1, room / width);
     place.replaceChildren(drawn);
+    sayProgress();
   }
 
   let measured = 0;
@@ -969,15 +1107,17 @@
     // The bar can take two lines in a narrow panel, and what sticks under it has to know.
     const bar = tour.querySelector(".tour-bar");
     if (bar) root.style.setProperty("--tour-bar", `${bar.offsetHeight}px`);
-    if (root.clientWidth === measured || wanted() !== 0) return;
+    if (root.clientWidth === measured) return;
     measured = root.clientWidth;
-    drawMap();
+    if (wanted()) widen(here());
+    else drawMap();
   }).observe(root);
 
   // ------------------------------------------------------------- to begin
 
   function start() {
     for (const form of tour.querySelectorAll("[data-tour-make]")) sayCost(form);
+    if (sections().length) sayProgress();
     show();
     if (sections().length) placeTalks();
     noteSeen();

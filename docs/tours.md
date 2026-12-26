@@ -48,9 +48,15 @@ request does not change, when that is what explains it. A few steps have a diagr
   description, a comment in the code, or the code itself. Each of those is a link, and a thread
   or a comment says whose it is. **Claude's inference**, in a dotted outline, means that nobody
   wrote the reason down, and Claude worked it out.
-- **Close an item when you are done with it**, with its heading, which stays in sight while the
-  item goes by. Closed, it is the file's name and the line that says what to see there. It stays
-  closed until you open it.
+- **Why** something is the way it is comes under the code, as questions with Claude's answers.
+  They start closed, each to its question: click one to read the answer. What you ask yourself
+  starts open, and closes to its first line in the same way.
+- **Done**, in an item's heading, is for one you understand and need not come back to. It gets a
+  check and closes to the line that says what to see there. Click **Done** again to take that
+  back, and it opens.
+- **Closing an item is not the same as being done with it.** Click its file name to close it or
+  open it. That says nothing about whether you are done, so you can put away one that you still
+  have to think about. The heading stays in sight while the item goes by.
 - **The lines over an excerpt say what it is inside of**: the lines that begin the class and
   the function it is from, with their numbers. An excerpt that is not inside of anything has
   none. In Python these are always right. In other languages they go by how the code is
@@ -61,13 +67,21 @@ request does not change, when that is what explains it. A few steps have a diagr
   changes are. The arrows go from one change to the next, and Esc closes it. It is only for
   looking around: there is nothing in it to comment on. It needs the commit the tour was made
   at, so it is not there on a machine that has no clone with that commit.
-- **Open on GitHub** goes to those lines in the pull request's GitHub tab.
-- **Mark as read and go on** ticks a step off and shows the next one. Your ticks are kept with
-  the tour. Closing every item does not tick the step: that is yours to say.
+- **GitHub** goes to those lines in the pull request's GitHub tab.
+
+**At the foot of a step** is the way on. **Done with this step** marks all of its items done and
+goes to the next step, which it names. If you have marked some items and not others, it says how
+many are left and goes on without them, so that you can come back, and **Mark all Done** is
+beside it. **Related steps** are those that an arrow on the map joins to this one, with what the
+arrow says. For a step that is not on the map, they are the ones that show the same files.
+
+**The numbers in the bar at the top** say how far you are. A step's ring fills as you mark its
+items done, and once all of them are, the number is a check. Your marks are kept with the tour.
 
 **Questions to ask**, in the bar at the top, shows what Claude thinks is worth asking the
 author. It is off for each new tour, because a tour is there to explain the change, and you may
-want to form your own view first. The number on it is how many the step you are at has. Turn it
+want to form your own view first. It is in the bar while you are at a step, and the number on it is
+how many that step has. Turn it
 on and each question shows right under the lines it is about, and what you are looking at does
 not move. An item you had closed opens if it has a question, and closes again when you turn the
 questions off. The switch stays as you leave it for that tour.
@@ -122,8 +136,9 @@ What the app cannot check is whether an explanation is right. The links are ther
 can.
 
 A tour covers the commit it was made at. When the pull request has newer ones, the start page
-says so. **Make it again**, at the foot of that page, makes a new one, which takes the old one's
-place once it is written, with nothing in it read and none of what you asked about the old one.
+says so. **Make it again**, at the foot of that page, asks for a model and an effort and makes a
+new one. That takes the old one's place once it is written, with nothing in it done and none of
+what you asked about the old one.
 
 ## What Claude may do
 

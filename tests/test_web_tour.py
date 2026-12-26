@@ -159,7 +159,7 @@ def test_the_start_has_the_map_the_order_and_what_is_covered(site):
     assert [node["id"] for node in drawn["nodes"]] == ["page", "find", "cache"] and len(drawn["edges"]) == 2
     said = words(start)
     assert "A page → find : a library's key" in said.replace("find:", "find :")
-    assert "Hardest part" in said and "0 of 2 read" in said
+    assert "Hardest part" in said and "0 of 2 done" in said
     assert "33 of the 35 changed lines are in a step. 2 left out on purpose: a comment. Files that tools write are not counted: uv.lock." in said
     assert "with opus at xhigh effort, for $2.87. It covers" in said and "Make it again" in said
 
@@ -191,12 +191,12 @@ def test_questions_for_the_author_are_put_away_until_asked_for(site):
     session = finished(client, world)
     shown = page(client)
     step = section(shown, "step-2")
-    assert "the whole catalog is read for it every time" in step.split("data-ask>")[1]
-    assert 'data-asks="1"' in shown and 'aria-pressed="false"' in shown and "data-questions>" not in shown
+    assert "the whole catalog is read for it every time" in step.split(" data-ask data-fold=")[1]
+    assert 'data-asks="1"' in shown and 'data-questions-switch aria-pressed="false"' in shown and "data-questions>" not in shown
     client.post("/pr/PR2/tour/marks", data={"session": session, "questions": "1"}, headers=FETCH)
-    assert 'aria-pressed="true"' in page(client) and "data-questions>" in page(client)
+    assert 'data-questions-switch aria-pressed="true"' in page(client) and "data-questions>" in page(client)
     finished(client, world)                                              # a new tour starts with them put away
-    assert 'aria-pressed="false"' in page(client)
+    assert 'data-questions-switch aria-pressed="false"' in page(client)
 
 
 def test_people_are_named_and_a_source_goes_to_what_they_said(site):
@@ -237,19 +237,62 @@ def test_an_item_closes_to_the_line_that_says_what_it_is(site):
     assert send(item="../x") == 404
 
 
-def test_a_step_is_marked_as_read_and_can_be_unmarked(site):
+def test_you_are_done_with_an_item_or_a_step_and_can_take_it_back(site):
     client, world = site
     session = finished(client, world)
-    mark = re.search(r'id="step-1"[^>]*data-mark="([0-9a-f]{20})"', page(client))[1]
+    step, item = marks(page(client))
 
     def send(**fields):
-        return client.post("/pr/PR2/tour/marks", data={"session": session, "step": mark, **fields}, headers=FETCH).status_code
+        return client.post("/pr/PR2/tour/marks", data={"session": session, "step": step, **fields}, headers=FETCH).status_code
 
-    assert send(read="1") == 204
-    assert "1 of 2 read" in page(client) and re.search(r'id="step-1"[^>]* data-read hidden', page(client))
-    assert send(read="0") == 204 and "0 of 2 read" in page(client)
-    assert send(step="../../x") == 404 and send(session="nope") == 404
-    assert client.post("/pr/NONE/tour/marks", data={"session": session, "step": mark}, headers=FETCH).status_code == 404
+    def items():
+        return re.findall(r'<section class="tour-item" data-item="\w+"([^>]*)>', section(page(client), "step-2"))
+
+    assert send(item=item, done="1") == 204
+    first, second = items()
+    assert "data-closed" in first and "data-done" in first and "data-done" not in second
+    assert "0 of 2 done" in page(client) and 'aria-pressed="true" title="You are done with this' in section(page(client), "step-2")
+    assert send(done="1") == 204
+    assert "1 of 2 done" in page(client) and re.search(r'id="step-2"[^>]* data-done hidden', page(client))
+    assert send(item=item, done="0") == 204 and "0 of 2 done" in page(client) and "data-closed" not in items()[0]
+    # Only what is in the step can be done, and only in a tour there is.
+    assert send(item="f" * 20, done="1") == 404 and send(item="../x", done="1") == 404
+    assert send(step="../../x", done="1") == 404 and send(session="nope", done="1") == 404
+    assert client.post("/pr/NONE/tour/marks", data={"session": session, "step": step, "done": "1"}, headers=FETCH).status_code == 404
+
+
+def test_a_question_closes_to_its_first_line(site):
+    client, world = site
+    session, question = toured(client, world)
+    step = section(page(client), "step-2")
+    why = re.search(r'<div class="tour-why tour-fold" data-fold="(\w+)" data-begins-closed data-closed>', step)[1]       # Claude's own begin closed
+    client.post("/pr/PR2/tour/ask", data=question, headers=FETCH)
+    world.answered(session)
+    talk = re.search(r'<section class="tour-talk tour-fold" data-fold="(\w+)" data-talk', page(client))[1]               # and yours open
+    for mark, how in ((why, {"opened": "1"}), (talk, {"closed": "1"})):
+        assert client.post("/pr/PR2/tour/marks", data={"session": session, "item": mark, **how}, headers=FETCH).status_code == 204
+    shown = page(client)
+    assert f'data-fold="{why}" data-begins-closed>' in shown and f'data-fold="{talk}" data-closed data-talk' in shown
+
+
+def test_the_foot_of_a_step_has_the_steps_that_are_related_to_it(site):
+    client, world = site
+    finished(client, world)
+    foot = section(page(client), "step-1").split('class="tour-related"')[1]
+    assert 'data-go="2"' in foot and "find → remembered: every call goes through it" in words(foot)
+    assert "Read again" not in page(client) and "Mark as read" not in page(client)
+
+
+def test_an_answer_whose_sources_could_not_be_read_when_it_came_shows_them_once_they_can(site):
+    client, world = site
+    session, question = toured(client, world)
+    client.post("/pr/PR2/tour/ask", data=question, headers=FETCH)
+    world.manager._take_apart = lambda session, text: {"answer": text, "sources": [], "diagram": None}
+    world.answered(session, "It holds.\n\nFrom: thread 1; code libraries/cache.py:12")
+    assert "From: thread 1" in asked_part(page(client))
+    del world.manager._take_apart
+    part = asked_part(page(client))
+    assert "From: thread 1" not in part and "review thread by @me" in part and "cache.py 12" in part
 
 
 def test_the_tour_you_have_stays_until_a_new_one_has_an_order_to_read_in(site):

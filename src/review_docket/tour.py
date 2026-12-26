@@ -31,7 +31,7 @@ import threading
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 
 from markupsafe import Markup, escape
@@ -121,7 +121,8 @@ class Change:
             name: FileChange(name, old, tuple(tuple(row) for row in rows), generated)
             for name, old, generated, rows in raw["files"]
         }
-        said = (tuple(tuple(each) for each in raw[part]) for part in ("threads", "comments"))
+        # The first versions of the app kept only the threads' addresses. A tour they made can still be asked about.
+        said = (tuple((each, "") if isinstance(each, str) else tuple(each) for each in raw.get(part, ())) for part in ("threads", "comments"))
         return cls(raw["base"], raw["head"], files, tuple(raw["commits"]), *said)
 
 
@@ -943,15 +944,22 @@ def _read_and(check, path: Path, size: int) -> tuple:
 
 @dataclass(frozen=True)
 class Marks:
-    """What you have done with a tour: the steps you have read, and whether questions for the author show."""
+    """What you have done with a tour: the items you are done with, those you closed, and whether questions for the author show."""
 
-    read: frozenset[str] = frozenset()        # by what their lines said: see Checker._mark
+    done: frozenset[str] = frozenset()        # items, by what they say: see _item_mark
+    # Steps you are done with that have no items, by what their lines said: see Checker._mark. And steps marked as read
+    # by the versions of the app that marked nothing smaller, which were done as a whole.
+    read: frozenset[str] = frozenset()
     questions: bool = False
     # The items of steps you have closed, by what they say (see _item_mark), and those of them you closed with the
     # questions on show. The questions on show open an item that has one, since it would not be seen otherwise, but not
     # one you have closed since: you have seen it.
     closed: frozenset[str] = frozenset()
     settled: frozenset[str] = frozenset()
+    opened: frozenset[str] = frozenset()       # what is closed until you open it, and you have
+
+    def is_done(self, step: str, item: str) -> bool:
+        return item in self.done or step in self.read
 
     def open(self, item: str, asks: int) -> bool:
         return item not in self.closed or bool(self.questions and asks and item not in self.settled)
@@ -1012,8 +1020,8 @@ def marks(folder: Path, session: str) -> Marks:
     try:
         raw = json.loads((folder / "marks.json").read_text(encoding="utf-8"))
         if raw["session"] == session:
-            read, closed, settled = (frozenset(str(mark) for mark in raw.get(part) or ()) for part in ("read", "closed", "settled"))
-            return Marks(read, raw.get("questions") is True, closed, settled)
+            kept = {part: frozenset(str(mark) for mark in raw.get(part) or ()) for part in ("done", "read", "closed", "settled", "opened")}
+            return Marks(questions=raw.get("questions") is True, **kept)
     except (OSError, ValueError, KeyError, TypeError):
         pass
     return Marks()
@@ -1022,18 +1030,38 @@ def marks(folder: Path, session: str) -> Marks:
 _marking = threading.Lock()
 
 
+def items_of(kept: dict, step: str) -> list[str]:
+    """The marks of the items of a step of a kept tour: what there is in it to be done with."""
+    return [
+        _place_mark(place) for about, written in zip(kept["outline"]["steps"], kept["steps"], strict=True)
+        if about["mark"] == step and written for place in written["places"]
+    ]
+
+
 def set_marks(
-    folder: Path, session: str, *, step: str | None = None, read: bool = True, item: str | None = None, closed: bool = True,
-    questions: bool | None = None,
+    folder: Path, session: str, *, step: str | None = None, items: Iterable[str] = (), item: str | None = None, done: bool | None = None,
+    closed: bool | None = None, opened: bool | None = None, questions: bool | None = None,
 ) -> Marks:
-    """Note one thing you did: a step read or not after all, an item of one closed or opened, or the questions for the
-    author shown or put away."""
+    """Note one thing you did: that you are done with an item of a step, or with all of the step, or not after all; an
+    item closed or opened; or the questions for the author shown or put away.
+
+    `items` are all of the step's (see items_of). An item you are done with closes, and one you are not done with after
+    all opens again. What is closed until you open it, as Claude's own questions are, is noted with `opened`.
+    """
     with _marking:
         was = marks(folder, session)
         now = was
-        if step is not None:
-            now = replace(now, read=was.read | {step} if read else was.read - {step})
-        if item is not None:
+        if step is not None and done is not None:
+            about = {item} if item is not None else set(items)
+            had = was.done | (set(items) if step in was.read else set())
+            read = was.read - {step} if items or not done else was.read | {step}
+            if done:
+                now = replace(now, done=had | about, read=read, closed=was.closed | about, settled=was.settled | about if was.questions else was.settled)
+            else:
+                now = replace(now, done=had - about, read=read, closed=was.closed - about, settled=was.settled - about)
+        elif item is not None and opened is not None:
+            now = replace(now, opened=was.opened | {item} if opened else was.opened - {item})
+        elif item is not None and closed is not None:
             now = replace(
                 now, closed=was.closed | {item} if closed else was.closed - {item},
                 settled=was.settled | {item} if closed and was.questions else was.settled - {item},
@@ -1041,7 +1069,8 @@ def set_marks(
         if questions is not None:
             now = replace(now, questions=questions, settled=frozenset())
         _write(folder / "marks.json", {
-            "session": session, "read": sorted(now.read), "questions": now.questions, "closed": sorted(now.closed), "settled": sorted(now.settled),
+            "session": session, "questions": now.questions,
+            **{part: sorted(getattr(now, part)) for part in ("done", "read", "closed", "settled", "opened")},
         })
         return now
 
@@ -1226,8 +1255,12 @@ def shown(kept: dict, marked: Marks, *, repo: str, number: int, files: Files | N
         mark = _item_mark(item["question"], item["answer"])
         return {
             "question": in_words(item["question"]), "answer": paragraphs(item["answer"]), "sources": sources(item["sources"]),
-            "mark": mark, "open": marked.open(mark, 0),
+            "mark": mark, "open": mark in marked.opened,
         }
+
+    def ask(item: dict) -> dict:
+        mark = _item_mark("ask", item["text"])
+        return {"parts": paragraphs(item["text"]), "mark": mark, "open": mark not in marked.closed}
 
     steps = []
     for about, step in zip(outline["steps"], kept["steps"], strict=True):
@@ -1235,7 +1268,7 @@ def shown(kept: dict, marked: Marks, *, repo: str, number: int, files: Files | N
         names = [str(name) for name in about["files"]]
         view = {
             "n": int(about["n"]), "title": in_words(about["title"]), "plain": str(about["title"]).replace("`", ""), "why_here": in_words(about["why_here"]),
-            "tag": about["tag"], "mark": str(about["mark"]), "read": about["mark"] in marked.read, "ready": step is not None,
+            "tag": about["tag"], "mark": str(about["mark"]), "done": about["mark"] in marked.read, "ready": step is not None, "related": [],
             "size": " ".join(filter(None, (f"+{added:,}" if added else "", f"−{removed:,}" if removed else ""))),
             "files": ", ".join(names) if len(names) < 4 else f"{len(names)} files", "all_files": ", ".join(names), "asks": 0,
         }
@@ -1243,14 +1276,14 @@ def shown(kept: dict, marked: Marks, *, repo: str, number: int, files: Files | N
             places = []
             for index, place in enumerate(step["places"]):
                 start, end = int(place["start"]), int(place["end"])
-                asks = [paragraphs(item["text"]) for item in step["asks"] if item["place"] == index]
+                asks = [ask(item) for item in step["asks"] if item["place"] == index]
                 mark = _place_mark(place)
                 inside = place.get("within")
                 if inside is None and files is not None and (text := files.text(place["path"], place["side"])) is not None:
                     inside = within({**place, "start": start, "end": end}, text)
                 inside = [[int(line), str(said)] for line, said in inside or ()]
                 places.append({
-                    "mark": mark, "open": marked.open(mark, len(asks)), "closed": mark in marked.closed,
+                    "mark": mark, "open": marked.open(mark, len(asks)), "closed": mark in marked.closed, "done": marked.is_done(view["mark"], mark),
                     "path": str(place["path"]), "note": in_words(place["note"]), "href": lines_on_github(repo, number, place),
                     "lines": f"line {start}" if start == end else f"lines {start} to {end}", "old": place["side"] == "old",
                     "within": [
@@ -1267,16 +1300,19 @@ def shown(kept: dict, marked: Marks, *, repo: str, number: int, files: Files | N
                 })
             view.update(
                 explain=paragraphs(step["explain"]), sources=sources(step["sources"]), diagram=step["diagram"], places=places,
+                done=all(place["done"] for place in places) if places else view["done"],
                 whys=[why(item) for item in step["whys"] if item["place"] is None],
-                whole=[paragraphs(item["text"]) for item in step["asks"] if item["place"] is None], asks=len(step["asks"]),
+                whole=[ask(item) for item in step["asks"] if item["place"] is None], asks=len(step["asks"]),
             )
         steps.append(view)
+    for view in steps:
+        view["related"] = _related(kept, view["n"], steps)
     left = sum(int(item["count"]) for item in outline["left_out"])
     missed = sum(int(item["end"]) - int(item["start"]) + 1 for item in outline["missed"])
     return {
         "session": str(kept["session"]), "head": head[:7], "commit": head, "summary": paragraphs(outline["summary"]),
         "order_why": in_words(outline["order_why"]), "map": outline["map"], "steps": steps, "questions": marked.questions,
-        "asks": sum(step["asks"] for step in steps), "read": sum(step["read"] for step in steps),
+        "asks": sum(step["asks"] for step in steps), "done": sum(step["done"] for step in steps),
         "total": int(outline["total"]), "left_out": left, "left_why": ", ".join(dict.fromkeys(str(item["reason"]) for item in outline["left_out"] if item["reason"])),
         "missed_count": missed, "generated": outline["generated"],
         "missed": [{"words": f"{_place(item)}{' (removed)' if item['side'] == 'old' else ''}", "href": lines_on_github(repo, number, item)} for item in outline["missed"]],
@@ -1290,9 +1326,10 @@ def _linked(kept: dict, found: list, repo: str, number: int) -> list[dict]:
     return [{"words": words, "href": href, "on_pr": bool(href) and "/blob/" not in href, "ours": href is None} for words, href in links]
 
 
-def talks(kept: dict, entries: list[dict], *, repo: str, number: int) -> list[dict]:
+def talks(kept: dict, entries: list[dict], *, repo: str, number: int, marked: Marks | None = None) -> list[dict]:
     """What you asked about a tour, as its page's template takes it: a conversation for each step or lines you asked about,
     in the order you first did. A question Claude is still answering is there with neither an answer nor an error."""
+    marked = marked or Marks()
     steps = {str(about["mark"]): int(about["n"]) for about in kept["outline"]["steps"]}
     found: dict[tuple, dict] = {}
     for entry in entries:
@@ -1312,6 +1349,7 @@ def talks(kept: dict, entries: list[dict], *, repo: str, number: int) -> list[di
             "key": _item_mark(*key), "n": steps[key[0]], "step": key[0], "item": key[1] or "", "first": key[2], "last": key[3],
             "words": str(entry.get("words") or ""), "path": str(entry.get("path") or ""), "turns": [],
         })
+        talk["open"] = talk["key"] not in marked.closed
         talk["turns"].append(turn)
     return list(found.values())
 
@@ -1322,6 +1360,31 @@ def _took(since, until) -> str:
     except (TypeError, ValueError):
         return ""
     return f"{seconds} s" if seconds < 60 else f"{seconds // 60} min {seconds % 60} s"
+
+
+def _related(kept: dict, step: int, steps: list[dict]) -> list[dict]:
+    """The steps that have most to do with one, and why: those that the map joins to it by an arrow, with what the arrow
+    says, or else those that show the same files."""
+    drawn = kept["outline"]["map"] or {"nodes": [], "edges": []}
+    parts = {node["id"]: node for node in drawn["nodes"]}
+    found: dict[int, list[Markup]] = {}
+    for edge in drawn["edges"]:
+        ends = parts.get(edge["from"]), parts.get(edge["to"])
+        if None in ends or ends[0]["step"] == ends[1]["step"] or step not in (ends[0]["step"], ends[1]["step"]):
+            continue
+        other = ends[1]["step"] if ends[0]["step"] == step else ends[0]["step"]
+        said = f"{ends[0]['label']} → {ends[1]['label']}" + (f": {edge['label']}" if edge["label"] else "")
+        found.setdefault(int(other), []).append(in_words(said))
+    if not found:
+        files = [{place["path"]: None for place in (written or {"places": []})["places"]} for written in kept["steps"]]
+        shared = {n: [path for path in files[step - 1] if path in files[n - 1]] for n in range(1, len(files) + 1) if n != step}
+        nearest = sorted((n for n, paths in shared.items() if paths), key=lambda n: (-len(shared[n]), abs(n - step)))[:3]
+        found = {n: [in_words("Also shows " + _listed([f"`{PurePosixPath(path).name}`" for path in shared[n]]))] for n in nearest}
+    return [{"n": n, "title": steps[n - 1]["title"], "words": found[n]} for n in sorted(found) if 1 <= n <= len(steps)]
+
+
+def _listed(words: list[str]) -> str:
+    return " and ".join(words) if len(words) < 3 else ", ".join(words[:-1]) + f", and {words[-1]}"
 
 
 def _place_mark(place: dict) -> str:

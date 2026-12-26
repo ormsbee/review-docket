@@ -108,7 +108,7 @@ def demo_figures(*, claimed: bool) -> dict:
 
 
 def seed_tour(config, folder: Path) -> str:
-    """Keep a tour of the first pull request, as though Claude had made one two hours ago, with one of its steps read and
+    """Keep a tour of the first pull request, as though Claude had made one two hours ago, with one of its steps done and
     a question asked about the other. Says which commit it is of."""
     from review_docket import tour
 
@@ -125,8 +125,9 @@ def seed_tour(config, folder: Path) -> str:
         "made_at": (datetime.now(timezone.utc) - timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "model": "claude-opus-5-6", "effort": "high", "cost": 1.12,
     }, change, draft)
-    tour.set_marks(kept, "00000000-0000-4000-8000-000000000101", step=draft.outline["steps"][0]["mark"])
     whole = tour.kept_tour(kept)
+    first = whole["outline"]["steps"][0]["mark"]
+    tour.set_marks(kept, whole["session"], step=first, items=tour.items_of(whole, first), done=True)
     step = tour.shown(whole, tour.Marks(), repo=CORE, number=101)["steps"][1]
     about = tour.asked_about(whole, step["mark"], step["places"][0]["mark"], 2, 3)
     tour.keep_asked(kept, whole["session"], {

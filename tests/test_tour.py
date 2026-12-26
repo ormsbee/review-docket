@@ -300,12 +300,38 @@ def test_a_tour_that_cannot_be_shown_is_no_tour(tmp_path, held):
 
 def test_marks_belong_to_one_tour(tmp_path):
     assert tour.marks(tmp_path, "s1") == tour.Marks()
-    tour.set_marks(tmp_path, "s1", step="aaa")
-    tour.set_marks(tmp_path, "s1", item="bbb")
+    tour.set_marks(tmp_path, "s1", item="bbb", closed=True)
+    tour.set_marks(tmp_path, "s1", item="ccc", opened=True)
     tour.set_marks(tmp_path, "s1", questions=True)
-    assert tour.marks(tmp_path, "s1") == tour.Marks(frozenset({"aaa"}), True, frozenset({"bbb"}))
-    assert tour.set_marks(tmp_path, "s1", step="aaa", read=False) == tour.Marks(frozenset(), True, frozenset({"bbb"}))
-    assert tour.marks(tmp_path, "s2") == tour.Marks()          # a new tour: nothing read or closed, and questions off
+    assert tour.marks(tmp_path, "s1") == tour.Marks(questions=True, closed=frozenset({"bbb"}), opened=frozenset({"ccc"}))
+    assert tour.set_marks(tmp_path, "s1", item="ccc", opened=False).opened == frozenset()
+    assert tour.marks(tmp_path, "s2") == tour.Marks()          # a new tour: nothing done or closed, and questions off
+
+
+def test_you_are_done_with_items_one_by_one_or_with_a_whole_step(tmp_path):
+    def mark(**what):
+        return tour.set_marks(tmp_path, "s1", step="aaa", items=["x", "y", "z"], **what)
+
+    now = mark(item="x", done=True)
+    assert now.done == now.closed == frozenset("x") and now.is_done("aaa", "x") and not now.is_done("aaa", "y")
+    # Opening it again does not undo that, and closing one does not do it.
+    now = tour.set_marks(tmp_path, "s1", item="x", closed=False)
+    assert now.is_done("aaa", "x") and "x" not in now.closed
+    assert not tour.set_marks(tmp_path, "s1", item="y", closed=True).is_done("aaa", "y")
+    assert mark(done=True).done == frozenset("xyz")
+    now = mark(item="y", done=False)
+    assert now.done == frozenset("xz") and "y" not in now.closed               # there to be looked at again
+    assert mark(done=False) == tour.Marks()
+
+
+def test_a_step_marked_as_read_before_items_could_be_done_is_done(tmp_path):
+    (tmp_path / "marks.json").write_text(json.dumps({"session": "s1", "read": ["aaa"], "questions": False, "closed": []}))
+    assert tour.marks(tmp_path, "s1").is_done("aaa", "x")
+    now = tour.set_marks(tmp_path, "s1", step="aaa", items=["x", "y"], item="x", done=False)
+    assert not now.is_done("aaa", "x") and now.is_done("aaa", "y") and now.read == frozenset()
+    # A step with no items has nothing smaller to be done with.
+    assert tour.set_marks(tmp_path, "s1", step="bbb", done=True).read == frozenset({"bbb"})
+    assert tour.set_marks(tmp_path, "s1", step="bbb", done=False).read == frozenset()
 
 
 def test_the_questions_open_a_closed_item_that_has_one_until_you_close_it_again(tmp_path):
@@ -313,11 +339,11 @@ def test_the_questions_open_a_closed_item_that_has_one_until_you_close_it_again(
         return tour.marks(tmp_path, "s1").open("bbb", asks)
 
     assert look(asks=1) and look(asks=0)
-    tour.set_marks(tmp_path, "s1", item="bbb")
+    tour.set_marks(tmp_path, "s1", item="bbb", closed=True)
     assert not look(asks=1)
     tour.set_marks(tmp_path, "s1", questions=True)
     assert look(asks=1) and not look(asks=0)                   # one with no question stays as you left it
-    tour.set_marks(tmp_path, "s1", item="bbb")                 # you have seen the question
+    tour.set_marks(tmp_path, "s1", item="bbb", closed=True)    # you have seen the question
     assert not look(asks=1)
     tour.set_marks(tmp_path, "s1", questions=False)
     assert not look(asks=1)
@@ -342,6 +368,32 @@ def test_a_tour_kept_when_steps_were_called_stops_can_still_be_read(working, tre
     assert [step["n"] for step in shown["steps"]] == [1, 2] and shown["map"]["nodes"][2]["step"] == 2
     assert shown["steps"][1]["diagram"]["rows"][0]["boxes"][0] == "Pages look 600 libraries up"
     assert shown["steps"][1]["places"][0]["whys"][0]["sources"][0]["words"] == "review thread 1"
+
+
+def test_steps_are_related_by_the_map_or_else_by_their_files(working, tree, tmp_path):
+    saved = json.loads(json.dumps(kept(working, tree, tmp_path)))
+    def related(now):
+        return [[(each["n"], [str(words) for words in each["words"]]) for each in step["related"]] for step in tour.shown(now, tour.Marks(), repo="a/b", number=7)["steps"]]
+
+    joined = ["find → remembered: every call goes through it"]
+    assert related(saved) == [[(2, joined)], [(1, joined)]]             # and the page to find arrow stays within step 1
+    saved["outline"]["map"] = None
+    assert related(saved) == [[], []]
+    saved["steps"][0]["places"].append(saved["steps"][1]["places"][0])
+    assert related(saved)[0] == [(2, ["Also shows <code>cache.py</code>"])]
+    saved["steps"][0] = None                                             # not written yet
+    assert related(saved) == [[], []]
+
+
+def test_a_change_saved_by_the_first_versions_can_still_check_an_answer(tmp_path):
+    kept, checker, *_ = kept_with(tmp_path)
+    path = tmp_path / "work.change.json"
+    before = json.loads(path.read_text())
+    before["threads"] = [address for address, _ in before["threads"]]
+    del before["comments"]
+    path.write_text(json.dumps(before))
+    found = Working(tmp_path / "work").checker(checker.tree).answer(answer(checker.tree))
+    assert [source["kind"] for source in found["sources"]] == ["thread", "code", "commit", "inference"]
 
 
 def test_a_tour_is_kept_where_the_notes_are(tmp_path):

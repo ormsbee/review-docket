@@ -10,7 +10,7 @@
     <div class="file-acts">
       {% if file.changes and not file.is_new %}<span class="file-changes"><button type="button" data-change="-1" aria-label="Previous change" title="Previous change">↑</button><span data-change-at>{{ file.changes | length }} change{{ "" if file.changes | length == 1 else "s" }}</span><button type="button" data-change="1" aria-label="Next change" title="Next change">↓</button></span>{% endif %}
       <button type="button" data-back-to-lines>Back to {{ file.words }}</button>
-      {% if file.href %}<a href="{{ file.href }}" target="_blank" rel="noopener">Open on GitHub</a>{% endif %}
+      {% if file.href %}<a class="button" href="{{ file.href }}" target="_blank" rel="noopener" title="Show the whole file on GitHub">{{ icon("external") }}GitHub</a>{% endif %}
       <form method="dialog"><button type="submit" class="dialog-close" aria-label="Close" title="Close (Esc)">{{ icon("close") }}</button></form>
     </div>
   </header>

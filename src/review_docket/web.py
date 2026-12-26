@@ -1021,11 +1021,11 @@ def create_app(
         talks, why_not, later = [], "", None
         if shown is not None:
             answering = sessions.answering(shown["session"])
-            asked = tours.asked(folder, shown["session"])
+            asked = [sessions.taken_apart(shown["session"], each) for each in tours.asked(folder, shown["session"])]
             if answering is not None:                # in the place it had, if you are asking it again
                 asked = [answering if each.get("id") == answering["id"] else each for each in asked]
                 asked += [] if answering in asked else [answering]
-            talks = tours.talks(kept, asked, repo=row["repo"], number=row["number"])
+            talks = tours.talks(kept, asked, repo=row["repo"], number=row["number"], marked=tours.marks(folder, shown["session"]))
             why_not = sessions.why_not_ask(shown["session"])
             later = None if why_not else sessions.asking_later(shown["session"])
         # One that did not get to its end says why, whether what there is of it is on show or the one before it is.
@@ -1138,8 +1138,8 @@ def create_app(
 
     @app.post("/pr/{pr_id}/tour/marks")
     async def mark_tour(request: Request, pr_id: str):
-        """Note one thing you did with a tour: a step read, or not after all; an item of one closed, or opened again; or
-        the questions for the author shown, or put away."""
+        """Note one thing you did with a tour: that you are done with an item of a step, or with the whole step, or not
+        after all; an item closed, or opened again; or the questions for the author shown, or put away."""
         form = await _form(request)
         row = pr_identity(pr_id)
         if row is None:
@@ -1149,12 +1149,16 @@ def create_app(
             return PlainTextResponse("That is not a tour.", status_code=404)
         folder = tours.tour_folder(config, row["repo"], row["number"], sensitive=bool(row["is_sensitive"]))
         kept = await run_in_threadpool(tours.kept_tour, folder)
-        if session != (kept or {}).get("session") and not any(made.id == session and made.is_active for made in sessions.tours_of(pr_id)):
-            return PlainTextResponse("There is a newer tour of this pull request. Reload to see it.", status_code=409)
-        await run_in_threadpool(functools.partial(
-            tours.set_marks, folder, session, step=step, read=form.get("read") != "0", item=item, closed=form.get("closed") != "0",
-            questions={"1": True, "0": False}.get(form.get("questions") or ""),
-        ))
+        if session != (kept or {}).get("session"):
+            making = next((made for made in sessions.tours_of(pr_id) if made.id == session and made.is_active), None)
+            kept = await run_in_threadpool(sessions.tour_so_far, making) if making is not None else None
+            if kept is None:
+                return PlainTextResponse("There is a newer tour of this pull request. Reload to see it.", status_code=409)
+        said = {part: {"1": True, "0": False}.get(form.get(part) or "") for part in ("done", "closed", "opened", "questions")}
+        items = tours.items_of(kept, step) if step else []
+        if said["done"] is not None and item is not None and item not in items:
+            return PlainTextResponse("That is not in this tour. Reload to see it as it is.", status_code=404)
+        await run_in_threadpool(functools.partial(tours.set_marks, folder, session, step=step, items=items, item=item, **said))
         return _done(request)
 
     async def tour_asked_of(form: dict, pr_id: str) -> tuple[Path, dict] | Response:

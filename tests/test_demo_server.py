@@ -2,7 +2,7 @@
 
 from datetime import datetime, timezone
 
-from review_docket import db
+from review_docket import db, tour
 from review_docket.config import parse_config
 from review_docket.state import StateStore
 from review_docket.views import Filters, build_board
@@ -39,3 +39,14 @@ def test_the_demo_never_syncs_reads_or_runs_reviews(tmp_path, monkeypatch):
     assert usage.on and usage._run is demo_server.demo_check and usage.report is not None
     assert not config.ai.enabled and config.sessions.notes_dir is None and config.server.sync_minutes == 0
     assert config.data_dir.is_relative_to(tmp_path)
+
+
+def test_the_demo_has_a_tour_with_a_step_done_and_a_question_answered(tmp_path):
+    config = parse_config({"paths": {"data_dir": "data", "state_dir": "state"}}, base_dir=tmp_path)
+    demo_server.seed_tour(config, tmp_path / "tour")
+    folder = tour.tour_folder(config, demo_server.CORE, 101, sensitive=False)
+    kept = tour.kept_tour(folder)
+    shown = tour.shown(kept, tour.marks(folder, kept["session"]), repo=demo_server.CORE, number=101)
+    assert [step["done"] for step in shown["steps"]] == [True, False]
+    talk, = tour.talks(kept, tour.asked(folder, kept["session"]), repo=demo_server.CORE, number=101)
+    assert talk["turns"][0]["answer"] and len(talk["turns"][0]["sources"]) == 4
