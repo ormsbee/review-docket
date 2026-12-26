@@ -15,6 +15,10 @@ The configuration file is `~/.config/review-docket/config.toml`, or wherever `--
 When `XDG_DATA_HOME` is set, the two defaults are under `$XDG_DATA_HOME/review-docket/`
 instead.
 
+Opening the Tour tab of a pull request that has commits newer than its tour fetches them from
+GitHub into the app's clone, to say which steps they change (see [When there are new
+commits](tours.md#when-there-are-new-commits)). Nothing is sent to Claude for that.
+
 Pull request checkouts can be moved out of `data_dir`: all of them with `checkouts_dir`
 under `[sessions]`, or one repository's with `checkouts_by_repo`. Wherever they go, the app
 never sends them anywhere.

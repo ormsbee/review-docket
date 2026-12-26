@@ -177,7 +177,8 @@ as it was (see [Matching the sessions you have](claude.md#matching-the-sessions-
 A row that a session moves says what its session is doing ("Claude finished a first pass
 10m ago"), except when the session is the one your own pull request's description names.
 That row keeps the status the rules give it, such as "Your draft. It is not in review yet."
-A tour or a review that failed, or that you stopped, moves nothing.
+A tour or a review that failed, or that you stopped, moves nothing. When Claude updates a tour, that
+counts as touching its session.
 When Claude's reading has already moved your own pull request out of Not started, because
 you asked someone in a comment to look at it, the session leaves it in Their turn.
 

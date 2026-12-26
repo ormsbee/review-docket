@@ -154,11 +154,13 @@ in a narrow list) words that say what the session is doing:
 | Stopped, Failed | Nothing is waiting. Click **Claude** on a failed one for why. |
 
 A session that makes a [guided tour](tours.md) says **Making a tour**, then **Tour ready**, and
-its row's button is **Tour**, which opens the pull request's Tour tab. When Claude answers a
-[question about the tour](tours.md#asking-about-it), the row says **Finished** only if you were
-not in the tour to see the answer come.
+its row's button is **Tour**, which opens the pull request's Tour tab. While the tour is brought up
+to date with [new commits](tours.md#when-there-are-new-commits), the row says **Updating tour**, and
+**Update failed** if that did not work, until you look at the tour. When Claude finishes an update, or
+answers a [question about the tour](tours.md#asking-about-it), the row says **Finished** only if you
+were not in the tour to see it.
 
-Review ready, Tour ready, Input needed, and Finished are in your theme's highlight color, and so is the
+Review ready, Tour ready, Input needed, Finished, and Update failed are in your theme's highlight color, and so is the
 outline of the **Claude** button beside them. They count toward "ready for you" over the list.
 When a pull request has several sessions, the row shows one that is in motion first, then one
 that is waiting on you or that you have not looked at, then the newest.

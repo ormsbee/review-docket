@@ -35,6 +35,13 @@ figures, which are in `usage.py`.
   cost is worked out from the session's transcript, since the run gives only the whole session's.
   The app keeps the question in its logs until it is answered, so an answer that is on its way
   when the app stops is taken in when it starts again.
+- **Update a tour**: the same command as a correction, with a prompt of its own and the model and
+  effort you chose. What Claude reads is in `material/update-1/` in the tour's folder, and what it
+  writes in `tour/update-1/`, with the next number each time, so what it wrote before is left
+  alone. The app takes the update in only once all of it is there and has been checked. To say
+  which steps changed, it fetches the pull request's newest commit and its base branch into refs
+  of its own, `refs/review-docket/newest/<number>/`, and no checkout moves. It keeps the commit the
+  tour is of under `refs/review-docket/tour/<number>`, since after a force push nothing else might.
 - **Post the review**: when a first pass ends, the app reads the file it wrote and posts it
   through GitHub's GraphQL API, signed in as the GitHub command-line tool is:
   `addPullRequestReview` with no `event`, which is what leaves a review pending, and then

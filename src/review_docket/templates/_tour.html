@@ -1,6 +1,7 @@
 {% from "_parts.html" import icon %}
 {% set tour = page.tour %}
 {% set making = page.making %}
+{% set news = page.news if page.news and page.news.known else none %}
 
 {# Where an explanation comes from. Claude's own reasoning is dotted, as a reading of Claude's is on a row. #}
 {% macro sources(found) -%}
@@ -60,12 +61,12 @@
     <p class="tour-waiting"><span class="tour-pulse" aria-hidden="true"></span><span data-doing>Reading…</span><button type="button" class="quiet" data-stop-answer>Stop</button></p>
     {% elif turn.error %}
     <p class="session-error">{{ turn.error }}</p>
-    <p class="tour-after"><button type="button" data-ask-again>Ask again</button><button type="button" class="quiet" data-remove-question>Remove</button></p>
+    <p class="tour-after">{% if not talk.apart %}<button type="button" data-ask-again>Ask again</button>{% endif %}<button type="button" class="quiet" data-remove-question>Remove</button></p>
     {% else %}
     {% for part in turn.answer %}<p>{{ part }}</p>{% endfor %}
     {% if turn.diagram %}{{ drawing(turn.diagram) }}{% endif %}
     {{ sources(turn.sources) }}
-    <p class="tour-after fine">{% if turn.took %}{{ turn.took }}{% if turn.cost %}, about {{ "under $0.01" if turn.cost < 0.01 else "$%.2f" | format(turn.cost) }}{% endif %}{% endif %}<button type="button" class="quiet" data-remove-question title="Take this question and its answer out of the tour. The session you asked it in keeps both.">Remove</button></p>
+    <p class="tour-after fine">{% if turn.took %}{{ turn.took }}{% if turn.cost %}, about {{ "under $0.01" if turn.cost < 0.01 else "$%.2f" | format(turn.cost) }}{% endif %}{% endif %}{% if turn.before %}<span>Asked before the tour was updated</span>{% endif %}<button type="button" class="quiet" data-remove-question title="Take this question and its answer out of the tour. The session you asked it in keeps both.">Remove</button></p>
     {% endif %}
   </div>
 </div>
@@ -73,7 +74,20 @@
 
 {# What you asked in one place, and what Claude answered. tour.js puts it there. #}
 {% macro conversation(talk) -%}
-{% if talk.why %}
+{% if talk.apart %}
+{# About what an update took out of the tour. It stays in its step, or on the start page if that has gone, too. #}
+{% set was = ("“" ~ talk.title ~ "”, " if talk.title) ~ "a step this tour no longer has" if not talk.n else "“" ~ talk.after ~ "”, which is no longer here" if talk.after else talk.about ~ ", as it was" %}
+<section class="tour-talk tour-fold" data-fold="{{ talk.key }}" data-begins-closed{% if not talk.open %} data-closed{% endif %} data-talk="{{ talk.key }}" data-n="{{ talk.n }}" data-step="{{ talk.step }}" aria-label="What you asked about {{ was }}">
+  {% set name %}<span class="tour-when-open">{{ "After" if talk.n and talk.after else "About" }} {{ was }}</span><span class="tour-first"><b>You</b> {{ talk.turns[0].question }}</span>{% if talk.turns | length > 1 %}<span class="tour-more">and {{ talk.turns | length - 1 }} more</span>{% endif %}{% endset %}
+  <h3>{{ closer(talk, name, "data-open-fold") }}</h3>
+  <div class="tour-folded">
+  {% if talk.rows %}<div class="tour-code tour-were" tabindex="0"><table><tbody>{% for row in talk.rows %}<tr data-row{% if row.kind == "+" %} class="is-new"{% elif row.kind == "-" %} class="is-old"{% endif %}><td>{{ row.line }}</td><td>{{ row.kind }}</td><td>{{ row.code }}</td></tr>
+  {% endfor %}</tbody></table></div>{% endif %}
+  {% for turn in talk.turns %}{{ exchange(turn, talk) }}{% endfor %}
+  {% if talk.n %}<p class="fine">New commits changed this. To go on from here, ask about the step or its lines as they are now.</p>{% endif %}
+  </div>
+</section>
+{% elif talk.why %}
 <section class="tour-talk is-after" data-talk="{{ talk.key }}" data-n="{{ talk.n }}" data-step="{{ talk.step }}" data-why="{{ talk.why }}" aria-label="What you asked after this">
   {% for turn in talk.turns %}{{ exchange(turn, talk) }}{% endfor %}
 </section>
@@ -114,16 +128,46 @@
 </form>
 {%- endmacro %}
 
+{# Bring the tour up to date. The app does it alone where it can, and says that it will. #}
+{% macro update_form(dialog) -%}
+<form method="post" action="/pr/{{ page.id }}/tour/update" class="start tour-make" data-tour-update{% if dialog %} data-reading="{{ news.reading | tojson | forceescape }}"{% endif %}>
+  <input type="hidden" name="session" value="{{ tour.session }}">
+  {% if dialog %}
+  <div class="start-pair">
+    <label>Model
+      <select name="model">{% for model in news.models %}<option value="{{ model }}"{% if model == news.model %} selected{% endif %}>{{ model }}</option>{% endfor %}</select>
+    </label>
+    <label>Effort
+      <select name="effort">{% for effort in page.efforts %}<option value="{{ effort }}"{% if effort == news.effort %} selected{% endif %}>{{ effort }}</option>{% endfor %}</select>
+    </label>
+  </div>
+  <p class="fine" data-reading-again hidden></p>
+  {% else %}<input type="hidden" name="alone" value="1">{% endif %}
+  <p class="tour-refused" role="alert" hidden></p>
+  <div class="start-acts">{% if dialog %}<button type="button" class="quiet" data-cancel-dialog>Cancel</button>{% endif %}<button type="submit" class="primary">Update the tour</button></div>
+</form>
+{%- endmacro %}
+
+{# Where new commits changed lines, each a link to them on GitHub. #}
+{% macro at_lines(found, most=8) -%}
+{% for item in found[:most] %}{% if item.href %}<a href="{{ item.href }}" title="{{ item.title }}" target="_blank" rel="noopener" data-beside="exact">{{ item.words }}</a>{% else %}<span title="{{ item.title }}">{{ item.words }}</span>{% endif %}{{ ", " if not loop.last }}{% endfor %}{% if found | length > most %}, and {{ found | length - most }} more {{ "place" if found | length == most + 1 else "places" }}{% endif %}
+{%- endmacro %}
+
+{# What new commits did to a step, for its row in the order. "Updated" and "New" are for one you are not done with yet. #}
+{% macro step_news(step) -%}
+{% if news and step.n in news.steps %} <span class="tag tour-hard">Changed since</span>{% elif step.fresh %} <span class="tag tour-hard tour-fresh">{{ step.fresh }}</span>{% endif %}
+{%- endmacro %}
+
 {% macro progress(words) -%}
 <div class="tour-progress" role="status">
   <span class="tour-pulse" aria-hidden="true"></span>
-  <p>{{ words }} <span class="fine" data-cost>{% if making.cost %}Cost so far: {{ making.cost }}.{% endif %}</span></p>
+  <p>{{ words }} <span class="fine" data-cost>{% if page.cost_so_far %}Cost so far: {{ page.cost_so_far }}.{% endif %}</span></p>
   <a class="button" href="/session/{{ making.id }}/terminal?pr={{ page.id | urlencode }}" target="_blank" rel="noopener" data-terminal="{{ making.id }}">Watch in the Claude tab</a>
-  {% if making.can_stop %}<form method="post" action="/session/{{ making.id }}/stop" data-tour-stop><button type="submit" title="Stop making the tour. What is written of it so far is kept.">Stop</button></form>{% endif %}
+  {% if making.can_stop %}<form method="post" action="/session/{{ making.id }}/stop" data-tour-stop><button type="submit" title="{{ 'Stop updating the tour. It stays as it was.' if page.updating else 'Stop making the tour. What is written of it so far is kept.' }}">Stop</button></form>{% endif %}
 </div>
 {%- endmacro %}
 
-<div class="tour" data-version="{{ page.version }}"{% if making %} data-making{% endif %}{% if tour %} data-session="{{ tour.session }}" data-asked="{{ page.asked }}"{% if tour.questions %} data-questions{% endif %}{% if not page.why_not_ask %} data-can-ask{% endif %}{% if page.later %} data-later="{{ page.later[0] }}" data-later-cost="{{ page.later[1] }}"{% endif %}{% if page.answering %} data-answering{% endif %}{% endif %}>
+<div class="tour" data-version="{{ page.version }}"{% if making %} data-making{% endif %}{% if tour %} data-session="{{ tour.session }}" data-asked="{{ page.asked }}" data-commit="{{ tour.commit }}"{% if tour.updated_from %} data-updated-from="{{ tour.updated_from }}"{% endif %}{% if tour.questions %} data-questions{% endif %}{% if not page.why_not_ask %} data-can-ask{% endif %}{% if page.later %} data-later="{{ page.later[0] }}" data-later-cost="{{ page.later[1] }}"{% endif %}{% if page.answering %} data-answering{% endif %}{% if page.updating %} data-updating{% endif %}{% if page.news and not page.news.known and not page.news.error %} data-looking{% endif %}{% endif %}>
 {% if page.hidden %}
   <div class="page"><p>A tour of a sensitive pull request is hidden while sensitive pull requests are masked.</p></div>
 {% elif not tour %}
@@ -152,19 +196,33 @@
   <nav class="tour-bar" aria-label="Tour">
     <button type="button" class="quiet" data-go="0">Start page</button>
     <span class="tour-dots">
-      {% for step in tour.steps %}<button type="button" data-go="{{ step.n }}" class="tour-dot{% if step.done %} is-done{% endif %}{% if not step.ready %} is-coming{% endif %}" aria-label="Step {{ step.n }}: {{ step.plain }}" title="{{ step.plain }}"><span>{{ step.n }}</span></button>{% endfor %}
+      {% for step in tour.steps %}<button type="button" data-go="{{ step.n }}" class="tour-dot{% if step.done %} is-done{% endif %}{% if not step.ready %} is-coming{% endif %}{% if news and step.n in news.steps %} is-changed{% elif step.fresh %} is-fresh{% if step.news %} is-unseen{% endif %}{% endif %}" aria-label="Step {{ step.n }}: {{ step.plain }}" data-title="{{ step.plain }}" title="{{ step.plain }}{% if news and step.n in news.steps %}. New commits change this step.{% endif %}"{% if news and step.n in news.steps %} data-news-of="changed by new commits"{% elif step.fresh %} data-news-of="{{ 'updated for new commits' if step.fresh == 'Updated' else 'new' }}"{% endif %}><span>{{ step.n }}</span></button>{% endfor %}
     </span>
     <span class="tour-at" aria-hidden="true"></span>
     <button type="button" class="tour-news" data-news hidden></button>
     <button type="button" class="tour-questions" data-questions-switch aria-pressed="{{ 'true' if tour.questions else 'false' }}" title="Show the questions Claude thinks are worth asking the author, each under the lines it is about">Questions to ask <span class="count" data-ask-count>{{ tour.asks }}</span></button>
     <span class="tour-turn"><button type="button" data-turn="-1">Back</button><button type="button" data-turn="1">Next</button></span>
   </nav>
-  {% if making and making.id != tour.session %}{{ progress("Claude is making a new tour. This is the one you have.") }}
+  {% if page.updating %}{{ progress("Claude is updating the tour for the new commits. You can go on with this one until it is done." if making.kind == "running" else "Getting the new commits ready. You can go on with the tour as it is.") }}
+  {% elif making and making.id != tour.session %}{{ progress("Claude is making a new tour. This is the one you have.") }}
   {% elif making %}{{ progress("Claude is writing the tour. You can start reading now." if tour.steps[0].ready else "Claude is writing the tour.") }}{% endif %}
 
   <section class="tour-page" id="start" data-step="0" data-asks="{{ tour.asks }}">
     <header><p class="ref">Tour of {{ page.ref }}</p><h1>{{ page.title }}</h1></header>
-    {% if page.about and page.about.newer %}<p class="tour-note">The pull request has newer commits than this tour, which covers {{ tour.head }}.</p>{% endif %}
+    {% if page.not_updated and not page.updating %}<p class="tour-note">The tour could not be updated, and is as it was. {{ page.not_updated }}</p>{% endif %}
+    {% if news %}
+    <section class="tour-newer" aria-label="New commits">
+      <p><b>{% if news.rewritten %}The pull request was force-pushed after this tour was {{ "updated" if page.about.updated else "made" }}.{% else %}{{ news.commits }} new commit{{ "" if news.commits == 1 else "s" }} since this tour was {{ "updated" if page.about.updated else "made" }}.{% endif %}</b>
+      {% if news.steps %}{% if news.rewritten %}Code has changed{% else %}{{ "It changes" if news.commits == 1 else "They change" }} code{% endif %} in {% for n in news.steps %}{% if not loop.first %}{{ " and " if loop.last and loop.length == 2 else ", and " if loop.last else ", " }}{% endif %}<button type="button" class="tour-to" data-go="{{ n }}">{{ "step " if loop.first and news.steps | length == 1 else "steps " if loop.first }}{{ n }}</button>{% endfor %}.{% elif news.for_claude %}No code in its steps has changed.{% else %}No code in its steps has changed: at most, lines have other numbers. The app can update it without Claude, and that costs nothing.{% endif %}</p>
+      {% if news.elsewhere %}<p>{{ "{:,}".format(news.elsewhere_count) }} new changed line{{ " is" if news.elsewhere_count == 1 else "s are" }} in no step: {{ at_lines(news.elsewhere) }}.</p>{% endif %}
+      {% if not page.updating and page.enabled and news.why_not %}<p class="fine">{{ news.why_not }}</p>{% endif %}
+      <div class="tour-newer-acts">
+        {% if not page.updating and not making and page.enabled and not news.why_not %}{% if news.for_claude %}<button type="button" class="primary" data-update-tour>Update the tour…</button>{% else %}{{ update_form(False) }}{% endif %}{% endif %}
+        {% if news.compare %}<a class="button" href="{{ news.compare }}" target="_blank" rel="noopener"{% if not news.rewritten %} data-beside="exact"{% endif %}>{{ icon("external") }}See what changed on GitHub</a>{% endif %}
+      </div>
+    </section>
+    {% elif page.about and page.about.newer %}<p class="tour-note">The pull request has newer commits than this tour, which covers {{ tour.head }}.{% if page.news and page.news.error %} What they change could not be worked out. {{ page.news.error }}{% elif page.news %} Looking at what they change…{% endif %}</p>{% endif %}
+    {% if page.about and page.about.updated and tour.changed %}<p class="tour-latest"><b>Updated {% if page.about.updated.ago == "0m" %}just now{% else %}{{ page.about.updated.ago }} ago{% endif %} for new commits.</b> {{ tour.changed }}</p>{% endif %}
     {% if page.ended %}<p class="tour-note">{% if page.ended.id == tour.session %}{{ page.ended.sentence }} This is as far as it got.{% else %}A newer tour was not finished. This is the one made before it.{% endif %}{% if page.ended.error %} {{ page.ended.error }}{% endif %}</p>{% endif %}
     <section class="tour-prose"><h2>What it does</h2>{% for part in tour.summary %}<p>{{ part }}</p>{% endfor %}</section>
     {% if tour.map %}
@@ -178,9 +236,9 @@
       {% if tour.order_why %}<p class="tour-because">{{ tour.order_why }}</p>{% endif %}
       <ol class="plain tour-order">
         {% for step in tour.steps %}
-        <li><button type="button" data-go="{{ step.n }}" class="tour-row{% if step.done %} is-done{% endif %}">
+        <li><button type="button" data-go="{{ step.n }}" class="tour-row{% if step.done %} is-done{% endif %}{% if step.news %} is-unseen{% endif %}">
           <span class="tour-n" data-n="{{ step.n }}"><span>{{ step.n }}</span></span>
-          <span class="tour-what"><b>{{ step.title }}</b>{% if step.tag %} <span class="tag{% if step.tag == 'Hardest part' %} tour-hard{% endif %}">{{ step.tag }}</span>{% endif %}{% if not step.ready %} <span class="tag">{{ "Not written yet" if making and making.id == tour.session else "Not written" }}</span>{% endif %}<span class="tag tour-part" data-part hidden></span><span class="tour-why-here">{{ step.why_here }}</span></span>
+          <span class="tour-what"><b>{{ step.title }}</b>{% if step.tag %} <span class="tag{% if step.tag == 'Hardest part' %} tour-hard{% endif %}">{{ step.tag }}</span>{% endif %}{% if not step.ready %} <span class="tag">{{ "Not written yet" if making and making.id == tour.session else "Not written" }}</span>{% endif %}{{ step_news(step) }} <span class="tag tour-part" data-part hidden></span><span class="tour-why-here">{{ step.why_here }}</span></span>
           <span class="tour-size" title="{{ step.all_files }}">{{ step.files }}<br>{{ step.size }}</span>
         </button></li>
         {% endfor %}
@@ -188,10 +246,10 @@
       <p class="fine">{% if tour.left_out or tour.missed %}{{ "{:,}".format(tour.total - tour.left_out - tour.missed_count) }} of the {{ "{:,}".format(tour.total) }} changed lines are in a step.{% else %}Every changed line is in a step.{% endif %}{% if tour.left_out %} {{ "{:,}".format(tour.left_out) }} left out on purpose{% if tour.left_why %}: {{ tour.left_why }}{% endif %}.{% endif %}{% if tour.generated %} Files that tools write are not counted: {{ tour.generated | join(", ") }}.{% endif %}</p>
       {% if tour.missed %}<p class="tour-note">In no step, and not said to be left out: {% for item in tour.missed %}{% if item.href %}<a href="{{ item.href }}" target="_blank" rel="noopener" data-beside="exact">{{ item.words }}</a>{% else %}{{ item.words }}{% endif %}{{ ", " if not loop.last else "." }}{% endfor %}</p>{% endif %}
     </section>
-    <section class="tour-yours" hidden><h2>What you asked</h2><div data-yours></div></section>
+    <section class="tour-yours" hidden><h2>What you asked</h2><div data-yours></div><div class="tour-whole" data-gone></div></section>
     {% if page.about %}
     <footer class="tour-foot">
-      <p class="fine">Made{% if page.about.ago == "0m" %} just now{% elif page.about.ago %} {{ page.about.ago }} ago{% endif %} with {{ page.about.how }}{% if page.about.cost %}, for ${{ "%.2f" | format(page.about.cost) }}{% endif %}. It covers {{ tour.head }}.</p>
+      <p class="fine">Made{% if page.about.ago == "0m" %} just now{% elif page.about.ago %} {{ page.about.ago }} ago{% endif %} with {{ page.about.how }}{% if page.about.cost %}, for ${{ "%.2f" | format(page.about.cost) }}{% endif %}{% if page.about.updated %}, and updated {% if page.about.updated.ago == "0m" %}just now{% else %}{{ page.about.updated.ago }} ago{% endif %} {% if page.about.updated.how %}with {{ page.about.updated.how }}{% if page.about.updated.cost %}, for about ${{ "%.2f" | format(page.about.updated.cost) }}{% endif %}{% else %}without Claude{% endif %}{% endif %}. It covers {{ tour.head }}.</p>
       {% if page.enabled and not page.finished and not making %}<button type="button" data-make-again>Make it again…</button>
       <dialog class="dialog" data-again aria-labelledby="again-title">
         <h2 id="again-title">Make this tour again</h2>
@@ -203,8 +261,11 @@
   </section>
 
   {% for step in tour.steps %}
-  <section class="tour-page" id="step-{{ step.n }}" data-step="{{ step.n }}" data-mark="{{ step.mark }}" data-asks="{{ step.asks }}"{% if step.done %} data-done{% endif %} hidden>
-    <header><h1>{{ step.title }}{% if step.tag %} <span class="tag{% if step.tag == 'Hardest part' %} tour-hard{% endif %}">{{ step.tag }}</span>{% endif %}</h1></header>
+  <section class="tour-page" id="step-{{ step.n }}" data-step="{{ step.n }}" data-mark="{{ step.mark }}" data-asks="{{ step.asks }}"{% if step.done %} data-done{% endif %}{% if step.was %} data-was="{{ step.was }}"{% endif %}{% if step.news %} data-unseen="{{ step.news }}"{% endif %} hidden>
+    <header><h1>{{ step.title }}{% if step.tag %} <span class="tag{% if step.tag == 'Hardest part' %} tour-hard{% endif %}">{{ step.tag }}</span>{% endif %}{{ step_news(step) }}</h1></header>
+    {% set since = news.steps[step.n] if news and step.n in news.steps else none %}
+    {% if since %}<p class="tour-note">New commits change this step. {% if since.lines %}On GitHub, see {{ at_lines(since.lines) }}. {% elif since.gone %}They take some of its lines out. {% endif %}What it shows here is as it was at {{ tour.head }}.</p>
+    {% elif step.changed %}<p class="tour-latest"><b>What changed:</b> {{ step.changed }}</p>{% endif %}
     {% if not step.ready %}
     <p>{{ "Claude has not written this step yet. It shows here once it has." if making and making.id == tour.session else "This step was never written." }}</p>
     {% else %}
@@ -219,7 +280,7 @@
     {% if page.why_not_ask %}<p class="fine">{{ page.why_not_ask }}</p>
     {% else %}{{ question_box("Ask about this step", step=step.mark, hint="Ask about this step, or select lines below to ask about them") }}{% endif %}
     {% for place in step.places %}
-    {% set path %}<span class="tour-path">{{ place.path }}{% if place.old %} <span class="tag">as it was</span>{% endif %}</span>{% endset %}
+    {% set path %}<span class="tour-path">{{ place.path }}{% if place.old %} <span class="tag">as it was</span>{% endif %}{% if since and place.mark in since["items"] %} <span class="tag tour-hard">Changed since</span>{% elif place.fresh %} <span class="tag tour-hard tour-fresh">Updated</span>{% endif %}</span>{% endset %}
     {# One that the questions on show opened, though you had closed it, says so: they close it again as they go. #}
     <section class="tour-item" data-item="{{ place.mark }}"{% if not place.open %} data-closed{% elif place.closed %} data-reopened{% endif %}{% if place.asks %} data-has-ask{% endif %}{% if place.done %} data-done{% endif %} aria-label="{{ place.path }}, {{ place.lines }}">
       <header>{{ closer(place, path) }}{% if page.whole %}<button type="button" class="tour-item-act" data-whole-file title="Show the whole file, with these lines and what the pull request changes marked">Show in file</button>{% endif %}{% if not page.why_not_ask %}<button type="button" class="tour-item-act" data-ask-item title="Ask Claude about these lines. For some of them, select those, or drag over their numbers.">Ask</button>{% endif %}{% if place.href %}{{ on_github(place.href, "Show " ~ place.lines ~ " on GitHub") }}{% endif %}<button type="button" class="tour-item-act tour-tick" data-tick aria-pressed="{{ 'true' if place.done else 'false' }}" title="You are done with this, and need not come back to it. Press again if you do."><span aria-hidden="true"></span>Done</button></header>
@@ -250,6 +311,14 @@
     {% endif %}
   </section>
   {% endfor %}
+  {% if news and news.for_claude and not making and page.enabled and not news.why_not %}
+  <dialog class="dialog" id="update-tour" aria-labelledby="update-title">
+    <h2 id="update-title">Update this tour</h2>
+    {% set stay = tour.steps | length - news.to_write | length %}
+    <p class="fine dialog-lead">Claude goes on in the session that made this tour. It writes the outline{% if news.to_write %} and {{ "step" if news.to_write | length == 1 else "steps" }} {{ news.to_write_said }}{% endif %} again{% if news.elsewhere %}, and finds a place for the new lines that are in no step{% endif %}.{% if stay %} The other {{ "step stays as it is" if stay == 1 else stay ~ " steps stay as they are" }}, with what you marked and asked there, unless the new code makes something in {{ "it" if stay == 1 else "one of them" }} untrue.{% endif %} You have the tour as it is until all of that is done.</p>
+    {{ update_form(True) }}
+  </dialog>
+  {% endif %}
   {# What tour.js puts where it belongs, and a box to ask about lines with. #}
   <div class="tour-asked" hidden>{% for talk in page.talks %}{{ conversation(talk) }}{% endfor %}</div>
   <template id="ask-lines">{{ question_box("", quick=True, cancel=True) }}</template>

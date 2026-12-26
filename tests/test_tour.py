@@ -137,7 +137,8 @@ def test_a_good_tour_has_nothing_wrong_with_it(working, tree):
     assert (second["added"], second["files"]) == (31, ["cache.py", "test_cache.py"])
     assert draft.outline["missed"] == [] and draft.outline["generated"] == ["uv.lock"]
     assert draft.outline["left_out"] == [
-        {"path": "schema.sql", "count": 1, "reason": "a comment"}, {"path": "schema.sql", "count": 1, "reason": "a comment"},
+        {"path": "schema.sql", "count": 1, "reason": "a comment", "lines": [{"path": "schema.sql", "side": "old", "start": 1, "end": 1}]},
+        {"path": "schema.sql", "count": 1, "reason": "a comment", "lines": [{"path": "schema.sql", "side": "new", "start": 2, "end": 2}]},
     ]
     assert draft.outline["total"] == 35
 
@@ -472,9 +473,9 @@ def test_a_question_is_about_lines_of_the_tour_or_a_step_of_it(tmp_path):
 
 
 def test_lines_the_pull_request_removed_are_called_that():
-    assert tour._lines_said([["-", 4, None, "a"], ["-", 5, None, "b"]]) == "removed lines 4 to 5"
-    assert tour._lines_said([["-", 4, None, "a"], ["+", None, 9, "b"], [" ", 5, 10, "c"]]) == "lines 9 to 10"
-    assert tour._lines_said([[" ", 4, None, "as it was"]]) == "line 4"
+    assert tour.lines_said([["-", 4, None, "a"], ["-", 5, None, "b"]]) == "removed lines 4 to 5"
+    assert tour.lines_said([["-", 4, None, "a"], ["+", None, 9, "b"], [" ", 5, 10, "c"]]) == "lines 9 to 10"
+    assert tour.lines_said([[" ", 4, None, "as it was"]]) == "line 4"
 
 
 def test_claude_is_sent_the_lines_and_your_question(tmp_path):
@@ -529,7 +530,10 @@ def test_what_you_asked_is_kept_with_the_tour_it_is_about(tmp_path):
     tour.drop_asked(folder, "S1", "a" * 12)
     assert [entry["id"][0] for entry in tour.asked(folder, "S1")] == ["b", "c"] and tour.asked(folder, "S2") == []
     # And a file that is not as this app wrote it takes nothing down.
-    assert tour.talks(kept, [{"id": 1}, {**first, "first": "x"}, {**first, "step": "f" * 20}], repo="acme/widgets", number=7) == []
+    assert tour.talks(kept, [{"id": 1}, {**first, "first": "x"}], repo="acme/widgets", number=7) == []
+    # One about a step the tour does not have is not lost: it is in none, and the start page has it.
+    lost, = tour.talks(kept, [{**first, "step": "f" * 20}], repo="acme/widgets", number=7)
+    assert (lost["n"], lost["step"], lost["apart"], len(lost["turns"])) == (0, "", True, 1)
 
 
 # ---------------------------------------------- where lines are in their file
@@ -569,7 +573,7 @@ def test_code_is_colored_and_still_only_text(tmp_path):
 def test_the_whole_file_marks_the_lines_and_what_changed(tmp_path):
     kept, _, step, item = kept_with(tmp_path)
     files = files_of(tmp_path, kept)
-    lookup = tour._place_mark(kept["steps"][0]["places"][0])
+    lookup = tour.place_mark(kept["steps"][0]["places"][0])
     found = tour.whole_file(kept, lookup, files, repo="acme/widgets")
     assert (found["path"], found["words"], found["of"]) == ("libraries/lookup.py", "lines 3 to 9", 16)
     assert [found["rows"][index]["line"] for index in (found["first"], found["last"])] == [3, 9]
@@ -580,7 +584,7 @@ def test_the_whole_file_marks_the_lines_and_what_changed(tmp_path):
     assert found["href"] == f"https://github.com/acme/widgets/blob/{kept['head']}/libraries/lookup.py#L3-L9"
     assert tour.whole_file(kept, item, files, repo="acme/widgets")["is_new"]
     # One the pull request does not change is all there, too.
-    errors = tour._place_mark(kept["steps"][1]["places"][1])
+    errors = tour.place_mark(kept["steps"][1]["places"][1])
     assert tour.whole_file(kept, errors, files, repo="acme/widgets")["changes"] == []
     assert tour.whole_file(kept, "f" * 20, files, repo="acme/widgets") is None
 
@@ -589,7 +593,7 @@ def test_the_whole_file_has_the_lines_that_were_removed(tmp_path):
     kept, *_ = kept_with(tmp_path)
     place = {"path": "schema.sql", "side": "old", "start": 1, "end": 1, "note": "", "rows": [["-", 1, None, "-- libraries, one to a row"]]}
     kept["steps"][0]["places"].append(place)
-    found = tour.whole_file(kept, tour._place_mark(place), files_of(tmp_path, kept), repo="acme/widgets")
+    found = tour.whole_file(kept, tour.place_mark(place), files_of(tmp_path, kept), repo="acme/widgets")
     assert [(row["line"], row["kind"]) for row in found["rows"]] == [(1, "-"), (1, ""), (2, "+")]
     assert (found["words"], found["first"], found["last"]) == ("removed line 1", 0, 0) and found["changes"] == [[0, 0, 2], [2, 2, 1]]
     assert f"/blob/{kept['base']}/schema.sql#L1-L1" in found["href"]
@@ -609,12 +613,12 @@ def test_a_renamed_file_is_followed_and_a_long_one_is_refused(tmp_path, monkeypa
     place = {"path": "libraries/finding.py", "side": "new", "start": 1, "end": 1, "note": "", "rows": [[" ", 1, 1, "x"]]}
     monkeypatch.setattr(tour, "MOST_SHOWN", 5)
     with pytest.raises(ValueError, match="This file has 16 lines, and 5 is the most"):
-        tour.whole_file({"steps": [None, {"places": [place]}]}, tour._place_mark(place), files, repo="acme/widgets")
+        tour.whole_file({"steps": [None, {"places": [place]}]}, tour.place_mark(place), files, repo="acme/widgets")
 
 
 def test_a_question_can_follow_up_on_one_the_tour_answers(tmp_path):
     kept, checker, step, item = kept_with(tmp_path)
-    limit, copy = (tour._why_mark(why) for why in kept["steps"][1]["whys"])
+    limit, copy = (tour.why_mark(why) for why in kept["steps"][1]["whys"])
     about = tour.asked_about(kept, step, why=limit)
     # It is about all the lines that one is under, whatever the page says.
     assert (about["item"], about["first"], about["last"], about["words"]) == (item, 0, 8, "lines 9 to 17")

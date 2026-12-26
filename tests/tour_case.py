@@ -2,6 +2,9 @@
 
 `make_tree` lays the pull request out as checkout.prepare leaves one: a working tree at its newest commit, with the
 branch it targets as origin/main. `OUTLINE` and `STEPS` are what Claude might write for it, every line of which holds.
+
+`push` and `rebase` are what its author might do next, and `updated` is what Claude might write to bring the tour up to date
+with `BIGGER`, the commit that raises the limit and adds a way to forget.
 """
 
 from __future__ import annotations
@@ -195,13 +198,70 @@ def git(directory: Path, *args: str) -> str:
     return done.stdout.strip()
 
 
+def write_files(tree: Path, files: dict[str, str]) -> None:
+    for name, text in files.items():
+        path = tree / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+
+def push(tree: Path, files: dict[str, str], message: str = "More", *, renamed: dict[str, str] | None = None) -> str:
+    """Another commit on the pull request. Says which."""
+    for was, now in (renamed or {}).items():
+        git(tree, "mv", was, now)
+    write_files(tree, files)
+    git(tree, "add", "--all")
+    git(tree, "commit", "--quiet", "-m", message)
+    return git(tree, "rev-parse", "HEAD")
+
+
+def rebase(tree: Path, files: dict[str, str]) -> str:
+    """Change files on the branch the pull request targets, and put the pull request on top of that, as a force push."""
+    branch = git(tree, "symbolic-ref", "--short", "HEAD")
+    git(tree, "checkout", "--quiet", "main")
+    push(tree, files, "On main")
+    git(tree, "update-ref", "refs/remotes/origin/main", "HEAD")
+    git(tree, "checkout", "--quiet", branch)
+    git(tree, "rebase", "--quiet", "main")
+    return git(tree, "rev-parse", "HEAD")
+
+
+# What a new commit does to the made-up pull request: the limit is higher, and there is a way to forget.
+BIGGER = {"libraries/cache.py": CACHE.replace("MOST = 500", "MOST = 1000") + '''
+
+def forget(key):
+    """For when a library has changed."""
+    _seen.pop(key, None)
+'''}
+
+
+def updated(tree: Path) -> tuple[dict, dict[int, dict]]:
+    """What Claude might write to bring the tour up to date with BIGGER: the outline, and the one step that changed."""
+    newest = git(tree, "rev-parse", "--short=10", "HEAD")
+    first, second = OUTLINE["steps"]
+    outline = {
+        **copy.deepcopy(OUTLINE), "left_out": [], "changed": "The cache keeps 1,000 libraries, and one can be forgotten.",
+        "steps": [
+            {"n": 1, "was": 1, "keep": True, "title": first["title"], "why_here": first["why_here"], "tag": ""},
+            {**second, "was": 2, "covers": [
+                {"path": "libraries/cache.py", "side": "new", "start": 1, "end": 24}, {"path": "tests/test_cache.py", "side": "new", "start": 1, "end": 12},
+            ]},
+        ],
+    }
+    step = json.loads(json.dumps(STEPS[2]).replace("SECOND", git(tree, "rev-parse", "--short=10", "HEAD~1")))
+    step["changed"] = "The limit went from 500 to 1,000, and `forget` is new."
+    step["places"].append({"path": "libraries/cache.py", "side": "new", "start": 22, "end": 24, "note": "Takes one library out."})
+    step["whys"][0] = {
+        "question": "Why is there a limit?", "answer": "The first version had none, and @me pointed out that it grew forever. @alice raised it to 1,000.",
+        "place": 0, "sources": [{"kind": "thread", "ref": "1"}, {"kind": "commit", "ref": newest}],
+    }
+    return outline, {2: step}
+
+
 def make_tree(tree: Path) -> Path:
     """The made-up pull request, checked out in `tree`."""
     def write(**files: str) -> None:
-        for name, text in files.items():
-            path = tree / name.replace("__", "/").replace("_dot_", ".")
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text)
+        write_files(tree, {name.replace("__", "/").replace("_dot_", "."): text for name, text in files.items()})
 
     tree.mkdir(parents=True, exist_ok=True)
     git(tree, "init", "--quiet", "--initial-branch=main")

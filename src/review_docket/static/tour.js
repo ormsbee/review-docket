@@ -7,6 +7,9 @@
 // You can ask about a step, or about lines of it. The question goes to the session that made the tour, and what you asked
 // and were told comes from the server in one place, with the page. This puts each conversation under the lines it is about.
 //
+// A tour can be brought up to date with new commits. The one you have stays until that is done. Then this takes in the steps
+// that changed, and leaves you where you were, by the step and the line, even if steps have other numbers now.
+//
 // Nothing here makes markup of what Claude wrote. The server escapes it, and the map is drawn out of text and lines.
 (() => {
   "use strict";
@@ -96,9 +99,20 @@
     else {
       sayFoot(section);
       widen(section);
+      seeNews(section);
     }
     if (top) window.scrollTo(0, 0);
     if (offer) offer.hidden = true;
+  }
+
+  // A step you were done with before it was updated is news until you have looked at it. It says so for as long as you do.
+  function seeNews(section) {
+    const { unseen, step } = section.dataset;
+    const marked = tour.querySelectorAll(`[data-go="${step}"].is-unseen`);
+    if (!unseen || !marked.length || document.hidden) return;
+    for (const place of marked) place.classList.remove("is-unseen");
+    sayProgress();
+    send(`${address}/marks`, { session: tour.dataset.session, item: unseen, opened: "1" });
   }
 
   const here = () => tour.querySelector(`.tour-page[data-step="${wanted()}"]`);
@@ -135,11 +149,16 @@
     else if ("goOn" in button.dataset) goOn();
     else if ("cancelDialog" in button.dataset) button.closest("dialog").close();
     else if ("makeAgain" in button.dataset) tour.querySelector("[data-again]").showModal();
+    else if ("updateTour" in button.dataset) openUpdate();
     else if ("wholeFile" in button.dataset) openFile(button.closest(".tour-item"));
     else if ("askItem" in button.dataset) askAll(button.closest(".tour-item"));
     else if ("quick" in button.dataset) askQuickly(button);
     else if ("cancelQuestion" in button.dataset) closeBox();
-    else if ("endTerminal" in button.dataset) ask(button.closest("form"), { end: "1" });
+    else if ("endTerminal" in button.dataset) {
+      const form = button.closest("form");
+      if (form.matches("[data-tour-update]")) update(form, { end: "1" });
+      else ask(form, { end: "1" });
+    }
     else if ("stopAnswer" in button.dataset) settle(button, "stop");
     else if ("removeQuestion" in button.dataset) settle(button, "remove");
     else if ("askAgain" in button.dataset) askAgain(button);
@@ -171,7 +190,9 @@
         place.style.setProperty("--part", `${done / of * 100}%`);
       }
       const dot = tour.querySelector(`.tour-dot[data-go="${n}"]`);
-      dot.setAttribute("aria-label", `Step ${n}: ${dot.title}${whole ? ", done" : done ? `, ${done} of ${of} done` : ""}`);
+      const old = whole && dot.classList.contains("is-fresh") && !dot.classList.contains("is-unseen");
+      const news = dot.dataset.newsOf && !old ? `, ${dot.dataset.newsOf}` : "";
+      dot.setAttribute("aria-label", `Step ${n}: ${dot.dataset.title}${whole ? ", done" : done ? `, ${done} of ${of} done` : ""}${news}`);
       const part = tour.querySelector(`.tour-row[data-go="${n}"] [data-part]`);
       part.hidden = whole || !done;
       part.textContent = `${done} of ${of} done`;
@@ -187,7 +208,7 @@
     return left ? Number(left.dataset.step) : 0;
   }
 
-  const titleOf = (number) => tour.querySelector(`.tour-dot[data-go="${number}"]`).title;
+  const titleOf = (number) => tour.querySelector(`.tour-dot[data-go="${number}"]`).dataset.title;
 
   // What the foot of a step offers. With nothing marked, one button says that you are done with all of it. Once you have
   // marked some and not the rest, going on leaves the rest as it is, for you to come back to.
@@ -388,7 +409,13 @@
     if (!box || box.isConnected) return;
     const item = tour.querySelector(`.tour-item[data-item="${box.dataset.item}"]`);
     const [first, last] = [Number(box.dataset.first), Number(box.dataset.last)];
-    if (!item || !rowsOf(item)[last] || !canAsk()) return closeBox();
+    if (!item || !rowsOf(item)[last] || !canAsk()) {
+      // Its lines are not in the tour any more. What you wrote goes to the step's own box, if there is nothing in that.
+      const text = box.elements.question.value;
+      const field = here()?.querySelector(":scope > .tour-question textarea");
+      if (text && field && !field.value) field.value = text;
+      return closeBox();
+    }
     insertUnder(rowsOf(item)[last], box);
     paint(item, first, last);
   }
@@ -471,7 +498,7 @@
     const line = form.querySelector(".tour-refused");
     line.replaceChildren(words);
     if (choice) {
-      const button = element("button", "", "End the terminal and ask");
+      const button = element("button", "", form.matches("[data-tour-update]") ? "End the terminal and update" : "End the terminal and ask");
       button.type = "button";
       button.dataset.endTerminal = "";
       line.append(" ", button);
@@ -484,6 +511,7 @@
     const field = form.elements.question;
     if (!field.value.trim()) return field.focus();
     if ("answering" in tour.dataset) return refuse(form, "Claude is still answering your last question. Ask this one once it has.");
+    if ("updating" in tour.dataset) return refuse(form, "Claude is updating the tour. Ask this once it has.");
     refuse(form, "");
     const { step, item = "", first = 0, last = 0, why = "", again = "" } = form.dataset;
     const fields = { session: tour.dataset.session, step, item, first, last, why, again, question: field.value, ...more };
@@ -554,7 +582,7 @@
   function sayLater(form) {
     const { later, laterCost } = tour.dataset;
     const line = form.querySelector(".tour-later");
-    line.hidden = !later || "answering" in tour.dataset || Date.now() < Date.parse(later);
+    line.hidden = !later || "answering" in tour.dataset || "updating" in tour.dataset || Date.now() < Date.parse(later);
     line.textContent = `It has been over an hour, so Claude has to read this session again first. That adds about ${laterCost}, for this question only.`;
   }
 
@@ -562,13 +590,13 @@
     if (event.target.matches(".tour-question textarea")) sayLater(event.target.form);
   });
 
-  // One question at a time: while Claude answers one, you can write the next, and not send it.
+  // One thing at a time: while Claude answers a question or updates the tour, you can write the next one, and not send it.
   function setBusy() {
-    const busy = "answering" in tour.dataset;
+    const busy = "answering" in tour.dataset || "updating" in tour.dataset;
     for (const form of [...tour.querySelectorAll(".tour-question"), ...(box ? [box] : [])]) {
       for (const button of form.querySelectorAll("button[type=submit], [data-quick]")) {
         button.disabled = busy;
-        button.title = busy ? "Claude is still answering your last question" : "";
+        button.title = !busy ? "" : "updating" in tour.dataset ? "Claude is updating the tour" : "Claude is still answering your last question";
       }
     }
   }
@@ -581,7 +609,17 @@
   // as it is. What you are looking at does not move, and what you have written in a box goes with it.
   function placeTalks() {
     const sent = [...(tour.querySelector(".tour-asked")?.children ?? [])];
+    const begins = (talk) => talk.querySelector(".tour-exchange").dataset.question;
     holding(topmost(".tour-under, .tour-whole *, [data-following] *"), () => {
+      // One that is somewhere else since the tour was updated goes by another key, and is the same by its first question.
+      for (const each of sent.filter((one) => !talks.has(one.dataset.talk))) {
+        const moved = [...talks].find(([key, { talk }]) => begins(talk) === begins(each) && !sent.some((other) => other.dataset.talk === key));
+        if (!moved) continue;
+        const [key, { talk }] = moved;
+        (talk.closest(".tour-between") ?? talk).remove();
+        talks.delete(key);
+        talks.set(each.dataset.talk, { talk, sent: "" });
+      }
       for (const [key, { talk }] of talks) {
         if (sent.some((each) => each.dataset.talk === key)) continue;
         (talk.closest(".tour-between") ?? talk).remove();
@@ -623,6 +661,7 @@
   }
 
   function place(talk) {
+    if (talk.dataset.n === "0") return tour.querySelector("[data-gone]")?.append(talk);       // its step is not in the tour any more
     const section = tour.querySelector(`.tour-page[data-mark="${talk.dataset.step}"]`);
     if (talk.dataset.why) return section?.querySelector(`.tour-why[data-fold="${talk.dataset.why}"] [data-following]`)?.append(talk);
     const item = talk.dataset.item && section?.querySelector(`.tour-item[data-item="${talk.dataset.item}"]`);
@@ -735,8 +774,42 @@
 
   // ------------------------------------------------------- making one
 
+  // Bring the tour up to date with new commits. What Claude has to read again first is said before you press the button.
+  function openUpdate() {
+    const dialog = tour.querySelector("#update-tour");
+    const form = dialog.querySelector("form");
+    refuse(form, "");
+    sayReading(form);
+    dialog.showModal();
+  }
+
+  function sayReading(form) {
+    const line = form.querySelector("[data-reading-again]");
+    const [until, cost] = JSON.parse(form.dataset.reading)[form.elements.model.value] ?? [];
+    const why = until ? "It has been over an hour since Claude last worked on this tour" : "Another model worked on this tour last";
+    line.hidden = !cost || Boolean(until && Date.now() < Date.parse(until));
+    line.textContent = `${why}, so Claude has to read all of it again first. That adds about ${cost}.`;
+  }
+
+  async function update(form, more = {}) {
+    refuse(form, "");
+    const button = form.querySelector("button[type=submit]");
+    button.disabled = true;
+    const done = await send(form.action, { ...Object.fromEntries(new FormData(form)), ...more }, (words, status) => refuse(form, words, status === 423));
+    button.disabled = false;
+    if (!done) return;
+    form.closest("dialog")?.close();
+    await refresh();
+    look(WRITING);
+    tellWindow();
+  }
+
   root.addEventListener("submit", async (event) => {
     const form = event.target;
+    if (form.matches("[data-tour-update]")) {
+      event.preventDefault();
+      return update(form);
+    }
     if (form.matches("[data-tour-question]")) {
       event.preventDefault();
       return ask(form);
@@ -767,6 +840,8 @@
   root.addEventListener("change", (event) => {
     const form = event.target.closest("[data-tour-make]");
     if (form) sayCost(form);
+    const other = event.target.closest("[data-tour-update]");
+    if (other) sayReading(other);
   });
 
   // ------------------------------------------------------ keeping current
@@ -793,6 +868,10 @@
       tour = root.querySelector(".tour");
       parts = partsOf(tour);
     } else {
+      const reading = whereReading();
+      const written = whatWritten();
+      // Once the tour has been updated, the step you are at can have another number, or be gone.
+      const renewed = fresh.dataset.updatedFrom && fresh.dataset.updatedFrom === tour.dataset.commit;
       const now = partsOf(fresh);
       for (const name of Object.keys(tour.dataset)) if (!(name in fresh.dataset)) delete tour.dataset[name];
       Object.assign(tour.dataset, fresh.dataset);
@@ -801,26 +880,68 @@
       for (const [name, is] of now) {
         const was = parts.get(name);
         const part = was && was.sent === is.sent ? was.part : document.adoptNode(is.part);
-        if (was && part !== was.part) keepWritten(was.part, part);
         if (was && part !== was.part) was.part.replaceWith(part);
         else if (!was) last ? last.after(part) : tour.prepend(part);
         is.part = last = part;
       }
       parts = now;
+      const stepNow = (step) => sections().find((section) => (renewed ? section.dataset.was : section.dataset.step) === step);
+      if (renewed && wanted()) history.replaceState(null, "", `#at-${stepNow(String(wanted()))?.dataset.step ?? 0}`);
+      putBack(written, stepNow);
+      start();
+      return goOnReading(reading);
     }
     start();
   }
 
-  // What you have written about a step, or after a question in it, and not sent yet, when the step is drawn anew.
-  function keepWritten(was, is) {
-    for (const form of was.querySelectorAll(".tour-question:not([data-item])")) {
-      const to = [...is.querySelectorAll(".tour-question:not([data-item])")].find((each) => each.dataset.why === form.dataset.why);
-      if (to) to.elements.question.value = form.elements.question.value;
+  // What you have written about a step, or after a question in it, and not sent yet, for when the step is drawn anew.
+  function whatWritten() {
+    return [...tour.querySelectorAll(".tour-page .tour-question:not([data-item]) textarea")]
+      .filter((field) => field.value || field === document.activeElement)
+      .map((field) => ({
+        step: field.closest(".tour-page").dataset.step, why: field.form.dataset.why, value: field.value, field,
+        typing: field === document.activeElement ? [field.selectionStart, field.selectionEnd] : null,
+      }));
+  }
+
+  function putBack(written, stepNow) {
+    for (const { step, why, value, field, typing } of written) {
+      if (field.isConnected) continue;
+      const forms = [...(stepNow(step)?.querySelectorAll(".tour-question:not([data-item])") ?? [])];
+      const to = (forms.find((form) => form.dataset.why === why) ?? forms.find((form) => !form.dataset.why))?.elements.question;
+      if (!to || to.value) continue;
+      to.value = value;
+      if (typing) setTimeout(() => { to.focus({ preventScroll: true }); to.setSelectionRange(...typing); }, 0);      // once it is on show
+    }
+  }
+
+  // The line at the top of what you can see, so that it can be found again when the step is drawn anew: by the item it is in,
+  // or else by what it says. In case it is not there any more, the first item under it comes along.
+  function whereReading() {
+    const steady = here() && topmost("dialog");
+    if (!steady) return [];
+    const under = [...here().querySelectorAll(".tour-item > header")].find((header) => header.getBoundingClientRect().top > steady.getBoundingClientRect().top);
+    return [steady, under].filter(Boolean).map((part) => {
+      const item = part.closest(".tour-item");
+      const row = item ? rowsOf(item).indexOf(part.closest("tr[data-row]")) : -1;
+      return { part, item: item?.dataset.item, row, says: part.textContent, name: part.localName, top: part.getBoundingClientRect().top };
+    });
+  }
+
+  function goOnReading(places) {
+    for (const { part, item, row, says, name, top } of places) {
+      let now = part.isConnected ? part : null;
+      if (!now && item) {
+        const found = here().querySelector(`.tour-item[data-item="${item}"]`);
+        now = found && (rowsOf(found)[row] ?? found.querySelector("header"));
+      }
+      now ??= item ? null : [...here().querySelectorAll(name)].find((each) => each.textContent === says);
+      if (now?.offsetParent) return window.scrollBy(0, now.getBoundingClientRect().top - top);
     }
   }
 
   let timer = null;
-  const pace = () => ("answering" in tour.dataset ? ANSWERING : "making" in tour.dataset ? WRITING : RESTING);
+  const pace = () => ("answering" in tour.dataset ? ANSWERING : "making" in tour.dataset || "looking" in tour.dataset ? WRITING : RESTING);
 
   function look(wait) {
     clearTimeout(timer);
@@ -840,7 +961,15 @@
     } catch {
       return;
     }
-    if (now.version !== tour.dataset.version) await refresh();
+    if (now.version !== tour.dataset.version) {
+      const [updating, was] = ["updating" in tour.dataset, tour.dataset.commit];
+      await refresh();
+      if (updating && !("updating" in tour.dataset)) {
+        document.getElementById("told").textContent = tour.dataset.commit === was ? "The tour was not updated." : "The tour has been updated.";
+        seen = "";                           // it is news on its row, unless you have the keyboard here
+        noteSeen();
+      }
+    }
     else if ("asked" in now && now.asked !== tour.dataset.asked) await refreshTalks();
     for (const line of tour.querySelectorAll(".tour-page [data-doing]")) if (now.doing) line.textContent = `${now.doing}…`;
     const cost = tour.querySelector("[data-cost]");
@@ -1046,6 +1175,7 @@
     const map = JSON.parse(place.dataset.map);
     // The boxes come first, on the page for a moment, to be measured: each is as tall as its words need, and as wide as
     // its longest one.
+    const newsOf = (step) => ["is-changed", "is-fresh", "is-unseen"].filter((name) => tour.querySelector(`.tour-dot[data-go="${step}"]`)?.classList.contains(name));
     const next = sections().find((section) => Number(section.dataset.step) > 0 && progress(section).done < progress(section).of)?.dataset.step;
     const boxes = new Map(map.nodes.map((node) => {
       const button = element(
@@ -1056,6 +1186,7 @@
       button.type = "button";
       button.dataset.go = node.step;
       button.title = `Go to step ${node.step}`;
+      button.classList.add(...newsOf(node.step));
       return [node.id, button];
     }));
     place.replaceChildren(element("div", "tour-drawn", ...boxes.values()));

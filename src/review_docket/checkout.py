@@ -132,12 +132,46 @@ def as_on_github(tree: Path, number: int) -> bool:
     )
 
 
-def set_apart(tree: Path, number: int, path: Path) -> Checkout:
-    """Make another working tree beside `tree`, at `path`, of the pull request as GitHub has it: for when `tree` has work in it."""
-    newest = f"refs/remotes/origin/pr/{number}"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    _git(tree, "worktree", "add", "--force", "--detach", str(path), newest, timeout=FETCH_TIMEOUT)
+def set_apart(tree: Path, number: int, path: Path, *, commit: str = "") -> Checkout:
+    """Make another working tree beside `tree`, at `path`, of the pull request as GitHub has it: for when `tree` has work in it.
+
+    With `commit`, it is of that commit. One this made before is taken there. Nobody works in these: Claude reads them.
+    """
+    newest = commit or f"refs/remotes/origin/pr/{number}"
+    if (path / ".git").exists():
+        _git(path, "checkout", "--force", "--detach", newest, timeout=FETCH_TIMEOUT)
+    else:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _git(tree, "worktree", "add", "--force", "--detach", str(path), newest, timeout=FETCH_TIMEOUT)
     return Checkout(path, _rev(path, "HEAD") or "")
+
+
+def is_at(tree: Path, commit: str) -> bool:
+    """Whether a working tree is at a commit, with nothing changed in it."""
+    return _rev(tree, "HEAD") == commit and not _git(tree, "status", "--porcelain", "--untracked-files=no").strip()
+
+
+def look(tree: Path, number: int, base_ref: str) -> tuple[str, str]:
+    """Get a pull request's newest commits from GitHub, and nothing more. Says which commit it is at now, and where it left
+    the branch it targets.
+
+    They go under names of this app's own. No working tree moves, and neither does what git calls the pull request in
+    one, since a review may be at work there. `tree` is any clone or checkout this app made.
+    """
+    if not BRANCH_NAME.fullmatch(base_ref or "") or ".." in base_ref:
+        raise CheckoutError(f"The pull request targets a branch with an unusual name ({base_ref!r}).")
+    head, base = (f"refs/review-docket/newest/{number}/{part}" for part in ("head", "base"))
+    _git(
+        tree, "fetch", "--no-tags", "--no-write-fetch-head", "--filter=blob:none", "origin",
+        f"+refs/pull/{int(number)}/head:{head}", f"+refs/heads/{base_ref}:{base}", timeout=FETCH_TIMEOUT,
+    )
+    return _rev(tree, head) or "", _git(tree, "merge-base", base, head).strip()
+
+
+def hold(tree: Path, number: int, commit: str) -> None:
+    """Keep the commit a tour of a pull request was made at, and those before it, for as long as this clone is there. After a
+    force push nothing else might, and git clears out what nothing needs."""
+    _git(tree, "update-ref", f"refs/review-docket/tour/{int(number)}", commit)
 
 
 def _checked_out_at(clone: Path, branch: str) -> Path | None:

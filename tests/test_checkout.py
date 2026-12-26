@@ -3,7 +3,7 @@ import subprocess
 
 import pytest
 
-from review_docket.checkout import CheckoutError, prepare
+from review_docket.checkout import CheckoutError, has_commit, hold, is_at, look, prepare, set_apart
 
 
 def git(directory, *args):
@@ -151,6 +151,39 @@ def test_a_pull_request_checked_out_before_its_folder_was_set_stays_where_it_is(
     moved = check_out(checkout_dir=mounted)
     assert (moved.path, moved.note) == (mounted / "pr-7", "")
     assert (moved.path / "app.py").read_text() == "print('four')\n"
+
+
+def test_looking_for_new_commits_moves_nothing(upstream):
+    check_out, push, head = upstream
+    tree = check_out().path
+    base = git(tree, "rev-parse", "origin/main")
+    newest = push("More", "print('three')\n")
+    clone = tree.parents[3] / "repos" / "acme" / "widgets.git"
+    for place in (tree, clone):                       # a checkout does as well as the clone behind it
+        assert look(place, 7, "main") == (newest, base)
+    assert git(tree, "rev-parse", "HEAD") == git(tree, "rev-parse", "origin/pr/7") == head and has_commit(tree, newest)
+    assert is_at(tree, head) and not is_at(tree, newest)
+    (tree / "app.py").write_text("print('mine')\n")
+    assert not is_at(tree, head)
+    # A force push is no different, and the commit a tour was made at stays.
+    hold(tree, 7, newest)
+    after = push("Again", "print('four')\n", force=True)
+    assert look(tree, 7, "main") == (after, base)
+    git(clone, "gc", "--quiet", "--prune=now")
+    assert has_commit(clone, newest)
+    with pytest.raises(CheckoutError, match="unusual name"):
+        look(tree, 7, "--upload-pack=evil")
+
+
+def test_a_tree_set_apart_goes_to_the_commit_asked_for_and_is_used_again(upstream, tmp_path):
+    check_out, push, head = upstream
+    tree = check_out().path
+    newest = push("More", "print('three')\n")
+    look(tree, 7, "main")
+    apart = tmp_path / "apart"
+    assert set_apart(tree, 7, apart, commit=newest).head_sha == newest and (apart / "app.py").read_text() == "print('three')\n"
+    assert set_apart(tree, 7, apart, commit=head).head_sha == head and (apart / "app.py").read_text() == "print('two')\n"
+    assert git(tree, "rev-parse", "HEAD") == head
 
 
 def test_reports_a_pull_request_that_does_not_exist(upstream):

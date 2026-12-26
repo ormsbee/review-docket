@@ -50,7 +50,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import checkout as checkouts
-from . import claude, db, notes, pending, tour
+from . import claude, db, notes, pending, tour, tour_since
 from .config import EFFORTS, MODEL_NAME, Config, Environment, Profile
 from .github import GitHubClient, GitHubError, find_token
 
@@ -161,10 +161,17 @@ REPAIR_PROMPT = ".repair.txt"
 # A question about a tour that Claude is answering is in the logs as these, named for the session: what it was sent, the
 # stream of its answer, and what to do with that once it is there, which outlives a restart of the app.
 QUESTION_PROMPT, ANSWER_LOG, ANSWER_ERRORS, QUESTION = ".question.txt", ".answer.jsonl", ".answer.err", ".question.json"
+# And one being brought up to date with new commits as these: what Claude was sent, what it was told did not hold in what it
+# wrote, the stream of its work, and what to do with that.
+UPDATE_PROMPT, UPDATE_REPAIR, UPDATE_LOG, UPDATE_ERRORS, UPDATE = (
+    ".update.txt", ".update-repair.txt", ".update.jsonl", ".update.err", ".update.json",
+)
 STOP_GRACE = timedelta(seconds=8)
 QUIET_AFTER = timedelta(minutes=3)
 # How long the Tour tab's word that you are looking at it holds. It says so every second while an answer is on its way.
 LOOKING_FOR = timedelta(seconds=5)
+# How long to wait before asking GitHub again for new commits, when it could not be asked.
+LOOK_AGAIN = timedelta(minutes=2)
 # Fields that change what the board shows. Changing any of them tells open pages to redraw it.
 # Costs and activity that move while Claude works are left out: the board would never sit still.
 BOARD_FIELDS = frozenset({
@@ -223,6 +230,16 @@ class Session:
         return self.state in ACTIVE_STATES
 
     @property
+    def updating(self) -> bool:
+        """Whether it is a tour being brought up to date: one that has been made is being worked on again."""
+        return self.profile == TOUR and self.is_active and self.finished_at is not None
+
+    @property
+    def not_updated(self) -> bool:
+        """Whether it is a tour that could not be brought up to date the last time that was tried. `error` says why."""
+        return self.profile == TOUR and self.state == "finished" and bool(self.error)
+
+    @property
     def unread(self) -> bool:
         """Whether Claude has finished something in it that you have not looked at since.
 
@@ -232,7 +249,11 @@ class Session:
         or opening it in the desktop app. A turn taken in the desktop app is never news here: the
         watcher counts it as looked at as it ends, since the desktop app keeps track of what you
         have read there itself.
+
+        New commits that could not be put into a tour are news as well, until you have looked at the tour.
         """
+        if self.not_updated:
+            return self.seen_at is None
         if self.later_state == "waiting":
             ended = _plain_time(self.later_at)
         elif self.later_state is None and self.state == "finished" and self.profile != BLANK and self.found_in is None:
@@ -595,6 +616,39 @@ class Answering:
         (logs / f"{self.session_id}{QUESTION}").write_text(json.dumps(about), encoding="utf-8")
 
 
+@dataclass
+class Updating:
+    """A tour on its way to being up to date with new commits, in the session that made it."""
+
+    session_id: str
+    folder: Path                     # the tour's
+    model: str
+    effort: str
+    alone: bool                      # whether you were told that it takes nothing of Claude
+    asked_at: str
+    before: dict                     # what the session's record said, to go back to
+    number: int = 0                  # which part of the tour's own folder it is done in, once Claude has begun
+    head: str = ""                   # and the commit it is to be of
+    cost: float | None = None        # about what it has come to so far
+    follower: claude.Follower = field(default_factory=lambda: claude.Follower(claude.Reading()))
+    spending: claude.Follower | None = None
+
+    def save(self, logs: Path) -> None:
+        kept = {part: getattr(self, part) for part in ("model", "effort", "alone", "asked_at", "before", "number", "head")}
+        logs.mkdir(parents=True, exist_ok=True)
+        (logs / f"{self.session_id}{UPDATE}").write_text(json.dumps({**kept, "folder": str(self.folder)}), encoding="utf-8")
+
+
+@dataclass(frozen=True)
+class Looked:
+    """What is known of the commits that a pull request has and its tour does not."""
+
+    at: str
+    known: bool = False                          # until it is, Review Docket is still looking
+    since: tour_since.Since | None = None        # None once it is known that there are none
+    error: str = ""
+
+
 class SessionManager:
     """Starts review sessions and keeps their records current."""
 
@@ -617,12 +671,15 @@ class SessionManager:
         post_review=post_to_github,
         editor=run_editor,
         converse=ask_github,
+        look=checkouts.look,
     ) -> None:
         self.config = config
         self.store = store or SessionStore(config.sessions_db_path)
         self._prepare = prepare
         self._run_editor = editor
         self._converse = converse
+        self._look = look
+        self._looked: dict[tuple[str, ...], Looked] = {}       # by pull request, tour, and the commits of both
         self._working: dict[str, tour.Working] = {}      # the folders of tours being made, as far as they are read
         self._launch = launcher
         self._post_review = post_review
@@ -646,6 +703,7 @@ class SessionManager:
         self._transcripts: dict[str, Path] = {}
         self._answers = self._answers_under_way()           # the questions being answered, by the session answering
         self._answer_handles: dict[str, subprocess.Popen] = {}
+        self._updates = self._updates_under_way()           # the tours being brought up to date, by their session
         self._looking: dict[str, str] = {}      # when the Tour tab last said you were looking at a session's tour
         self._elsewhere: set[str] = set()       # sessions GitHub names that are not on this machine
         self._stop = threading.Event()
@@ -806,16 +864,7 @@ class SessionManager:
         tour only reads the checkout, and takes it as the review has it. Nothing limits what a tour costs.
         """
         defaults = self.config.tour
-        if not self.enabled:
-            raise SessionError("Set notes_dir under [sessions] in config.toml to make tours.")
-        model = (model or defaults.model).strip()
-        effort = (effort or defaults.effort).strip()
-        if not MODEL_NAME.fullmatch(model):
-            raise SessionError(f"{model!r} does not look like a model name.")
-        if effort not in EFFORTS:
-            raise SessionError(f"Effort must be one of: {', '.join(EFFORTS)}.")
-        if not pr.base_ref:
-            raise SessionError("This pull request has not been fully fetched yet. Sync, then try again.")
+        model, effort = self._for_a_tour(pr, model or defaults.model, effort or defaults.effort)
 
         with self._lock:
             active = self.store.in_states(*ACTIVE_STATES)
@@ -841,6 +890,19 @@ class SessionManager:
         self._spawn(self._prepare_tour, session, pr)
         return session
 
+    def _for_a_tour(self, pr: PullRequest, model: str, effort: str) -> tuple[str, str]:
+        """The model and effort to make a tour with, or bring one up to date. SessionError if that cannot be done with them."""
+        if not self.enabled:
+            raise SessionError("Set notes_dir under [sessions] in config.toml to make tours.")
+        model, effort = model.strip(), effort.strip()
+        if not MODEL_NAME.fullmatch(model):
+            raise SessionError(f"{model!r} does not look like a model name.")
+        if effort not in EFFORTS:
+            raise SessionError(f"Effort must be one of: {', '.join(EFFORTS)}.")
+        if not pr.base_ref:
+            raise SessionError("This pull request has not been fully fetched yet. Sync, then try again.")
+        return model, effort
+
     def _prepare_tour(self, session: Session, pr: PullRequest) -> None:
         self._setting_up(session, self._do_prepare_tour, session, pr)
 
@@ -858,6 +920,7 @@ class SessionManager:
                 path = checkouts.set_apart(path, pr.number, folder.with_name(f"{session.id}.checkout")).path
             working = self._working[session.id] = tour.Working(folder)
             change = working.prepare(path, pr.base_ref, talk, bots=self.config.status.bots)
+            checkouts.hold(path, pr.number, change.head)
         if self._stop_was_asked(session.id):
             self.store.update(session.id, state="stopped", finished_at=self._now())
             return
@@ -903,7 +966,10 @@ class SessionManager:
             return tour.Draft()                # its folder has gone, or is not one of this version's
 
     def tour_so_far(self, session: Session) -> dict | None:
-        """A tour that is being made, in the form a finished one is kept in. None until its outline is written."""
+        """A tour that is being made, in the form a finished one is kept in. None until its outline is written, and for one
+        that is being brought up to date: until that is done, the tour is the one that is kept."""
+        if session.updating:
+            return None
         draft = self.tour_draft(session)
         if draft.outline is None:
             return None
@@ -923,6 +989,8 @@ class SessionManager:
 
     def tour_stamp(self, session: Session) -> str:
         """Changes whenever Claude writes more of a tour."""
+        if session.updating:
+            return "u"                         # what it writes shows only once all of it is there
         return tour.Working(Path(session.cwd)).stamp() if session.cwd else ""
 
     def tours_of(self, pr_id: str) -> list[Session]:
@@ -976,15 +1044,21 @@ class SessionManager:
         """Why the session that made a tour cannot be asked about it, or "" if it can. One that is busy with your last
         question can: this one has to wait its turn."""
         session = self.store.get(session_id)
-        again = "Make the tour again to ask about it."
-        if session is None:
-            return f"The session that made this tour is not on this machine's list, so it cannot be asked anything. {again}"
-        if session.is_active:
+        if session is not None and session.updating:
+            return "Claude is bringing this tour up to date. You can ask about it once that is done."
+        if session is not None and session.is_active:
             return "You can ask about the tour once all of it is written."
+        why = self._out_of_reach(session)
+        return why and f"{why}, so it cannot be asked anything. Make the tour again to ask about it."
+
+    def _out_of_reach(self, session: Session | None, *, of_claude: bool = True) -> str:
+        """Why the session that made a tour cannot be gone on with, or "" if it can."""
+        if session is None:
+            return "The session that made this tour is not on this machine's list"
         if not session.cwd or not Path(session.cwd).is_dir():
-            return f"The folder this tour was made in is gone, so its session cannot be asked anything. {again}"
-        if self._find_transcript(session.id) is None:
-            return f"Claude Code has no record of the session that made this tour any more, so it cannot be asked anything. {again}"
+            return "The folder this tour was made in is gone"
+        if of_claude and self._find_transcript(session.id) is None:
+            return "Claude Code has no record of the session that made this tour any more"
         return ""
 
     def asking_later(self, session_id: str) -> tuple[str, str] | None:
@@ -994,32 +1068,57 @@ class SessionManager:
         found = claude.going_on_later(path, self.config.sessions.prices) if path is not None else None
         if found is None or not found[0] or found[1] < 0.05:
             return None
-        return (_parse(found[0]) + claude.KEPT_READY).strftime("%Y-%m-%dT%H:%M:%SZ"), _dollars(found[1])
+        return _an_hour_after(found[0]), _dollars(found[1])
+
+    def reading_again(self, session_id: str, models: Sequence[str]) -> dict[str, tuple[str, str]]:
+        """For each model, from when it has to read all of a tour's session again to go on with it, and about what that costs.
+        For the model that worked in it last, that is an hour after it did. Any other has yet to read it, and has "" for a time."""
+        path = self._transcripts.get(session_id) or self._find_transcript(session_id)
+        said = {}
+        for model in models if path is not None else ():
+            found = claude.going_on_later(path, self.config.sessions.prices, model=model)
+            if found is not None and found[0] and found[1] >= 0.05:
+                said[model] = (_an_hour_after(found[0]) if claude.newest_of(model) == found[2] else "", _dollars(found[1]))
+        return said
+
+    @staticmethod
+    def goes_on_with(session: Session, kept: dict) -> tuple[str, str]:
+        """The model and effort that a tour's session goes on with: those it was brought up to date with last, or else made
+        with. Claude Code keeps what a session has read ready for one model at a time."""
+        asked_for = (kept.get("update") or {}).get("asked_for")
+        return (str(asked_for[0]), str(asked_for[1])) if asked_for else (session.model, session.effort)
 
     def ask(self, session_id: str, folder: Path, about: dict, question: str, *, again: str = "") -> None:
         """Have the session that made a tour answer a question about it, and keep the answer in the tour's `folder`.
 
-        `about` is tour.asked_about's, and `again` a question kept there that this one takes the place of. The session goes on with the model and effort it made the tour with, held to
-        reading, and has the question and its answer from then on, as though you had asked in a terminal. Whoever calls
-        this sees to it that no terminal has the session: it can only be in one place at a time.
+        `about` is tour.asked_about's, and `again` a question kept there that this one takes the place of. The session goes on
+        with the model and effort it worked on the tour with last, held to reading, and has the question and its answer from
+        then on, as though you had asked in a terminal. Whoever calls this sees to it that no terminal has the session: it
+        can only be in one place at a time.
         """
         if why := self.why_not_ask(session_id):
             raise SessionError(why)
         session = self._require(session_id)
         if session.later_state == "working" and self.also_in_desktop(session.id):
             raise SessionError("Claude is at work in this session in the Claude desktop app. Ask once it is done there.")
-        logs = self.config.session_logs_dir
+        logs, kept = self.config.session_logs_dir, tour.kept_tour(folder) or {}
+        model, effort = self.goes_on_with(session, kept)
         with self._lock:
             if session_id in self._answers:
                 raise SessionError("Claude is still answering your last question. Ask this one once it has.")
+            if session_id in self._updates:
+                raise SessionError(self.why_not_ask(session_id))
             logs.mkdir(parents=True, exist_ok=True)
             for suffix in (ANSWER_LOG, ANSWER_ERRORS):
                 (logs / f"{session_id}{suffix}").unlink(missing_ok=True)
             tree = Path(session.checkout or session.cwd)
             prompt_path = logs / f"{session_id}{QUESTION_PROMPT}"
-            prompt_path.write_text(tour.question_prompt(about, question, moved=self._moved(session, tree)), encoding="utf-8")
+            moved = self._moved(session, tree)
+            if (kept.get("update") or {}).get("moved"):
+                moved = tour.CARRIED.format(head=session.head_sha) + moved
+            prompt_path.write_text(tour.question_prompt(about, question, moved=moved), encoding="utf-8")
             command = claude.tour_command(
-                self.config.sessions.claude, session_id=session.id, name=session.name, model=session.model, effort=session.effort,
+                self.config.sessions.claude, session_id=session.id, name=session.name, model=model, effort=effort,
                 checkout=tree, resume=True, writes=False,
             )
             entry = {
@@ -1034,6 +1133,8 @@ class SessionManager:
             answering.save(logs)
             self._answer_handles[session_id] = handle
             self._answers[session_id] = answering
+        if session.not_updated:
+            self.store.update(session_id, error=None)         # you have gone on from that
 
     def _moved(self, session: Session, tree: Path) -> str:
         """What to tell Claude has become of the checkout since the tour was made, if anything has."""
@@ -1152,6 +1253,264 @@ class SessionManager:
             follower.read(part)
         return round(claude.estimate_cost(_with_open(follower.reading), self.config.sessions.prices).usd, 4) or None
 
+    # ................................................ new commits, and a tour
+
+    def new_commits(self, pr: PullRequest, kept: dict, newest: str) -> Looked | None:
+        """What the commits a pull request has and its tour does not did to the tour. `newest` is the commit GitHub had it at
+        when it was last asked. None if there is no telling here, for want of the commit the tour was made at.
+
+        It takes git, and GitHub for the commits, so the first call begins to look, and says that it is looking. Claude is not
+        asked. What is found is kept for as long as the app runs, and neither the tour nor any checkout is touched.
+        """
+        files = self.tour_files(kept, pr.repo, pr.number)
+        if files is None or not pr.base_ref:
+            return None
+        key = (pr.id, kept["session"], kept["head"], newest)
+        with self._lock:
+            found = self._looked.get(key)
+            if found is not None and not (found.error and found.at < _ago(self._now(), LOOK_AGAIN)):
+                return found
+            self._looked = {each: said for each, said in self._looked.items() if each[0] != pr.id}      # only the latest of each
+            self._looked[key] = Looked(self._now())
+        self._spawn(self._look_for_new, pr, kept, files.tree, key)
+        return self._looked.get(key)
+
+    def _look_for_new(self, pr: PullRequest, kept: dict, tree: Path, key: tuple[str, ...]) -> None:
+        try:
+            with self._repo_lock(pr.repo):
+                checkouts.hold(tree, pr.number, kept["head"])
+                head, base = self._look(tree, pr.number, pr.base_ref)
+                since = None if head == kept["head"] else tour_since.compare(tree, kept, tour.change_between(tree, base, head))
+            found = Looked(self._now(), known=True, since=since)
+        except Exception as error:  # noqa: BLE001 - whatever went wrong, the page has to say that it did, and not go on looking
+            found = Looked(self._now(), error=str(error) or error.__class__.__name__)
+        with self._lock:
+            if key in self._looked:
+                self._looked[key] = found
+
+    def looked_stamp(self, pr_id: str) -> str:
+        """Changes whenever more is known of a pull request's new commits. "" while nobody has asked."""
+        with self._lock:
+            return next((f"{key[3][:7]}{'k' if found.known else 'e' if found.error else 'l'}" for key, found in self._looked.items() if key[0] == pr_id), "")
+
+    def why_not_update(self, session_id: str, *, of_claude: bool = True) -> str:
+        """Why a tour cannot be brought up to date, or "" if it can. `of_claude` is whether that takes Claude."""
+        why = self._out_of_reach(self.store.get(session_id), of_claude=of_claude)
+        return why and f"{why}, so this tour cannot be brought up to date. Make it again to cover the new commits."
+
+    def update_tour(
+        self, pr: PullRequest, session_id: str, folder: Path, *, model: str | None = None, effort: str | None = None, alone: bool = False,
+    ) -> None:
+        """Bring the tour kept in `folder` up to date with the pull request's new commits. Returns at once.
+
+        The session that made it writes the outline and the steps that changed again, and the app puts the rest in as it was
+        (see tour_since.py). Until all of that is there and checked, the tour is the one you had, and it still is if this is
+        stopped or fails. The model and effort are the tour's own unless chosen.
+
+        Where only lines moved, the app does it without Claude. With `alone`, you were told that it would, and it goes no
+        further if that turns out not to be so. Without it, whoever calls this sees to it that no terminal has the session, as
+        with a question.
+        """
+        if why := self.why_not_update(session_id, of_claude=not alone):
+            raise SessionError(why)
+        session, kept = self._require(session_id), tour.kept_tour(folder)
+        if kept is None or kept["session"] != session_id:
+            raise SessionError("There is a newer tour of this pull request. Reload to see it.")
+        own = self.goes_on_with(session, kept)
+        model, effort = self._for_a_tour(pr, model or own[0], effort or own[1])
+        if not alone and session.later_state == "working" and self.also_in_desktop(session.id):
+            raise SessionError("Claude is at work in this session in the Claude desktop app. Update the tour once it is done there.")
+        logs = self.config.session_logs_dir
+        with self._lock:
+            if session_id in self._answers:
+                raise SessionError("Claude is answering a question about this tour. Update it once that is done.")
+            active = self.store.in_states(*ACTIVE_STATES)
+            if session_id in self._updates:
+                raise SessionError("This tour is already being brought up to date.")
+            if any(each.pr_id == pr.id and each.profile == TOUR for each in active):
+                raise SessionError("A tour of this pull request is already being made.")
+            if not alone:
+                self._room_for_one_more(active)
+            for suffix in (UPDATE_REPAIR, UPDATE_LOG, UPDATE_ERRORS):
+                (logs / f"{session_id}{suffix}").unlink(missing_ok=True)
+            before = {"state": session.state, "error": None if session.not_updated else session.error, "stop_requested_at": session.stop_requested_at}
+            update = self._updates[session_id] = Updating(session_id, folder, model, effort, alone, self._now(), before)
+            update.save(logs)
+            self._preparing.add(session_id)
+            self.store.update(session_id, state="preparing", error=None, stop_requested_at=None)
+        self._spawn(self._prepare_update, self._require(session_id), pr, update)
+
+    def _prepare_update(self, session: Session, pr: PullRequest, update: Updating) -> None:
+        try:
+            self._do_prepare_update(session, pr, update)
+        except (SessionError, checkouts.CheckoutError, tour.TourError, GitHubError, OSError) as error:
+            self._end_update(session.id, error=str(error))
+        except Exception as error:  # noqa: BLE001 - the tour must never be left waiting for this
+            self._end_update(session.id, error=f"{error.__class__.__name__}: {error}")
+        finally:
+            self._preparing.discard(session.id)
+
+    def _do_prepare_update(self, session: Session, pr: PullRequest, update: Updating) -> None:
+        folder = self.config.tours_dir / session.id
+        kept = tour.kept_tour(update.folder)
+        with self._repo_lock(pr.repo):
+            tree = self._tree_for(session, pr).path
+            head, base = self._look(tree, pr.number, pr.base_ref)
+            if head == kept["head"]:
+                raise SessionError("This tour covers the pull request's newest commit already.")
+            if not checkouts.is_at(tree, head):
+                # Someone is at work in it, or it is where a review has it. This gets a tree of its own to read, as a tour does.
+                tree = checkouts.set_apart(tree, pr.number, folder.with_name(f"{session.id}.checkout"), commit=head).path
+            since = tour_since.compare(tree, kept, tour.checked_size(tour.change_between(tree, base, head)))
+            if not since.for_claude:
+                checker = tour_since.Renewed(since, tour_since.settle_alone(folder, since))
+                draft = tour.Draft(checker.as_it_was(), {step.n: since.step(step.n, step.n) for step in since.steps})
+                tour_since.keep(update.folder, checker, draft, {"at": self._now(), "free": True, "asked_for": self.goes_on_with(session, kept)})
+                checkouts.hold(tree, pr.number, head)
+        if not since.for_claude:
+            self._end_update(session.id, head=head, checkout=str(tree))
+            return
+        if update.alone:
+            raise SessionError("There are still newer commits, and those change what the tour shows. Look at which steps they change, and then update it.")
+        talk = tour.Talk(self._converse(pr.id), self.config.status.bots, before=kept)
+        with self._repo_lock(pr.repo):
+            work = self._working[session.id] = tour_since.Renewing.next(folder)
+            work.gather(since, talk)
+        if self._stop_was_asked(session.id):
+            self._end_update(session.id)
+            return
+        update.number, update.head = work.number, head
+        update.save(self.config.session_logs_dir)
+        self._run_update(session, update, tree, tour_since.update_prompt(since, work, talk, tree))
+
+    def _run_update(self, session: Session, update: Updating, tree: Path, prompt: str, *, again: bool = False) -> None:
+        """Have Claude bring a tour up to date, or, with `again`, put right what the app found wrong in what it wrote."""
+        logs = self.config.session_logs_dir
+        prompt_path = logs / f"{session.id}{UPDATE_REPAIR if again else UPDATE_PROMPT}"
+        prompt_path.write_text(prompt, encoding="utf-8")
+        command = claude.tour_command(
+            self.config.sessions.claude, session_id=session.id, name=session.name, model=update.model, effort=update.effort, checkout=tree, resume=True,
+        )
+        handle = self._handles[session.id] = self._start_claude(
+            command, cwd=self.config.tours_dir / session.id, prompt_path=prompt_path,
+            log_path=logs / f"{session.id}{UPDATE_LOG}", error_path=logs / f"{session.id}{UPDATE_ERRORS}",
+        )
+        self.store.update(session.id, state="running", pid=handle.pid, checkout=str(tree))
+
+    def _watch_update(self, session: Session) -> None:
+        """Take in what Claude has written of a tour being brought up to date, and once all of it is there and has been
+        checked, let it take the place of the tour you have."""
+        update, logs = self._updates.get(session.id), self.config.session_logs_dir
+        if update is None:
+            self.store.update(session.id, state="finished", pid=None)         # its file has gone, and with it what was being done
+            return
+        log_path, reading = logs / f"{session.id}{UPDATE_LOG}", update.follower.reading
+        alive = self._alive(session)
+        changed = update.follower.read(log_path, self._now())
+        self._pass_on_usage(reading)
+        if alive:
+            if session.stop_requested_at:
+                self._press(session)
+            if changed:
+                update.cost = self._update_cost(session, update)
+                self.store.update(session.id, activity=_activity_json(reading))
+            return
+        if session.stop_requested_at:
+            self._end_update(session.id)
+            return
+        result, corrected = reading.result or {}, (logs / f"{session.id}{UPDATE_REPAIR}").exists()
+        done = bool(result) and not result.get("is_error") and result.get("subtype", "success") == "success"
+        failed = "" if done else _failure(result, logs / f"{session.id}{UPDATE_ERRORS}")
+        if failed and not corrected:
+            self._end_update(session.id, error=failed)
+            return
+        tree, kept = Path(session.checkout), tour.kept_tour(update.folder)
+        try:
+            work = self._working.get(session.id)
+            if work is None:
+                work = self._working[session.id] = tour_since.Renewing(self.config.tours_dir / session.id, update.number)
+                work.go_on(tree, kept)
+            draft = work.read(tree)
+            if not corrected and (said := work.to_repair(draft)):
+                self._run_update(session, update, tree, said, again=True)
+                return
+            if not draft.complete:
+                raise SessionError(failed or "Claude finished, but did not write all of what it was asked to.")
+            if kept is None or (kept["session"], kept["head"]) != (session.id, work.checker(tree).since.kept["head"]):
+                raise SessionError("The tour was replaced meanwhile, by another machine that shares your notes.")
+            tour_since.keep(update.folder, work.checker(tree), draft, {
+                "at": self._now(), "model": reading.model or update.model, "effort": update.effort, "asked_for": [update.model, update.effort],
+                "cost": self._update_cost(session, update),
+            })
+            work.settle()
+            checkouts.hold(tree, session.number, update.head)
+        except (SessionError, checkouts.CheckoutError, OSError, ValueError, KeyError, TypeError) as error:
+            self._end_update(session.id, error=str(error) if isinstance(error, (SessionError, checkouts.CheckoutError)) else f"{error.__class__.__name__}: {error}")
+            return
+        self._end_update(session.id, head=update.head)
+
+    def _end_update(self, session_id: str, *, error: str = "", head: str = "", **values) -> None:
+        """Close out what was done to bring a tour up to date. With `head`, the tour is of that commit now. Otherwise it is as
+        it was, and so is what its session's record says, but for `error`, if there is one to say."""
+        logs, update = self.config.session_logs_dir, self._updates[session_id]
+        if head:
+            values = {**values, "state": "finished", "error": None, "stop_requested_at": None, "head_sha": head}
+        else:
+            values = {**values, **update.before}
+            if error:
+                values["error"] = error
+                if values["state"] == "finished" and not self._is_looked_at(session_id):
+                    values["seen_at"] = None
+        self._handles.pop(session_id, None)
+        self._working.pop(session_id, None)
+        self.store.update(session_id, redraw=True, pid=None, **values)
+        with self._lock:
+            (logs / f"{session_id}{UPDATE}").unlink(missing_ok=True)
+            self._updates.pop(session_id, None)
+        session = self._require(session_id)
+        self._watch_transcript(session)              # now, while it is known whether you are looking
+        if not head and self._require(session_id).later_state == "working":
+            self.store.update(session_id, later_state="cleared")          # it was cut off, and is not at work any more
+
+    def _update_cost(self, session: Session, update: Updating) -> float | None:
+        """About what bringing a tour up to date has cost so far, from the session's transcript."""
+        path = self._transcripts.get(session.id) or self._find_transcript(session.id)
+        if path is None:
+            return None
+        if update.spending is None:
+            update.spending = claude.Follower(claude.Reading(since=update.asked_at))
+        for part in (path, *claude.helper_transcripts(path)):
+            update.spending.read(part)
+        return round(claude.estimate_cost(_with_open(update.spending.reading), self.config.sessions.prices).usd, 4) or None
+
+    def cost_so_far(self, session: Session) -> str | None:
+        """What a tour being made, or being brought up to date, has come to so far, as the pages say it."""
+        update = self._updates.get(session.id)
+        if update is not None:
+            return _estimated(update.cost) if update.cost else None
+        return _cost(session)[0]
+
+    def _updates_under_way(self) -> dict[str, Updating]:
+        """The tours that were being brought up to date when the app last stopped. Claude goes on without the app."""
+        found = {}
+        for path in self.config.session_logs_dir.glob(f"*{UPDATE}"):
+            try:
+                about = json.loads(path.read_text(encoding="utf-8"))
+                session_id = path.name.removesuffix(UPDATE)
+                found[session_id] = Updating(
+                    session_id, Path(about["folder"]), str(about["model"]), str(about["effort"]), bool(about["alone"]), str(about["asked_at"]),
+                    dict(about["before"]), int(about["number"]), str(about["head"]),
+                )
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+        return found
+
+    def stream_of(self, session: Session) -> tuple[Path, Path]:
+        """The files with what Claude does as it works for this app in a session, and with what it was asked."""
+        logs = self.config.session_logs_dir
+        stream, prompt = (UPDATE_LOG, UPDATE_PROMPT) if session.updating else (".jsonl", ".prompt.txt")
+        return logs / f"{session.id}{stream}", logs / f"{session.id}{prompt}"
+
     # ........................................................ getting ready
 
     def _prepare_and_launch(
@@ -1188,25 +1547,30 @@ class SessionManager:
 
     def _check_out(self, session: Session, pr: PullRequest):
         """Get a session's notes folder and a checkout of its pull request ready. None if it was stopped meanwhile."""
-        config = self.config
-        notes_dir = config.notes_dir_for(sensitive=pr.is_sensitive)
+        notes_dir = self.config.notes_dir_for(sensitive=pr.is_sensitive)
         repo_name = pr.repo.split("/")[-1]
         (notes_dir / repo_name).mkdir(parents=True, exist_ok=True)
 
         with self._repo_lock(pr.repo):
-            tree = self._in_use(session, pr) or self._prepare(
-                repos_dir=config.repos_dir,
-                checkouts_dir=config.checkouts_dir,
-                clone_url=config.sessions.clone_url,
-                repo=pr.repo,
-                number=pr.number,
-                base_ref=pr.base_ref,
-                checkout_dir=config.sessions.checkouts_for(pr.repo),
-            )
+            tree = self._tree_for(session, pr)
         if self._stop_was_asked(session.id):
             self.store.update(session.id, state="stopped", finished_at=self._now())
             return None
         return notes_dir, tree
+
+    def _tree_for(self, session: Session, pr: PullRequest) -> checkouts.Checkout:
+        """A checkout of a pull request for a session, brought up to its newest commit unless someone is at work in it. Hold
+        the repository's lock meanwhile."""
+        config = self.config
+        return self._in_use(session, pr) or self._prepare(
+            repos_dir=config.repos_dir,
+            checkouts_dir=config.checkouts_dir,
+            clone_url=config.sessions.clone_url,
+            repo=pr.repo,
+            number=pr.number,
+            base_ref=pr.base_ref,
+            checkout_dir=config.sessions.checkouts_for(pr.repo),
+        )
 
     def _in_use(self, session: Session, pr: PullRequest) -> checkouts.Checkout | None:
         """The checkout of a pull request that Claude is reading at this moment for another session, if it is.
@@ -1216,7 +1580,8 @@ class SessionManager:
         """
         for other in self.store.in_states("running"):
             if other.pr_id == pr.id and other.id != session.id and other.checkout and _is_checkout(Path(other.checkout)):
-                return checkouts.Checkout(Path(other.checkout), other.head_sha or "")
+                update = self._updates.get(other.id)
+                return checkouts.Checkout(Path(other.checkout), (update.head if update else other.head_sha) or "")
         return None
 
     def _do_prepare_and_launch(
@@ -1358,15 +1723,23 @@ class SessionManager:
         self.store.remove(session_id)
         for kept in (self._runs, self._later, self._spending, self._transcripts, self._handles, self._working):
             kept.pop(session_id, None)
-        for suffix in (".jsonl", ".err", ".prompt.txt", REPAIR_PROMPT, QUESTION_PROMPT, ANSWER_LOG, ANSWER_ERRORS):
+        for suffix in (
+            ".jsonl", ".err", ".prompt.txt", REPAIR_PROMPT, QUESTION_PROMPT, ANSWER_LOG, ANSWER_ERRORS, UPDATE_PROMPT, UPDATE_REPAIR, UPDATE_LOG, UPDATE_ERRORS,
+        ):
             (self.config.session_logs_dir / f"{session_id}{suffix}").unlink(missing_ok=True)
         if session.profile == TOUR:
             # Where the tour was made, which can hold a checkout of its own. The tour itself is with your notes, and stays.
             folder = self.config.tours_dir / session.id
             for made in (folder, folder.with_name(f"{session.id}.checkout")):
                 shutil.rmtree(made, ignore_errors=True)
-            folder.with_name(f"{session.id}.change.json").unlink(missing_ok=True)
+            for about in ("change", "update"):
+                folder.with_name(f"{session.id}.{about}.json").unlink(missing_ok=True)
         return True
+
+    def _press(self, session: Session) -> None:
+        """Ask a run you stopped to end, and once it has had time to, end it."""
+        patient = session.stop_requested_at >= _ago(self._now(), STOP_GRACE)
+        self._signal(session, signal.SIGTERM if patient else signal.SIGKILL)
 
     def _signal(self, session: Session, signum: int) -> None:
         if session.pid and self._alive(session):
@@ -1580,8 +1953,17 @@ class SessionManager:
         if named if named is not None else self._ticks % NAMED_EVERY == 1:
             self.find_named()
         for session in self.store.in_states("running"):
-            self._watch_run(session)
+            if session.updating:
+                self._watch_update(session)
+            else:
+                self._watch_run(session)
         for session in self.store.in_states("preparing"):
+            if session.updating:
+                if session.id not in self._preparing:
+                    restarted = "The app was restarted while it was getting the new commits ready. Update the tour again."
+                    self._updates.setdefault(session.id, Updating(session.id, Path(), "", "", False, "", {"state": "finished", "error": None}))
+                    self._end_update(session.id, error=restarted)
+                continue
             # Nothing here is preparing it, so the app was restarted partway through.
             if session.id not in self._preparing and session.created_at < _ago(self._now(), timedelta(seconds=20)):
                 self.store.update(
@@ -1690,8 +2072,7 @@ class SessionManager:
 
         if alive:
             if session.stop_requested_at:
-                patient = session.stop_requested_at >= _ago(self._now(), STOP_GRACE)
-                self._signal(session, signal.SIGTERM if patient else signal.SIGKILL)
+                self._press(session)
             if changed:
                 estimate = self._spent_so_far(session, reading)
                 self.store.update(
@@ -2201,6 +2582,14 @@ def _standing(session: Session, now: datetime, age) -> tuple[str, str, str]:
 
 def _tour_standing(session: Session, now: datetime, age) -> tuple[str, str, str] | None:
     """Where a tour stands. None once you have carried its session on yourself: then it is a session like any other."""
+    if session.updating:
+        if session.stop_requested_at:
+            return "running", "Stopping", "Stopping the update of the tour. The tour stays as it was."
+        if session.state == "preparing":
+            return "preparing", "Updating tour", "Getting the pull request's new commits ready, to bring its tour up to date."
+        return "running", "Updating tour", "Claude is bringing the tour up to date with new commits."
+    if session.not_updated:
+        return ("done" if session.unread else "open"), "Update failed" if session.unread else IDLE, "The tour could not be brought up to date with new commits. It is as it was."
     if session.state == "preparing":
         return "preparing", "Making a tour", "Getting the pull request's code and conversation ready."
     if session.state == "running":
@@ -2242,6 +2631,11 @@ def _cost(session: Session) -> tuple[str | None, str | None, float | None, bool]
         total = session.run_estimate_usd + later
         return _estimated(total), f"Estimated from token counts {when}.{extra}", total, True
     return None, None, None, False
+
+
+def _an_hour_after(worked: str) -> str:
+    """When Claude Code no longer has what a session has read ready to go on from."""
+    return (_parse(worked) + claude.KEPT_READY).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _dollars(amount: float) -> str:

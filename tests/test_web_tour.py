@@ -16,7 +16,7 @@ from review_docket.web import create_app
 
 from .test_tour_sessions import TourWorld, said
 from .test_web_sessions import FETCH, _site, lane, only_session
-from .tour_case import as_written, git, write_tour
+from .tour_case import BIGGER, LOOKUP, as_written, git, rebase, write_tour
 
 JSON = {"Accept": "application/json"}
 
@@ -41,6 +41,14 @@ def finished(client, world, pr_id="PR2", change=None, **chosen):
     world.tour_written(session.id, outline, steps)
     world.finish(session.id, cost=2.87)
     return session.id
+
+
+def synced(world, pr_id="PR2"):
+    """The next sync finds the pull request where its author has it."""
+    conn = db.connect(world.config.cache_db_path)
+    conn.execute("UPDATE pull_requests SET head_sha = ? WHERE id = ?", (git(world.tree, "rev-parse", "HEAD"), pr_id))
+    conn.commit()
+    conn.close()
 
 
 def page(client, pr_id="PR2"):
@@ -365,15 +373,19 @@ def test_what_earlier_tours_cost_is_said_before_you_make_another(site):
     assert costs["opus xhigh"] == "Your last 2 tours with these cost $2.87 each." and "opus low" in costs
 
 
-def test_a_tour_of_an_older_commit_says_so(site):
+def test_a_tour_of_an_older_commit_says_so_even_where_there_is_no_telling_what_changed(site):
     client, world = site
     finished(client, world)
-    assert "The pull request has newer commits than this tour, which covers " in page(client)
-    conn = db.connect(world.config.cache_db_path)
-    conn.execute("UPDATE pull_requests SET head_sha = ? WHERE id = 'PR2'", (git(world.tree, "rev-parse", "HEAD"),))
-    conn.commit()
-    conn.close()
-    assert "newer commits" not in page(client)
+    note = "The pull request has newer commits than this tour, which covers "
+    assert note not in page(client)                 # the last sync did not know of its commit, but GitHub does
+    world.push(BIGGER)
+    synced(world)
+    world.look_error = "could not read from GitHub"
+    shown = page(client)
+    assert note in shown and "What they change could not be worked out. could not read from GitHub" in shown and "Update the tour" not in shown
+    world.manager.tour_files = lambda *asked: None               # as on another machine that shares your notes
+    world.manager._looked.clear()
+    assert note in page(client) and "could not be worked out" not in page(client) and "Looking at" not in page(client)
 
 
 def test_a_tour_that_failed_says_why_and_offers_to_make_another(site):
@@ -602,3 +614,208 @@ def test_you_can_follow_up_on_a_question_the_tour_answers(site):
     assert 'data-asked-of="cache.py, after “Why is there a limit?”" data-in="libraries/cache.py"' in part and "Nobody says." in part
     client.post(f"/session/{session}/remove", headers=FETCH)
     assert "Ask a follow-up" not in page(client) and "Nobody says." in asked_part(page(client))
+
+
+# ---------------------------------------------------------- new commits
+
+
+@pytest.fixture
+def behind(site):
+    """A tour, with a session to go on with, that a new commit has left behind."""
+    client, world = site
+    session, question = toured(client, world)
+    world.push(BIGGER)
+    synced(world)
+    return client, world, session, question
+
+
+def update(client, session, **fields):
+    return client.post("/pr/PR2/tour/update", data={"session": session, **fields}, headers=FETCH)
+
+
+def test_new_commits_are_marked_on_the_start_page_in_the_numbers_and_on_the_step(behind):
+    client, world, session, _ = behind
+    launched = len(world.launched)
+    shown = page(client)
+    start = words(section(shown, "start"))
+    assert "1 new commit since this tour was made. It changes code in step 2 ." in start and "in no step" not in start
+    assert start.count("Changed since") == 1 and "newer commits than this tour" not in start
+    first, second = re.findall(r'<button type="button" data-go="\d" class="tour-dot([^"]*)"', shown)
+    assert "is-changed" not in first and "is-changed" in second and shown.count('data-news-of="changed by new commits"') == 1
+    step = section(shown, "step-2")
+    assert "New commits change this step. On GitHub, see cache.py 5 , cache.py 22-24 . What it shows here is as it was at" in words(step)
+    assert re.search(r'files#diff-[0-9a-f]{64}R22-R24" title="libraries/cache.py"', step)
+    assert "New commits change" not in section(shown, "step-1")
+    # Its items show what they did, so none of them is marked. And it took nothing of Claude to say so.
+    assert "Changed since" not in step.split('class="tour-item"')[1] and len(world.launched) == launched
+    assert 'data-update-tour>Update the tour…</button>' in shown and f"/pull/2/files/{world.kept_of()['head']}.." in shown
+
+
+def test_an_item_whose_lines_changed_says_so(site):
+    client, world = site
+    toured(client, world)
+    world.push({"libraries/errors.py": "class LibraryNotFound(KeyError):\n    pass\n"})
+    synced(world)
+    _, cache, errors = section(page(client), "step-2").split('class="tour-item"')
+    assert "Changed since" in errors and "Changed since" not in cache
+
+
+def test_new_lines_in_no_step_are_said_with_where_they_are(site):
+    client, world = site
+    toured(client, world)
+    world.push({"libraries/admin.py": "def clear():\n    pass\n"})
+    synced(world)
+    start = section(page(client), "start")
+    assert "No code in its steps has changed. 2 new changed lines are in no step: admin.py 1-2 ." in words(start)
+    assert "is-changed" not in page(client) and "data-update-tour" in start
+
+
+def test_the_dialog_has_the_tours_own_model_and_effort_and_what_reading_it_again_costs(behind):
+    client, world, session, _ = behind
+    long = said("2030-01-01T12:00:00Z", "Written.")
+    long["message"]["usage"] = {"output_tokens": 1000, "cache_read_input_tokens": 305_000}
+    world.note_transcript(session, world.transcripts[session], long)
+    dialog = page(client).split('id="update-tour"')[1].split("</dialog>")[0]
+    assert '<option value="opus" selected>' in dialog and '<option value="xhigh" selected>' in dialog
+    said_of = json.loads(html_text.unescape(re.search(r'data-reading="([^"]*)"', dialog)[1]))
+    assert said_of["opus"] == ["2030-01-01T13:00:00Z", "$2.45"] and said_of["sonnet"] == ["", "$1.22"]
+    assert "It writes the outline and step 2 again. The other step stays as it is, with what you marked and asked there" in words(dialog)
+
+
+def test_an_update_from_the_page_and_back(behind):
+    client, world, session, question = behind
+    client.post("/pr/PR2/tour/ask", data=question, headers=FETCH)
+    world.answered(session)
+    first = marks(page(client), 1)[0]
+    client.post("/pr/PR2/tour/marks", data={"session": session, "step": first, "done": "1"}, headers=FETCH)
+    before = client.get("/pr/PR2/tour/status").json()["version"]
+    assert update(client, session, model="sonnet", effort="low").status_code == 204
+    command = world.launched[-1]["command"]
+    assert command[command.index("--model") + 1] == "sonnet" and "Updating tour" in client.get("/").text
+
+    # Until it is done, the tour is the one there was, to go on with. A question waits, and what is written of it stays.
+    shown = page(client)
+    assert "Claude is updating the tour for the new commits." in shown and "data-updating" in shown and "data-can-ask" in shown
+    assert "data-update-tour" not in shown and "Make it again" not in shown and "Not written" not in shown and 'title="Stop updating the tour.' in shown
+    assert client.post("/pr/PR2/tour/ask", data=question, headers=FETCH).status_code == 409
+    assert client.post("/pr/PR2/tour/marks", data={"session": session, "questions": "1"}, headers=FETCH).status_code == 204
+    world.update_written(session)
+    world.now = "2030-01-01T12:04:00Z"
+    status = client.get("/pr/PR2/tour/status").json()
+    assert status["making"] and status["version"] != before
+
+    world.update_ended(session, at="2030-01-01T12:05:00Z")
+    shown = page(client)
+    assert client.get("/pr/PR2/tour/status").json()["version"] not in (before, status["version"]) and "data-updating" not in shown
+    start = words(section(shown, "start"))
+    assert "Updated just now for new commits. The cache keeps 1,000 libraries, and one can be forgotten." in start
+    assert "1 of 2 done" in start and "Changed since" not in shown and "new commit" not in start.replace("new commits", "")
+    assert "for $2.87, and updated just now with sonnet at low effort, for about" in start and "It covers " + git(world.tree, "rev-parse", "HEAD")[:7] in start
+    step = section(shown, "step-2")
+    assert "What changed: The limit went from 500 to 1,000, and forget is new." in words(step) and 'data-was="2"' in shown
+    assert step.count("tour-fresh") == 2 and "is-fresh" in shown                  # the step's own, and its new item's
+    talk = shown.split('<div class="tour-asked"')[1]
+    assert 'data-n="2"' in talk and "Asked before the tour was updated" in talk and "data-questions" in shown
+
+
+def test_an_update_that_fails_says_so_over_the_tour_there_was(behind):
+    client, world, session, _ = behind
+    head = world.kept_of()["head"]
+    update(client, session)
+    world.update_ended(session, at="2030-01-01T12:05:00Z", text="Usage limit reached", is_error=True, code=1)
+    assert "Update failed" in client.get("/").text
+    shown = page(client)
+    assert "The tour could not be updated, and is as it was. Usage limit reached" in shown and f'data-commit="{head}"' in shown
+    assert "data-update-tour" in shown and "This is as far as it got" not in shown
+    client.post(f"/session/{session}/seen", headers=FETCH)
+    assert "Update failed" not in client.get("/").text and "Usage limit reached" in page(client)
+    # The pull request is where it was: in your turn, as one with a tour.
+    assert "/pr/PR2" in lane(client.get("/").text, "your_turn", "ready")
+
+
+def test_an_update_can_be_stopped_from_the_page(behind):
+    client, world, session, _ = behind
+    update(client, session)
+    assert client.post(f"/session/{session}/stop", headers=FETCH).status_code == 204
+    world.runs[session].code = -15
+    world.manager.tick(transcripts=False)
+    shown = page(client)
+    assert "data-update-tour" in shown and "could not be updated" not in shown and "Changed since" in shown
+
+
+def test_where_only_lines_moved_there_is_no_dialog_and_no_claude(site):
+    client, world = site
+    session, _ = toured(client, world)
+    rebase(world.tree, {"libraries/lookup.py": '"""New at the top."""\n' + LOOKUP})
+    synced(world)
+    start = section(page(client), "start")
+    assert "The pull request was force-pushed after this tour was made. No code in its steps has changed" in words(start)
+    assert 'name="alone" value="1"' in start and "data-update-tour" not in start and "/compare/" in start
+    launched = len(world.launched)
+    assert update(client, session, alone="1").status_code == 204
+    start = section(page(client), "start")
+    assert len(world.launched) == launched and "force-pushed" not in start and "and updated 5m ago without Claude. It covers" in words(start)
+
+
+def test_what_an_update_needs_to_have_the_session_to_itself(tmp_path):
+    world = TourWorld(tmp_path)
+
+    class Terminals:
+        """Every session's terminal is open until it is ended."""
+
+        ended = []
+        has_keyboard = staticmethod(lambda session_id: False)
+
+        def live(self):
+            return frozenset()
+
+        def close(self, session_id):
+            self.ended.append(session_id)
+
+        def unless_open(self, session_id, do):
+            if session_id not in self.ended:
+                return False
+            do()
+            return True
+
+    client, _ = _site(tmp_path, world, terminals=Terminals())
+    session, _ = toured(client, world)
+    world.push(BIGGER)
+    synced(world)
+    refused = update(client, session)
+    assert refused.status_code == 423 and "is open in its terminal" in refused.text and not world.get(session).updating
+    # What the app would do by itself needs nothing of the session. Here it finds that it cannot, and says so.
+    assert update(client, session, alone="1").status_code == 204 and "those change what the tour shows" in world.get(session).error
+    assert update(client, session, end="1").status_code == 204 and world.get(session).updating
+
+
+def test_who_can_update_which_tour(behind):
+    client, world, session, _ = behind
+    assert update(client, "00000000-0000-4000-8000-000000000000").status_code == 409
+    assert client.post("/pr/NONE/tour/update", data={"session": session}, headers=FETCH).status_code == 404
+    refused = update(client, session, effort="utmost")
+    assert refused.status_code == 409 and "Effort must be one of" in refused.text
+    # With the session gone, the tour says why, and there is still a way to make another.
+    del world.transcripts[session]
+    world.manager._transcripts.clear()
+    shown = page(client)
+    assert "so this tour cannot be brought up to date. Make it again to cover the new commits." in words(shown)
+    assert "data-update-tour" not in shown and "Make it again…" in shown and "Changed since" in shown
+
+
+def test_what_an_update_does_can_be_watched(behind):
+    client, world, session, _ = behind
+    update(client, session)
+    (world.config.session_logs_dir / f"{session}.update.jsonl").write_text(json.dumps(said("2030-01-01T12:04:00Z", "Reading what changed.")) + "\n")
+    told = client.get(f"/session/{session}/first-pass").json()
+    assert told["active"] and told["prompt"].startswith("The pull request has new commits") and "Reading what changed." in json.dumps(told["entries"])
+
+
+def test_nothing_of_new_commits_shows_while_a_sensitive_pull_request_is_masked(site):
+    client, world = site
+    finished(client, world, "PR4")
+    world.push(BIGGER)
+    synced(world, "PR4")
+    assert "New commits" not in page(client, "PR4") and "cache.py" not in page(client, "PR4") and world.looked == []
+    client.cookies.set("show_sensitive", "1")
+    assert "Changed since" in page(client, "PR4")

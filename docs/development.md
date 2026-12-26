@@ -18,6 +18,10 @@ calls GitHub, or runs Claude. `review-docket serve` is not a stand-in for it: th
 own data, syncs and has Claude read in the background, and holds your data folder, so it
 will not start while the desktop window is open.
 
+With `--new-commits`, the pull request that has a tour has two commits newer than it. The tour can
+be updated, asked about, and made again there, with a script that stands in for Claude
+(`tests/stand_in_claude.py`), so that costs nothing.
+
 The pictures in the README and in Getting started are of that demo. This takes them again,
 after a change to how the app looks:
 
@@ -64,6 +68,7 @@ checks a pull request's commit messages (`.github/workflows/commitlint.yml`).
 | `claude.py` | Run Claude Code, read its output and transcripts, estimate cost, hand over to the desktop app |
 | `sessions.py` | The list of review sessions, and the manager that starts and watches them |
 | `tour.py` | A guided tour: gather what Claude reads, check what it writes against the pull request, and keep the result |
+| `tour_since.py` | What new commits do to a tour, and the tour brought up to date with them |
 | `source.py` | Source files for a page: which class and function some lines are in, and how code is colored |
 | `pending.py` | Read the review a first pass drafted, and post it to GitHub as a pending review |
 | `usage.py` | The Claude usage meter: read Claude Code's figures, check for fresh ones, and say them |

@@ -563,8 +563,14 @@ def helper_transcripts(transcript: Path) -> list[Path]:
 KEPT_READY = timedelta(hours=1)
 
 
-def going_on_later(path: Path, prices: tuple[tuple[str, Price], ...] = ()) -> tuple[str, float] | None:
-    """When a session last worked, as its transcript says, and about what it costs to have all of it read again."""
+def newest_of(model: str) -> str:
+    """The model that a short name such as "opus" is for, by the prices this app knows. Any other name is as it was."""
+    return next((name for name in BUILT_IN_PRICES if name.startswith(f"claude-{model}-")), model)
+
+
+def going_on_later(path: Path, prices: tuple[tuple[str, Price], ...] = (), *, model: str = "") -> tuple[str, float, str] | None:
+    """When a session last worked, as its transcript says, about what it costs to have all of it read again, and the model
+    that last read it. With `model`, it is what it costs to have that one read it."""
     try:
         size = path.stat().st_size
         entries = list(_entries(_read(path, max(size - TAIL_BYTES * 4, 0), TAIL_BYTES * 4)))
@@ -574,12 +580,13 @@ def going_on_later(path: Path, prices: tuple[tuple[str, Price], ...] = ()) -> tu
         message = entry.get("message")
         if entry.get("type") != "assistant" or entry.get("isSidechain") or not isinstance(message, dict) or not isinstance(message.get("usage"), dict):
             continue
-        used, model = message["usage"], str(message.get("model") or "")
+        used, last = message["usage"], str(message.get("model") or "")
+        reader = newest_of(model) if model else last
         held = sum(used.get(part) or 0 for part in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens"))
         usage = Usage()
-        usage.add(model, {"cache_creation_input_tokens": held, "cache_creation": {"ephemeral_1h_input_tokens": held}})
-        cost = estimate_cost({model: usage}, prices).usd
-        return (str(entry.get("timestamp") or ""), cost) if cost else None
+        usage.add(reader, {"cache_creation_input_tokens": held, "cache_creation": {"ephemeral_1h_input_tokens": held}})
+        cost = estimate_cost({reader: usage}, prices).usd
+        return (str(entry.get("timestamp") or ""), cost, _base_model(last)) if cost else None
     return None
 
 

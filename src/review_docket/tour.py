@@ -18,6 +18,8 @@ A tour that is being made is in a folder of its session's own, under `tours/` in
 what it reads is in `material/`, and `tour/` is the one place it may write. A finished one is kept beside your notes on
 the pull request, in `pr-<number>-tour/`, under the same rules as they are: a sensitive pull request's never leaves
 this machine.
+
+A tour is of one commit. What newer ones do to it, and how it is brought up to date with them, is in tour_since.py.
 """
 
 from __future__ import annotations
@@ -110,7 +112,7 @@ class Change:
         }
 
     def save(self, path: Path) -> None:
-        _write(path, {
+        write_json(path, {
             "base": self.base, "head": self.head, "commits": self.commits, "threads": self.threads, "comments": self.comments, "where": self.where,
             "files": [[file.path, file.old_path, file.generated, file.rows] for file in self.files.values()],
         })
@@ -199,11 +201,22 @@ def read_change(
     """What the pull request checked out in `tree` changes, against where it left the branch it targets."""
     head = ask_git(tree, "rev-parse", "HEAD").strip()
     base = ask_git(tree, "merge-base", f"refs/remotes/origin/{base_ref}", head).strip()
-    files = {}
-    for path, file in _diff(tree, base, head).items():
-        files[path] = FileChange(path, file.old_path, file.rows, _is_generated(tree, path))
+    change = change_between(tree, base, head)
+    return checked_size(replace(change, threads=tuple(threads), comments=tuple(comments), where=tuple(where)))
+
+
+def change_between(tree: Path, base: str, head: str) -> Change:
+    """What a pull request changes, by its newest commit and the one where it left the branch it targets, from any clone
+    that has both."""
+    files = {
+        path: replace(file, generated=_is_generated(tree, head, file)) for path, file in diff_of(tree, base, head).items()
+    }
     log = ask_git(tree, "log", "--no-merges", "--abbrev=10", "--format=%h", f"--max-count={MOST_COMMITS}", f"{base}..{head}")
-    change = Change(base, head, files, tuple(reversed(log.split())), tuple(threads), tuple(comments), tuple(where))
+    return Change(base, head, files, tuple(reversed(log.split())))
+
+
+def checked_size(change: Change) -> Change:
+    """The change, if a tour can be made of it. TourError if there is nothing in it to tour, or far too much."""
     count = len(change.lines())
     if not count:
         raise TourError("There is nothing to tour: the pull request changes no lines, or only files that tools write.")
@@ -212,7 +225,7 @@ def read_change(
     return change
 
 
-def _diff(tree: Path, base: str, head: str, *paths: str, around: int = 3) -> dict[str, FileChange]:
+def diff_of(tree: Path, base: str, head: str, *paths: str, around: int = 3) -> dict[str, FileChange]:
     """What changed between two commits, with this many lines around each change. Spelled out, since your own git
     configuration can change how each of these comes out."""
     return parse_diff(ask_git(
@@ -247,25 +260,23 @@ class Files:
     def rows(self, path: str) -> list[tuple] | None:
         """A file whole, with the lines the pull request removed among those it has now, each (kind, old line, new line,
         text). None if there is no such file."""
-        changed = _diff(self.tree, self.base, self.head, *dict.fromkeys((self.before(path), path)), around=10_000_000).get(path)
+        changed = diff_of(self.tree, self.base, self.head, *dict.fromkeys((self.before(path), path)), around=10_000_000).get(path)
         if changed and (rows := [row for row in changed.rows if row[0] != "@"]):
             return rows
         text = self.text(path)
         return None if text is None else [(" ", number, number, _cut(line)) for number, line in enumerate(sources_of.lines_of(text), 1)]
 
 
-def _is_generated(tree: Path, path: str) -> bool:
-    if any(fnmatch.fnmatchcase(path.rsplit("/", 1)[-1], pattern) for pattern in GENERATED):
+def _is_generated(tree: Path, head: str, file: FileChange) -> bool:
+    if any(fnmatch.fnmatchcase(file.path.rsplit("/", 1)[-1], pattern) for pattern in GENERATED):
         return True
-    # A tool that writes a file often says so at its top. Read only as a plain file: a link could lead anywhere.
-    file = tree / path
+    if not file.rows:
+        return False                      # a picture, say, or a file that only changed its name
+    # A tool that writes a file often says so at its top.
     try:
-        if file.is_symlink() or not file.is_file():
-            return False
-        with file.open("rb") as opened:
-            return SAYS_GENERATED.search(opened.read(600).decode("utf-8", errors="replace")) is not None
-    except OSError:
-        return False
+        return SAYS_GENERATED.search(sources_of.text_at(tree, head, file.path)[:600]) is not None
+    except CheckoutError:
+        return False                      # the pull request removes it
 
 
 # ------------------------------------------------------ what Claude is given
@@ -299,9 +310,14 @@ def fetch_conversation(client, pr_id: str) -> dict:
 
 class Talk:
     """What people have said on a pull request, bots left out: those GitHub marks as bots, and those your configuration
-    names. Claude is given all of it numbered, so that what a tour rests on can be found again."""
+    names. Claude is given all of it numbered, so that what a tour rests on can be found again.
 
-    def __init__(self, found: dict, bots: Iterable[str] = ()) -> None:
+    `before` is a tour that is kept, when this is to bring it up to date. What it knew keeps the number it had there, since
+    the steps that stay as they are go by those, as does Claude, which remembers them. What is new comes after, and what is
+    gone from GitHub leaves its number empty.
+    """
+
+    def __init__(self, found: dict, bots: Iterable[str] = (), *, before: dict | None = None) -> None:
         self._bots = {name.lower() for name in bots}
         self.title, self.body, self.author = found["title"], found["body"] or "(no description)", self._who(found)
         comments = [(node["createdAt"], "", node) for node in self._people(found["comments"]["nodes"])]
@@ -309,8 +325,14 @@ class Talk:
             (node["submittedAt"] or "", f", reviewed ({node['state'].lower().replace('_', ' ')})", node)
             for node in self._people(found["reviews"]["nodes"]) if node["body"] and node["state"] != "PENDING"
         ]
-        self.comments = sorted(comments, key=lambda each: each[0])
-        self.threads = [thread for thread in found["reviewThreads"]["nodes"] if self._people(thread["comments"]["nodes"])]
+        before = before or {}
+        self._were = {part: [tuple(each) for each in before.get(part) or ()] for part in ("threads", "comments")}
+        self._where = list(before.get("where") or ())
+        self.comments = _in_place(self._were["comments"], sorted(comments, key=lambda each: each[0]), lambda each: [each[2].get("url")])
+        self.threads = _in_place(
+            self._were["threads"], [thread for thread in found["reviewThreads"]["nodes"] if self._people(thread["comments"]["nodes"])],
+            lambda thread: [node.get("url") for node in thread["comments"]["nodes"]],
+        )
 
     def _people(self, nodes: Iterable[dict]) -> list[dict]:
         def is_bot(node: dict) -> bool:
@@ -325,25 +347,58 @@ class Talk:
 
     def places(self) -> dict[str, list]:
         """Where each thread and comment is, and whose: for the links of a tour. See Change."""
-        first = [self._people(thread["comments"]["nodes"])[0] for thread in self.threads]
+        first = [self._people(thread["comments"]["nodes"])[0] if thread else None for thread in self.threads]
+        were = dict(enumerate(self._where))
+
+        def whose(part: str, nodes: list[dict | None]) -> list[tuple[str, str]]:
+            return [(node.get("url") or "", self._who(node)) if node else self._were[part][at] for at, node in enumerate(nodes)]
+
         return {
             # One whose lines have changed since has no line now, only the file.
-            "where": [" ".join([PurePosixPath(thread["path"]).name, *([str(thread["line"])] if thread["line"] else [])]) for thread in self.threads],
-            "threads": [(node.get("url") or "", self._who(node)) for node in first],
-            "comments": [(node.get("url") or "", self._who(node)) for _, _, node in self.comments],
+            "where": [
+                " ".join([PurePosixPath(thread["path"]).name, *([str(thread["line"])] if thread["line"] else [])]) if thread else were.get(at, "")
+                for at, thread in enumerate(self.threads)
+            ],
+            "threads": whose("threads", first),
+            "comments": whose("comments", [each[2] if each else None for each in self.comments]),
         }
+
+    def new(self) -> dict[str, list[int]]:
+        """The numbers of the threads and the comments that the tour before did not know."""
+        return {part: list(range(len(self._were[part]) + 1, len(getattr(self, part)) + 1)) for part in ("threads", "comments")}
 
     def text(self) -> str:
         parts = [f"# {self.title}\n\nBy @{self.author}\n\n{self.body}\n", "# Conversation\n"]
-        for number, (at, how, node) in enumerate(self.comments, start=1):
+        for number, comment in enumerate(self.comments, start=1):
+            if comment is None:
+                parts.append(f"## Comment {number}: it is no longer on the pull request\n")
+                continue
+            at, how, node = comment
             parts.append(f"## Comment {number}: @{self._who(node)}, {at[:10]}{how}\n\n{node['body']}\n")
         parts.append("# Review threads\n")
         for number, thread in enumerate(self.threads, start=1):
+            if thread is None:
+                parts.append(f"## Thread {number}: it is no longer on the pull request\n")
+                continue
             line = thread["line"] or thread["originalLine"]
             where = f"{thread['path']}{f' line {line}' if line else ''} ({'resolved' if thread['isResolved'] else 'open'})"
             parts.append(f"## Thread {number}: {where}\n")
             parts += [f"@{self._who(node)}: {node['body']}\n" for node in self._people(thread["comments"]["nodes"])]
         return "\n".join(parts)
+
+
+def _in_place(were: list[tuple[str, str]], found: list, addresses) -> list:
+    """What was found, with each that was known before in the place it had, None where one is gone, and the rest after."""
+    places: list = [None] * len(were)
+    left = []
+    for each in found:
+        known = set(filter(None, addresses(each)))
+        at = next((at for at, (address, _) in enumerate(were) if places[at] is None and address in known), None)
+        if at is None:
+            left.append(each)
+        else:
+            places[at] = each
+    return places + left
 
 
 def write_material(folder: Path, tree: Path, change: Change, talk: Talk) -> None:
@@ -503,6 +558,9 @@ Rules for the answer:
 MOVED = """ The
 repository has been taken to other commits since the tour was made, which was at {head}. Answer for that commit:
 material/diff.txt is still of it."""
+CARRIED = """ The
+tour has been brought up to date since with newer commits that only moved its lines, so it is of commit {head} now, and so
+is material/diff.txt. Go by the line numbers it has."""
 GONE = """ The
 repository is no longer in the folder it was in. Go by what is in material/."""
 
@@ -564,41 +622,47 @@ class Checker:
 
     # ................................................... the outline
 
-    def outline(self, raw) -> tuple[dict | None, list[str]]:
-        """An outline as the page shows it, and what in it does not hold. None if it cannot be used at all."""
+    def outline(self, raw, held: dict[int, set] | None = None) -> tuple[dict | None, list[str]]:
+        """An outline as the page shows it, and what in it does not hold. None if it cannot be used at all.
+
+        `held` has the lines of the steps for which that is settled, by their number, whatever the outline says of them.
+        """
         if not isinstance(raw, dict) or not isinstance(raw.get("steps"), list) or not raw["steps"]:
             return None, ['it should be an object with a "summary", a "map" and a list of "steps"']
         if len(raw["steps"]) > MOST_STEPS:
             return None, [f"it has {len(raw['steps'])} steps, and {MOST_STEPS} is the most"]
         problems: list[str] = []
-        taken: set[tuple[str, str, int]] = set()
+        held = held or {}
+        taken: set[tuple[str, str, int]] = set().union(*held.values())
         steps = []
         for number, step in enumerate(raw["steps"], start=1):
-            if not isinstance(step, dict) or step.get("n") != number or not _words(step.get("title"), 200):
+            if not isinstance(step, dict) or step.get("n") != number or not in_a_line(step.get("title"), 200):
                 return None, [f'step {number} in "steps" needs "n": {number} and a "title"']
-            covered = self._covered(step.get("covers"), f"step {number}", problems) - taken
+            covered = held[number] if number in held else self._covered(step.get("covers"), f"step {number}", problems) - taken
             taken |= covered
             tag = step.get("tag") if step.get("tag") in TAGS else ""
             paths = {path for path, _, _ in covered}
             steps.append({
-                "n": number, "title": _words(step["title"], 200), "why_here": _words(step.get("why_here"), 400), "tag": tag,
+                "n": number, "title": in_a_line(step["title"], 200), "why_here": in_a_line(step.get("why_here"), 400), "tag": tag,
                 "added": sum(side == "new" for _, side, _ in covered), "removed": sum(side == "old" for _, side, _ in covered),
                 "files": list(dict.fromkeys(path.rsplit("/", 1)[-1] for path in self.change.files if path in paths)),
-                "covers": _ranges(covered), "mark": self._mark(covered),
+                "covers": ranges_of(covered), "mark": self._mark(covered),
             })
         left_out = []
         for item in raw.get("left_out") if isinstance(raw.get("left_out"), list) else []:
             covered = self._covered([item], '"left_out"', problems) - taken
             taken |= covered
             if covered:
-                left_out.append({"path": item["path"], "count": len(covered), "reason": _words(item.get("reason"), 200)})
-        missed = _ranges(self._changed - taken)
+                left_out.append({
+                    "path": item["path"], "count": len(covered), "reason": in_a_line(item.get("reason"), 200), "lines": ranges_of(covered),
+                })
+        missed = ranges_of(self._changed - taken)
         for item in missed:
             problems.append(
-                f'no step covers, and "left_out" does not list, {_place(item)} ({"removed" if item["side"] == "old" else "added"} lines)'
+                f'no step covers, and "left_out" does not list, {place_said(item)} ({"removed" if item["side"] == "old" else "added"} lines)'
             )
         return {
-            "summary": _prose(raw.get("summary"), 2_000), "order_why": _words(raw.get("order_why"), 600), "steps": steps,
+            "summary": _prose(raw.get("summary"), 2_000), "order_why": in_a_line(raw.get("order_why"), 600), "steps": steps,
             "map": self._map(raw.get("map"), len(steps), problems), "left_out": left_out, "missed": missed,
             "total": len(self._changed), "generated": [file.path for file in self.change.files.values() if file.generated],
         }, problems
@@ -630,31 +694,31 @@ class Checker:
             return fail("is too large to draw: give it at most eight nodes and eight arrows")
         groups, nodes, edges = [], [], []
         for group in raw["groups"]:
-            if not isinstance(group, dict) or not _words(group.get("id"), 60):
+            if not isinstance(group, dict) or not in_a_line(group.get("id"), 60):
                 return fail('has a group with no "id"')
-            groups.append({"id": _words(group["id"], 60), "label": _words(group.get("label"), 60)})
+            groups.append({"id": in_a_line(group["id"], 60), "label": in_a_line(group.get("label"), 60)})
         known = {group["id"] for group in groups}
         for node in raw["nodes"]:
-            if not isinstance(node, dict) or not _words(node.get("id"), 60) or not _words(node.get("label"), 60):
+            if not isinstance(node, dict) or not in_a_line(node.get("id"), 60) or not in_a_line(node.get("label"), 60):
                 return fail('has a node with no "id" or no "label"')
-            if _words(node.get("group"), 60) not in known:
+            if in_a_line(node.get("group"), 60) not in known:
                 return fail(f"puts {_quoted(node.get('label'))} in a group it does not have")
             step = node.get("step")
             if not _is_number(step) or not 1 <= step <= steps:
                 return fail(f'gives {_quoted(node.get("label"))} a "step" that the tour does not have')
             nodes.append({
-                "id": _words(node["id"], 60), "group": _words(node["group"], 60), "label": _words(node["label"], 60),
-                "note": _words(node.get("note"), 90), "step": step,
+                "id": in_a_line(node["id"], 60), "group": in_a_line(node["group"], 60), "label": in_a_line(node["label"], 60),
+                "note": in_a_line(node.get("note"), 90), "step": step,
             })
         known = {node["id"] for node in nodes}
         if len(known) < len(nodes) or not nodes:
             return fail("has two nodes with one id, or none")
         for edge in raw["edges"]:
-            ends = (_words(edge.get("from"), 60), _words(edge.get("to"), 60)) if isinstance(edge, dict) else ("", "")
+            ends = (in_a_line(edge.get("from"), 60), in_a_line(edge.get("to"), 60)) if isinstance(edge, dict) else ("", "")
             if ends[0] not in known or ends[1] not in known:
                 return fail(f"has an arrow to or from a node it does not have: {_quoted(edge)}")
             if ends[0] != ends[1]:
-                edges.append({"from": ends[0], "to": ends[1], "label": _words(edge.get("label"), 60)})
+                edges.append({"from": ends[0], "to": ends[1], "label": in_a_line(edge.get("label"), 60)})
         return {"groups": groups, "nodes": nodes, "edges": edges}
 
     # ......................................................... a step
@@ -673,8 +737,8 @@ class Checker:
                 continue
             place["end"] = min(place["end"], place["start"] + LONGEST_PLACE - 1)
             at[index] = len(places)
-            place["rows"] = self._rows(place, lines)
-            places.append({**place, "note": _words(item.get("note"), 600), "within": within(place, "\n".join(lines))})
+            place["rows"] = self.rows(place, lines)
+            places.append({**place, "note": in_a_line(item.get("note"), 600), "within": within(place, "\n".join(lines))})
         if not places:
             problems.append('it shows no lines: give it at least one of "places"')
 
@@ -686,8 +750,8 @@ class Checker:
 
         whys = []
         for item in raw.get("whys") if isinstance(raw.get("whys"), list) else []:
-            if isinstance(item, dict) and _words(item.get("question"), 400) and _prose(item.get("answer"), 3_000):
-                question = _words(item["question"], 400)
+            if isinstance(item, dict) and in_a_line(item.get("question"), 400) and _prose(item.get("answer"), 3_000):
+                question = in_a_line(item["question"], 400)
                 whys.append({
                     "question": question, "answer": _prose(item["answer"], 3_000), "place": under(item, f"the why {_quoted(question)}"),
                     "sources": self._sources(item.get("sources"), problems),
@@ -699,6 +763,8 @@ class Checker:
         return {
             "n": number, "explain": _prose(raw["explain"], 6_000), "sources": self._sources(raw.get("sources"), problems),
             "places": places, "whys": whys, "asks": asks, "diagram": _diagram(raw.get("diagram"), problems),
+            # What new commits did here, for a step written again to bring its tour up to date: see tour_since.py.
+            **({"changed": changed} if (changed := in_a_line(raw.get("changed"), 600)) else {}),
         }, problems
 
     def _range(self, item) -> dict | None:
@@ -709,7 +775,7 @@ class Checker:
             return None
         return {"path": path, "side": side, "start": start, "end": end}
 
-    def _rows(self, place: dict, lines: list[str]) -> list:
+    def rows(self, place: dict, lines: list[str]) -> list:
         """The lines a place shows, each (kind, old line, new line, text).
 
         Where the diff shows all of them, they are the diff's, with the lines removed among them. Otherwise they are the
@@ -789,20 +855,20 @@ def _diagram(raw, problems: list[str]) -> dict | None:
         return None
     rows = []
     for row in raw.get("rows") if isinstance(raw, dict) and isinstance(raw.get("rows"), list) else []:
-        boxes = [_words(box, 160) for box in row["boxes"]] if isinstance(row, dict) and isinstance(row.get("boxes"), list) else []
+        boxes = [in_a_line(box, 160) for box in row["boxes"]] if isinstance(row, dict) and isinstance(row.get("boxes"), list) else []
         if 2 <= len(boxes) <= 7 and all(boxes):
-            rows.append({"label": _words(row.get("label"), 160), "boxes": boxes, "end": row.get("end") if row.get("end") in ("good", "bad") else ""})
+            rows.append({"label": in_a_line(row.get("label"), 160), "boxes": boxes, "end": row.get("end") if row.get("end") in ("good", "bad") else ""})
     if not rows or len(rows) > 3:
         problems.append('its "diagram" should have one or two "rows", each with three to five "boxes"')
         return None
-    return {"title": _words(raw.get("title"), 200), "rows": rows}
+    return {"title": in_a_line(raw.get("title"), 200), "rows": rows}
 
 
 def _is_number(value) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
-def _words(value, most: int) -> str:
+def in_a_line(value, most: int) -> str:
     """Text for one line of a page."""
     return _cut(" ".join(_CONTROL.sub(" ", value).split()), most) if isinstance(value, str) else ""
 
@@ -811,13 +877,13 @@ def _prose(value, most: int) -> str:
     """Text in paragraphs, which blank lines part."""
     if not isinstance(value, str):
         return ""
-    paragraphs = (_words(part, most) for part in re.split(r"\n\s*\n", value.replace("\r\n", "\n")))
+    paragraphs = (in_a_line(part, most) for part in re.split(r"\n\s*\n", value.replace("\r\n", "\n")))
     return _cut("\n\n".join(filter(None, paragraphs)), most)
 
 
 def _spoken(value: str, most: int) -> str:
     """Text in paragraphs whose own line breaks are kept: what Claude says in a conversation, which is not written to a form."""
-    paragraphs = ("\n".join(filter(None, (_words(line, most) for line in part.split("\n")))) for part in re.split(r"\n\s*\n", value.replace("\r\n", "\n")))
+    paragraphs = ("\n".join(filter(None, (in_a_line(line, most) for line in part.split("\n")))) for part in re.split(r"\n\s*\n", value.replace("\r\n", "\n")))
     return "\n\n".join(filter(None, paragraphs))[:most]
 
 
@@ -825,7 +891,7 @@ def _quoted(value) -> str:
     return _cut(json.dumps(value, ensure_ascii=False), 200)
 
 
-def _ranges(lines: Iterable[tuple[str, str, int]]) -> list[dict]:
+def ranges_of(lines: Iterable[tuple[str, str, int]]) -> list[dict]:
     """Lines as ranges, in order."""
     ranges: list[dict] = []
     for path, side, line in sorted(lines):
@@ -837,8 +903,12 @@ def _ranges(lines: Iterable[tuple[str, str, int]]) -> list[dict]:
     return ranges
 
 
-def _place(item: dict) -> str:
-    return f"{item['path']}:{item['start']}" + (f"-{item['end']}" if item["end"] > item["start"] else "")
+def place_said(item: dict) -> str:
+    return f"{item['path']}:{numbers_said(item)}"
+
+
+def numbers_said(item: dict) -> str:
+    return f"{item['start']}-{item['end']}" if item["end"] > item["start"] else str(item["start"])
 
 
 # ------------------------------------------------------------ as it is made
@@ -862,6 +932,7 @@ class Working:
 
     def __init__(self, folder: Path) -> None:
         self.folder = folder
+        self.where = "tour"                       # in it, what Claude writes, as Claude is told of it
         self.change_path = folder.with_name(folder.name + ".change.json")     # beside it, where Claude does not look
         self._checker: Checker | None = None
         self._seen: dict[Path, tuple[tuple[int, int], tuple]] = {}
@@ -869,7 +940,7 @@ class Working:
 
     @property
     def written(self) -> Path:
-        return self.folder / "tour"
+        return self.folder / self.where
 
     def prepare(self, tree: Path, base_ref: str, found: dict, *, bots: Iterable[str] = ()) -> Change:
         """Gather what Claude is to read, and make the place it is to write in. `found` is fetch_conversation's."""
@@ -908,11 +979,13 @@ class Working:
                 self._checker = Checker(tree, Change.load(self.change_path))
             draft.outline = self._checked("outline.json", self._checker.outline, draft)
             for step in draft.outline["steps"] if draft.outline else ():
-                number = step["n"]
-                found = self._checked(f"step-{number}.json", lambda raw, number=number: self._checker.step(raw, number), draft)
+                found = self._step(step["n"], draft)
                 if found is not None:
-                    draft.steps[number] = found
+                    draft.steps[step["n"]] = found
             return draft
+
+    def _step(self, number: int, draft: Draft) -> dict | None:
+        return self._checked(f"step-{number}.json", lambda raw: self._checker.step(raw, number), draft)
 
     def _checked(self, name: str, check, draft: Draft):
         path = self.written / name
@@ -925,18 +998,18 @@ class Working:
             self._seen[path] = (stamp, _read_and(check, path, about.st_size))
         found, problems = self._seen[path][1]
         if problems:
-            draft.problems[f"tour/{name}"] = problems
+            draft.problems[f"{self.where}/{name}"] = problems
         return found
 
     def to_repair(self, draft: Draft) -> str:
         """What to tell Claude does not hold in the tour it says is written, or "" if all of it does."""
         problems = dict(draft.problems)
         if draft.outline is None:
-            problems.setdefault("tour/outline.json", ["it is missing"])
+            problems.setdefault(f"{self.where}/outline.json", ["it is missing"])
         else:
             for step in draft.outline["steps"]:
                 if step["n"] not in draft.steps:
-                    problems.setdefault(f"tour/step-{step['n']}.json", ["it is missing"])
+                    problems.setdefault(f"{self.where}/step-{step['n']}.json", ["it is missing"])
         if not problems:
             return ""
         return REPAIR.format(problems="\n".join(f"- {name}: {'; '.join(said[:12])}." for name, said in problems.items()))
@@ -959,12 +1032,12 @@ def _read_and(check, path: Path, size: int) -> tuple:
 class Marks:
     """What you have done with a tour: the items you are done with, those you closed, and whether questions for the author show."""
 
-    done: frozenset[str] = frozenset()        # items, by what they say: see _item_mark
+    done: frozenset[str] = frozenset()        # items, by what they say: see item_mark
     # Steps you are done with that have no items, by what their lines said: see Checker._mark. And steps marked as read
     # by the versions of the app that marked nothing smaller, which were done as a whole.
     read: frozenset[str] = frozenset()
     questions: bool = False
-    # The items of steps you have closed, by what they say (see _item_mark), and those of them you closed with the
+    # The items of steps you have closed, by what they say (see item_mark), and those of them you closed with the
     # questions on show. The questions on show open an item that has one, since it would not be seen otherwise, but not
     # one you have closed since: you have seen it.
     closed: frozenset[str] = frozenset()
@@ -995,7 +1068,7 @@ def as_kept(about: dict, change: Change, draft: Draft) -> dict:
 def keep(folder: Path, about: dict, change: Change, draft: Draft) -> dict:
     """Keep a tour beside your notes, with the lines it shows."""
     kept = as_kept(about, change, draft)
-    _write(folder / "tour.json", kept)
+    write_json(folder / "tour.json", kept)
     return kept
 
 
@@ -1041,15 +1114,37 @@ def marks(folder: Path, session: str) -> Marks:
     return Marks()
 
 
-_marking = threading.Lock()
+marking = threading.Lock()              # held while what you did with a tour, or asked about it, is changed
 
 
 def items_of(kept: dict, step: str) -> list[str]:
     """The marks of the items of a step of a kept tour: what there is in it to be done with."""
     return [
-        _place_mark(place) for about, written in zip(kept["outline"]["steps"], kept["steps"], strict=True)
+        place_mark(place) for about, written in zip(kept["outline"]["steps"], kept["steps"], strict=True)
         if about["mark"] == step and written for place in written["places"]
     ]
+
+
+def is_done(kept: dict, n: int, marked: Marks) -> bool:
+    """Whether you are done with a step of a kept tour: with all its items, or, if it has none, with the step."""
+    mark, step = kept["outline"]["steps"][n - 1]["mark"], kept["steps"][n - 1]
+    return all(marked.is_done(mark, place_mark(place)) for place in step["places"]) if step and step["places"] else mark in marked.read
+
+
+def fresh_steps(kept: dict, marked: Marks) -> list[dict]:
+    """The steps that the last update wrote, for as long as that is news: until you are done with them, or, for one you were
+    done with before it, until you have looked at it. Each with its number, whether it is "New" or "Updated", and what to
+    note as opened once you have."""
+    update, found = kept.get("update") or {}, []
+    for about, step in zip(kept["outline"]["steps"], kept["steps"], strict=True):
+        n = about["n"]
+        if step is None or n not in (*update.get("again", ()), *update.get("new", ())):
+            continue
+        news = item_mark("news", about["mark"], step.get("changed") or "")
+        had = n in update.get("done", ())
+        if news not in marked.opened if had else not is_done(kept, n, marked):
+            found.append({"n": n, "how": "New" if n in update.get("new", ()) else "Updated", "news": news if had else ""})
+    return found
 
 
 def set_marks(
@@ -1062,7 +1157,7 @@ def set_marks(
     `items` are all of the step's (see items_of). An item you are done with closes, and one you are not done with after
     all opens again. What is closed until you open it, as Claude's own questions are, is noted with `opened`.
     """
-    with _marking:
+    with marking:
         was = marks(folder, session)
         now = was
         if step is not None and done is not None:
@@ -1082,11 +1177,16 @@ def set_marks(
             )
         if questions is not None:
             now = replace(now, questions=questions, settled=frozenset())
-        _write(folder / "marks.json", {
-            "session": session, "questions": now.questions,
-            **{part: sorted(getattr(now, part)) for part in ("done", "read", "closed", "settled", "opened")},
-        })
+        write_marks(folder, session, now)
         return now
+
+
+def write_marks(folder: Path, session: str, now: Marks) -> None:
+    """Hold `marking` meanwhile, and since you read them."""
+    write_json(folder / "marks.json", {
+        "session": session, "questions": now.questions,
+        **{part: sorted(getattr(now, part)) for part in ("done", "read", "closed", "settled", "opened")},
+    })
 
 
 # What is kept of what a question is about, for its place in the tour.
@@ -1107,22 +1207,27 @@ def asked(folder: Path, session: str) -> list[dict]:
 
 def keep_asked(folder: Path, session: str, entry: dict) -> None:
     """Keep a question and its answer. One asked again takes the place it had."""
-    with _marking:
+    with marking:
         entries = asked(folder, session)
         ids = [each.get("id") for each in entries]
         if entry["id"] in ids:
             entries[ids.index(entry["id"])] = entry
         else:
             entries.append(entry)
-        _write(folder / "asked.json", {"session": session, "asked": entries})
+        write_asked(folder, session, entries)
+
+
+def write_asked(folder: Path, session: str, entries: list[dict]) -> None:
+    """Hold `marking` meanwhile, and since you read them."""
+    write_json(folder / "asked.json", {"session": session, "asked": entries})
 
 
 def drop_asked(folder: Path, session: str, question: str) -> None:
     """Take a question and its answer out of a tour. The session it was asked in still has both."""
-    with _marking:
+    with marking:
         entries = asked(folder, session)
         if any(entry.get("id") == question for entry in entries):
-            _write(folder / "asked.json", {"session": session, "asked": [entry for entry in entries if entry.get("id") != question]})
+            write_asked(folder, session, [entry for entry in entries if entry.get("id") != question])
 
 
 def asked_stamp(folder: Path) -> str:
@@ -1146,24 +1251,24 @@ def asked_about(kept: dict, step: str, item: str | None = None, first: int = 0, 
         found = {"n": about["n"], "title": str(about["title"]).replace("`", ""), "step": step, "item": None, "first": 0, "last": 0,
                  "path": "", "words": "", "rows": [], "why": None}
         if why is not None:
-            asked = next((each for each in written["whys"] if _why_mark(each) == why), None)
+            asked = next((each for each in written["whys"] if why_mark(each) == why), None)
             if asked is None:
                 return None
             found.update(why=why, asked=asked["question"], answered=asked["answer"])
             if asked["place"] is None:
                 return found
             place = written["places"][asked["place"]]
-            item, first, last = _place_mark(place), 0, len(place["rows"]) - 1
+            item, first, last = place_mark(place), 0, len(place["rows"]) - 1
         if item is None:
             return found
         for place in written["places"]:
-            if _place_mark(place) == item and 0 <= first <= last < len(place["rows"]):
+            if place_mark(place) == item and 0 <= first <= last < len(place["rows"]):
                 rows = place["rows"][first: last + 1]
-                return {**found, "item": item, "first": first, "last": last, "path": str(place["path"]), "words": _lines_said(rows), "rows": rows}
+                return {**found, "item": item, "first": first, "last": last, "path": str(place["path"]), "words": lines_said(rows), "rows": rows}
     return None
 
 
-def _lines_said(rows: list) -> str:
+def lines_said(rows: list) -> str:
     """'line 12', 'lines 12 to 15', or, where the pull request removed all of them, 'removed lines 12 to 15'."""
     now = [row[2] for row in rows if row[2] is not None]
     lines = now or [row[1] for row in rows if row[1] is not None]
@@ -1171,7 +1276,7 @@ def _lines_said(rows: list) -> str:
     return said if now or not any(row[0] == "-" for row in rows) else f"removed {said}"
 
 
-def _write(path: Path, value) -> None:
+def write_json(path: Path, value) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f".{path.name}.tmp")
     temporary.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
@@ -1227,7 +1332,7 @@ def _side(row) -> str:
 def whole_file(kept: dict, item: str, files: Files, *, repo: str) -> dict | None:
     """The file that an item of a tour shows lines of, whole, for its page: what the pull request changed in it, and which
     of its rows the item shows. None if the tour has no such item, or the file is not there. ValueError if it is too long."""
-    place = next((place for step in kept["steps"] if step for place in step["places"] if _place_mark(place) == item), None)
+    place = next((place for step in kept["steps"] if step for place in step["places"] if place_mark(place) == item), None)
     rows = files.rows(place["path"]) if place else None
     if not rows:
         return None
@@ -1252,7 +1357,7 @@ def whole_file(kept: dict, item: str, files: Files, *, repo: str) -> dict | None
     commit = files.base if place["side"] == "old" else files.head
     name = files.before(path) if place["side"] == "old" else path
     return {
-        "path": path, "words": _lines_said([rows[index] for index in here]) if here else "", "first": here[0] if here else 0, "last": here[-1] if here else 0,
+        "path": path, "words": lines_said([rows[index] for index in here]) if here else "", "first": here[0] if here else 0, "last": here[-1] if here else 0,
         "of": len(lines), "added": sum(row[0] == "+" for row in rows), "removed": sum(row[0] == "-" for row in rows),
         "changes": changes, "scopes": held, "is_new": all(row[0] == "+" for row in rows),
         "href": f"https://github.com/{repo}/blob/{commit}/{quote(name)}#L{int(place['start'])}-L{int(place['end'])}" if REPO_NAME.fullmatch(repo) else None,
@@ -1273,19 +1378,21 @@ def shown(kept: dict, marked: Marks, *, repo: str, number: int, files: Files | N
     TypeError or ValueError for a kept file that is not as this app wrote it.
     """
     outline, head = kept["outline"], str(kept["head"])
+    update = kept.get("update") or {}            # what brought it up to date last, if anything has: see tour_since.keep
+    written, fresh = {*update.get("again", ()), *update.get("new", ())}, {step["n"]: step for step in fresh_steps(kept, marked)}
 
     def sources(found: list) -> list[dict]:
         return _linked(kept, found, repo, number)
 
     def why(item: dict) -> dict:
-        mark = _why_mark(item)
+        mark = why_mark(item)
         return {
             "question": in_words(item["question"]), "answer": paragraphs(item["answer"]), "sources": sources(item["sources"]),
             "mark": mark, "open": mark in marked.opened,
         }
 
     def ask(item: dict) -> dict:
-        mark = _item_mark("ask", item["text"])
+        mark = item_mark("ask", item["text"])
         return {"parts": paragraphs(item["text"]), "mark": mark, "open": mark not in marked.closed}
 
     steps = []
@@ -1295,6 +1402,9 @@ def shown(kept: dict, marked: Marks, *, repo: str, number: int, files: Files | N
         view = {
             "n": int(about["n"]), "title": in_words(about["title"]), "plain": str(about["title"]).replace("`", ""), "why_here": in_words(about["why_here"]),
             "tag": about["tag"], "mark": str(about["mark"]), "done": about["mark"] in marked.read, "ready": step is not None, "related": [],
+            "fresh": fresh[about["n"]]["how"] if about["n"] in fresh else "", "news": fresh[about["n"]]["news"] if about["n"] in fresh else "",
+            "was": (update.get("was") or {}).get(str(about["n"]), ""),
+            "changed": in_words(step["changed"]) if step and step.get("changed") and about["n"] in written else "",
             "size": " ".join(filter(None, (f"+{added:,}" if added else "", f"−{removed:,}" if removed else ""))),
             "files": ", ".join(names) if len(names) < 4 else f"{len(names)} files", "all_files": ", ".join(names), "asks": 0,
         }
@@ -1303,13 +1413,14 @@ def shown(kept: dict, marked: Marks, *, repo: str, number: int, files: Files | N
             for index, place in enumerate(step["places"]):
                 start, end = int(place["start"]), int(place["end"])
                 asks = [ask(item) for item in step["asks"] if item["place"] == index]
-                mark = _place_mark(place)
+                mark = place_mark(place)
                 inside = place.get("within")
                 if inside is None and files is not None and (text := files.text(place["path"], place["side"])) is not None:
                     inside = within({**place, "start": start, "end": end}, text)
                 inside = [[int(line), str(said)] for line, said in inside or ()]
                 places.append({
                     "mark": mark, "open": marked.open(mark, len(asks)), "closed": mark in marked.closed, "done": marked.is_done(view["mark"], mark),
+                    "fresh": mark in update.get("items", ()) and not marked.is_done(view["mark"], mark),
                     "path": str(place["path"]), "note": in_words(place["note"]), "href": lines_on_github(repo, number, place),
                     "lines": f"line {start}" if start == end else f"lines {start} to {end}", "old": place["side"] == "old",
                     "within": [
@@ -1340,8 +1451,9 @@ def shown(kept: dict, marked: Marks, *, repo: str, number: int, files: Files | N
         "order_why": in_words(outline["order_why"]), "map": outline["map"], "steps": steps, "questions": marked.questions,
         "asks": sum(step["asks"] for step in steps), "done": sum(step["done"] for step in steps),
         "total": int(outline["total"]), "left_out": left, "left_why": ", ".join(dict.fromkeys(str(item["reason"]) for item in outline["left_out"] if item["reason"])),
-        "missed_count": missed, "generated": outline["generated"],
-        "missed": [{"words": f"{_place(item)}{' (removed)' if item['side'] == 'old' else ''}", "href": lines_on_github(repo, number, item)} for item in outline["missed"]],
+        "missed_count": missed, "generated": outline["generated"], "changed": in_words(str(update.get("changed") or "")),
+        "updated_from": str(update.get("from") or ""),
+        "missed": [{"words": f"{place_said(item)}{' (removed)' if item['side'] == 'old' else ''}", "href": lines_on_github(repo, number, item)} for item in outline["missed"]],
         "complete": all(step["ready"] for step in steps),
     }
 
@@ -1349,38 +1461,56 @@ def shown(kept: dict, marked: Marks, *, repo: str, number: int, files: Files | N
 def _linked(kept: dict, found: list, repo: str, number: int) -> list[dict]:
     """Sources as a page shows them."""
     links = [source_link(source, repo, number, str(kept["head"]), kept["threads"], kept["comments"], kept.get("where", ())) for source in found]
-    return [{"words": words, "href": href, "on_pr": bool(href) and "/blob/" not in href, "ours": href is None} for words, href in links]
+    return [{"words": words, "href": href, "on_pr": bool(href) and "/blob/" not in href and "/commit/" not in href, "ours": href is None} for words, href in links]
+
+
+def talk_key(entry: dict) -> str:
+    """Names the conversation a question belongs to: all that you asked about one step, or some lines, or one of Claude's
+    own questions. One about what is no longer in the tour is by itself."""
+    apart = entry.get("apart") or {}
+    return item_mark(
+        str(entry["step"]), entry["item"], int(entry["first"]), int(entry["last"]), *filter(None, [entry.get("why"), apart.get("talk")]),
+    )
 
 
 def talks(kept: dict, entries: list[dict], *, repo: str, number: int, marked: Marks | None = None) -> list[dict]:
     """What you asked about a tour, as its page's template takes it: a conversation for each step or lines you asked about,
-    in the order you first did. A question Claude is still answering is there with neither an answer nor an error."""
+    in the order you first did. A question Claude is still answering is there with neither an answer nor an error.
+
+    One about a step the tour no longer has is there with `n` 0. One about lines it no longer shows has those lines, and is
+    closed until you open it, as it is about what has been.
+    """
     marked = marked or Marks()
     steps = {str(about["mark"]): int(about["n"]) for about in kept["outline"]["steps"]}
-    whys = {_why_mark(each): str(each["question"]).replace("`", "") for written in kept["steps"] if written for each in written["whys"]}
-    found: dict[tuple, dict] = {}
+    whys = {why_mark(each): str(each["question"]).replace("`", "") for written in kept["steps"] if written for each in written["whys"]}
+    found: dict[str, dict] = {}
     for entry in entries:
         try:
-            key = (str(entry["step"]), entry["item"], int(entry["first"]), int(entry["last"]), *filter(None, [entry.get("why")]))
-            if key[0] not in steps:
-                continue
+            key, step = talk_key(entry), str(entry["step"])
             error = str(entry.get("error") or "")
             turn = {
                 "id": str(entry["id"]), "question": str(entry["question"]), "answer": paragraphs(str(entry.get("answer") or "")), "error": error,
                 "sources": _linked(kept, entry.get("sources") or [], repo, number), "diagram": entry.get("diagram"),
                 "waiting": not error and "answer" not in entry, "took": _took(entry.get("asked_at"), entry.get("answered_at")), "cost": entry.get("cost"),
+                "before": bool(entry.get("before")),
             }
-        except (KeyError, TypeError, ValueError):
+            apart = entry.get("apart") or {}
+            lines = [
+                {"line": row[1] if _side(row) == "old" else row[2], "kind": str(row[0]).strip(), "code": str(row[3])} for row in apart.get("rows") or ()
+            ]
+        except (KeyError, TypeError, ValueError, IndexError):
             continue                         # not as this app wrote it
         talk = found.setdefault(key, {
-            "key": _item_mark(*key), "n": steps[key[0]], "step": key[0], "item": key[1] or "", "first": key[2], "last": key[3],
+            "key": key, "n": steps.get(step, 0), "step": step if step in steps else "", "item": entry["item"] or "",
+            "first": int(entry["first"]), "last": int(entry["last"]),
             "words": str(entry.get("words") or ""), "path": str(entry.get("path") or ""), "turns": [],
-            "why": str(entry.get("why") or ""),
+            "why": str(entry.get("why") or ""), "apart": bool(apart) or step not in steps, "rows": lines, "title": str(apart.get("title") or ""),
         })
         # For the list of what you asked: the file, and the lines of it or the question of Claude's you went on from.
-        after = whys.get(entry.get("why"), "")
+        after = whys.get(entry.get("why"), "") or str(apart.get("after") or "")
+        talk["after"] = after
         talk["about"] = ", ".join(filter(None, [PurePosixPath(talk["path"]).name, f"after “{after}”" if after else talk["words"]])) or "The whole step"
-        talk["open"] = talk["key"] not in marked.closed
+        talk["open"] = talk["key"] in marked.opened if talk["apart"] else talk["key"] not in marked.closed
         talk["turns"].append(turn)
     return list(found.values())
 
@@ -1418,15 +1548,15 @@ def _listed(words: list[str]) -> str:
     return " and ".join(words) if len(words) < 3 else ", ".join(words[:-1]) + f", and {words[-1]}"
 
 
-def _place_mark(place: dict) -> str:
-    return _item_mark(place["path"], place["side"], place["note"], *(row[3] for row in place["rows"]))
+def place_mark(place: dict) -> str:
+    return item_mark(place["path"], place["side"], place["note"], *(row[3] for row in place["rows"]))
 
 
-def _why_mark(why: dict) -> str:
-    return _item_mark(why["question"], why["answer"])
+def why_mark(why: dict) -> str:
+    return item_mark(why["question"], why["answer"])
 
 
-def _item_mark(*said: str) -> str:
+def item_mark(*said: str) -> str:
     """Names one item of a step by what it says, so that it is still closed when the page is drawn again."""
     return hashlib.sha256("\n".join(map(str, said)).encode("utf-8")).hexdigest()[:20]
 
@@ -1453,7 +1583,8 @@ def source_link(source: dict, repo: str, number: int, head: str, threads: list, 
         return who, address if page and str(address).startswith(f"{page}#") else page
 
     if kind == "commit" and re.fullmatch(r"[0-9a-f]{7,40}", str(ref)):
-        return f"commit {ref[:7]}", page and f"{page}/commits/{ref}"
+        # One that a force push took out of the pull request is no longer among its own pages, but GitHub still has it.
+        return f"commit {ref[:7]}", page and (f"{here}/commit/{ref}" if source.get("gone") else f"{page}/commits/{ref}")
     if kind == "thread" and _is_number(ref):
         who, address = said(threads)
         on = dict(enumerate(where, start=1)).get(ref)          # which tells one person's threads apart
@@ -1465,5 +1596,7 @@ def source_link(source: dict, repo: str, number: int, head: str, threads: list, 
         return f"the {kind}", page
     if kind in ("comment", "code") and isinstance(ref, str) and _is_number(source.get("line")) and re.fullmatch(r"[0-9a-f]{40}", head):
         words = ("code comment, " if kind == "comment" else "") + f"{ref.rsplit('/', 1)[-1]} {source['line']}"
-        return words, here and f"{here}/blob/{head}/{quote(ref)}#L{source['line']}"
+        # Lines that new commits changed are shown as they were when Claude went by them.
+        at = source["at"] if re.fullmatch(r"[0-9a-f]{40}", str(source.get("at"))) else head
+        return words, here and f"{here}/blob/{at}/{quote(ref)}#L{source['line']}"
     return "Claude’s inference", None

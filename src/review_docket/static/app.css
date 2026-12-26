@@ -1164,6 +1164,16 @@ a.history-title:hover { text-decoration: underline; }
 .tour-prose p, .tour-why p, .tour-ask p { overflow-wrap: anywhere; }
 .tour-because { color: var(--ink-2); margin-bottom: 0.6rem; }
 .tour-note { color: var(--amber); overflow-wrap: anywhere; }
+/* What new commits did to the tour, over all of it, and what they changed once it has been updated for them. */
+.tour-newer { display: grid; gap: 0.6rem; max-width: 90ch; padding: 0.8rem 1rem; border: 1px solid var(--amber); border-radius: 8px; background: var(--surface); }
+.tour-newer p { overflow-wrap: anywhere; }
+.tour-newer a:not(.button), .tour-note a { color: inherit; }
+.tour-newer-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+.tour-newer-acts .button { display: inline-flex; align-items: center; gap: 0.4rem; }
+.tour-newer-acts .icon { width: 13px; height: 13px; }
+.tour-newer-acts .tour-make { margin: 0; }
+.tour-to { padding: 0; border: 0; border-radius: 0; background: none; color: inherit; font-weight: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.tour-latest { max-width: 90ch; overflow-wrap: anywhere; }
 .tour-none { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.1rem; }
 .tour-make { margin-top: 0.9rem; }
 
@@ -1199,6 +1209,12 @@ a.history-title:hover { text-decoration: underline; }
 }
 .tour-dot > span, .tour-n, .tour-tick > span { position: relative; }
 .tour-row.is-done > .tour-n > span, .tour-node.is-done > .tour-n > span, .tour-related .is-done > .tour-n > span { display: none; }
+/* New commits did something to it: a dot at its shoulder. For one that has been updated for them, until you are done with it,
+   or, if you were before it was, until you have looked at it. */
+:is(.tour-dot, .tour-node):is(.is-changed, .is-fresh:not(.is-done), .is-unseen) > span:first-child::after {
+  content: ""; position: absolute; top: -0.2rem; right: -0.2rem; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--amber); box-shadow: 0 0 0 2px var(--paper);
+}
+.tour-row.is-done:not(.is-unseen) .tour-fresh, .tour-page[data-done]:not([data-unseen]) h1 .tour-fresh, .tour-item[data-done] .tour-fresh { display: none; }
 .tour-dot.is-coming > span { border-style: dotted; color: var(--ink-3); }
 .tour-dot[aria-current] > span { background: var(--iris); border-color: var(--iris); border-style: solid; color: var(--paper); }
 .tour-at { display: none; color: var(--ink-2); font-weight: 600; }
@@ -1361,6 +1377,7 @@ a.history-title:hover { text-decoration: underline; }
 .tour-whole { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
 .tour-whole:empty { display: none; }
 .tour-whole .tour-talk { border: 1px solid var(--rule); border-radius: 8px; background: var(--surface); }
+.tour-were { border: 1px solid var(--rule); border-radius: 8px; opacity: 0.85; }
 .tour-exchange { display: grid; grid-template-columns: 4rem minmax(0, 90ch); gap: 0.6rem 0.4rem; }
 .tour-exchange > b { font-weight: 650; }
 .tour-exchange > .is-claude { color: var(--iris); }
@@ -1390,7 +1407,8 @@ div.tour-said > p { white-space: pre-line; }
 .tour-news[hidden] { display: none; }
 .tour-yours { max-width: 90ch; }
 .tour-yours [data-yours] { display: grid; gap: 1rem; }
-.tour-yours h3 { margin: 0 0 0.3rem; font-size: 1rem; font-weight: 650; }
+.tour-yours [data-gone] { margin-top: 1rem; }
+.tour-yours [data-yours] h3 { margin: 0 0 0.3rem; font-size: 1rem; font-weight: 650; }
 .tour-yours ol { border-bottom: 1px solid var(--rule); }
 .tour-yours-row { display: grid; gap: 0.1rem; width: 100%; padding: 0.5rem; border: 0; border-top: 1px solid var(--rule); border-radius: 0; background: none; text-align: left; overflow-wrap: anywhere; }
 .tour-yours-row:hover { background: var(--surface); }

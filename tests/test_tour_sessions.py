@@ -6,11 +6,11 @@ from datetime import datetime
 import pytest
 
 from review_docket import tour
-from review_docket.checkout import Checkout
+from review_docket.checkout import Checkout, CheckoutError
 from review_docket.sessions import TOUR, SessionError, describe, draft_of, for_tab, foremost
 
 from .test_sessions import PR, SECRET, World
-from .tour_case import answer, as_written, git, make_tree, talk, write_tour
+from .tour_case import BIGGER, answer, as_written, git, make_tree, push, talk, updated, write_tour
 
 
 class TourWorld(World):
@@ -23,6 +23,9 @@ class TourWorld(World):
             git(self.tree, "update-ref", f"refs/remotes/origin/pr/{number}", "HEAD")
         self.asked = []
         self.manager._converse = self.converse
+        self.looked = []             # the pull requests whose newest commits GitHub was asked for
+        self.look_error = None
+        self.manager._look = self.look
 
     def note_transcript(self, session_id, path, *lines):
         """Write what Claude Code keeps of a session, which has the whole count of what each message used."""
@@ -32,6 +35,34 @@ class TourWorld(World):
     def converse(self, pr_id):
         self.asked.append(pr_id)
         return talk()
+
+    def look(self, tree, number, base_ref):
+        """What GitHub has is what the tests' own checkout is at."""
+        self.looked.append(number)
+        if self.look_error:
+            raise CheckoutError(self.look_error)
+        return git(self.tree, "rev-parse", "HEAD"), git(self.tree, "merge-base", f"refs/remotes/origin/{base_ref}", "HEAD")
+
+    def push(self, files, **how):
+        """Another commit on the pull request."""
+        return push(self.tree, files, **how)
+
+    def update(self, session_id, pr=PR, **chosen):
+        self.manager.update_tour(pr, session_id, tour.tour_folder(self.config, pr.repo, pr.number, sensitive=pr.is_sensitive), **chosen)
+
+    def update_written(self, session_id, outline=None, steps=None, *, number=1):
+        good, good_steps = updated(self.tree)
+        write_tour(self.config.tours_dir / session_id / "tour" / f"update-{number}", outline or good, good_steps if steps is None else steps)
+
+    def update_ended(self, session_id, *, at="2030-01-02T09:06:00Z", code=0, text="Updated.", **result):
+        """Claude is done with its part of an update, or gives up, and its process ends."""
+        self.now = at
+        with self.transcripts[session_id].open("a") as transcript:
+            transcript.write(json.dumps(said(at, text)) + "\n")
+        with (self.config.session_logs_dir / f"{session_id}.update.jsonl").open("a") as log:
+            log.write(json.dumps({"type": "result", "subtype": "success", "is_error": False, "total_cost_usd": 9, "result": text, **result}) + "\n")
+        self.runs[session_id].code = code
+        self.manager.tick(transcripts=False)
 
     def prepare(self, **asked):
         super().prepare(**asked)
@@ -77,6 +108,10 @@ class TourWorld(World):
 
     def questions(self, session_id):
         return tour.asked(tour.tour_folder(self.config, PR.repo, PR.number, sensitive=False), session_id)
+
+    def kept_of(self, repo="openedx/openedx-core", number=2):
+        """The tour of the web app's own pull request."""
+        return tour.kept_tour(tour.tour_folder(self.config, repo, number, sensitive=False))
 
     def kept(self, pr=PR):
         return tour.kept_tour(tour.tour_folder(self.config, pr.repo, pr.number, sensitive=pr.is_sensitive))
@@ -525,3 +560,288 @@ def test_a_question_asked_much_later_says_what_reading_it_all_again_costs(world)
     world.note_transcript(made, world.transcripts[made], long, {"type": "user", "timestamp": "2030-01-01T12:00:02Z", "message": {"content": "x"}})
     assert world.manager.asking_later(made) == ("2030-01-01T13:00:00Z", "$2.45")
     assert world.manager.asking_later("00000000-0000-4000-8000-000000000000") is None
+
+
+# ---------------------------------------------- brought up to date with new commits
+
+
+@pytest.fixture
+def behind(world):
+    """A world with a tour, made a day before, that a new commit has left behind. Its session is the world's `made`."""
+    world.made = world.toured()
+    world.manager.note_seen(world.made)
+    world.before = world.kept()
+    world.newest = world.push(BIGGER)
+    world.now = "2030-01-02T09:00:00Z"
+    return world
+
+
+def test_an_update_goes_on_with_the_session_that_made_the_tour(behind):
+    behind.update(behind.made)
+    run, folder = behind.launched[-1], behind.config.tours_dir / behind.made
+    command = run["command"]
+    assert command[:4] == ["claude", "-p", "--resume", behind.made] and run["cwd"] == folder
+    assert command[command.index("--tools") + 1] == "Read,Grep,Glob,Write"
+    assert command[command.index("--allowedTools") + 1:] == ["Read", "Grep", "Glob", "Edit(tour/**)"]
+    assert (command[command.index("--model") + 1], command[command.index("--effort") + 1]) == ("opus", "xhigh")
+    assert {"--restricted", "--safe-mode", "--strict-mcp-config"} <= set(command) and "--max-budget-usd" not in command
+    assert 'step 2, "What the cache keeps, and for how long"' in run["prompt"] and str(behind.tree) in run["prompt"]
+    assert run["log"].name == f"{behind.made}.update.jsonl" and (folder / "material" / "update-1" / "since.txt").exists()
+    said = behind.view(behind.made)
+    assert (said.kind, said.label) == ("running", "Updating tour") and behind.get(behind.made).updating
+    assert behind.kept() == behind.before and behind.manager.tour_so_far(behind.get(behind.made)) is None
+
+
+def test_the_update_takes_the_tours_place_once_it_is_written(behind):
+    behind.update(behind.made)
+    behind.update_written(behind.made)
+    behind.manager.tick(transcripts=False)
+    assert behind.kept() == behind.before                       # it is all there, but Claude is not done
+    behind.update_ended(behind.made)
+    kept, saved = behind.kept(), behind.get(behind.made)
+    assert kept["head"] == saved.head_sha == behind.newest and saved.state == "finished" and len(behind.launched) == 2
+    assert (kept["cost"], kept["model"], kept["made_at"]) == (2.5, "opus", behind.before["made_at"])
+    assert kept["update"]["cost"] == pytest.approx(20_000 * 0.2e-6 + 1000 * 20e-6) and kept["update"]["asked_for"] == ["opus", "xhigh"]
+    # What the tour itself cost is as it was, and the update is among what came after. It is news on the row.
+    assert saved.run_cost_usd == 2.5 and behind.view(behind.made).label == "Finished"
+    assert not list(behind.config.session_logs_dir.glob("*.update.json"))
+    # What a question goes by is of the new commit from here on.
+    behind.ask(behind.made, "And now?")
+    assert "taken to other commits" not in behind.launched[-1]["prompt"]
+    folder = behind.config.tours_dir / behind.made
+    assert "MOST = 1000" in (folder / "material" / "diff.txt").read_text()
+    assert json.loads(folder.with_name(f"{behind.made}.change.json").read_text())["head"] == behind.newest
+    behind.answered(behind.made, "Yes.\n\nFrom: code libraries/cache.py:24", at="2030-01-02T09:10:00Z")
+    assert behind.questions(behind.made)[0]["sources"] == [{"kind": "code", "ref": "libraries/cache.py", "line": 24}]
+
+
+def test_marks_and_conversations_of_a_step_that_did_not_change_outlive_an_update(behind):
+    folder = tour.tour_folder(behind.config, PR.repo, PR.number, sensitive=False)
+    first = behind.before["outline"]["steps"][0]["mark"]
+    behind.ask(behind.made)
+    behind.answered(behind.made, "Because.")
+    tour.set_marks(folder, behind.made, step=first, items=tour.items_of(behind.before, first), done=True)
+    behind.now = "2030-01-02T09:00:00Z"
+    behind.update(behind.made)
+    behind.update_written(behind.made)
+    behind.update_ended(behind.made)
+    shown = tour.shown(behind.kept(), tour.marks(folder, behind.made), repo=PR.repo, number=PR.number)
+    assert [step["done"] for step in shown["steps"]] == [True, False]
+    talk, = tour.talks(behind.kept(), behind.questions(behind.made), repo=PR.repo, number=PR.number)
+    assert talk["n"] == 2 and talk["item"] == shown["steps"][1]["places"][0]["mark"] and not talk["apart"]
+
+
+def test_the_model_and_effort_of_an_update_can_be_chosen_and_questions_go_on_with_them(behind):
+    with pytest.raises(SessionError, match="does not look like a model"):
+        behind.update(behind.made, model="--evil")
+    with pytest.raises(SessionError, match="Effort must be one of"):
+        behind.update(behind.made, effort="utmost")
+    behind.update(behind.made, model="sonnet", effort="medium")
+    command = behind.launched[-1]["command"]
+    assert (command[command.index("--model") + 1], command[command.index("--effort") + 1]) == ("sonnet", "medium")
+    behind.update_written(behind.made)
+    behind.update_ended(behind.made)
+    behind.ask(behind.made, "And now?")
+    command = behind.launched[-1]["command"]
+    assert (command[command.index("--model") + 1], command[command.index("--effort") + 1]) == ("sonnet", "medium")
+    # What tours cost to make is by what they were made with.
+    assert behind.manager.tour_costs("opus", "xhigh") == [2.5] and behind.manager.tour_costs("sonnet", "medium") == []
+
+
+def test_claude_has_one_chance_to_put_right_what_does_not_hold_in_an_update(behind):
+    behind.update(behind.made)
+    outline, steps = updated(behind.tree)
+    steps[2]["sources"] = [{"kind": "commit", "ref": "deadbeef"}]
+    behind.update_written(behind.made, outline, steps)
+    behind.update_ended(behind.made)
+    again = behind.launched[-1]
+    assert len(behind.launched) == 3 and again["command"][:4] == ["claude", "-p", "--resume", behind.made]
+    assert "- tour/update-1/step-2.json: it gives a source that does not exist" in again["prompt"] and behind.kept() == behind.before
+    behind.update_ended(behind.made, at="2030-01-02T09:09:00Z")
+    assert len(behind.launched) == 3 and behind.kept()["head"] == behind.newest and behind.kept()["steps"][1]["sources"] == []
+
+
+@pytest.mark.parametrize("how, why", [
+    ({"is_error": True, "code": 1, "text": "Usage limit reached"}, "Usage limit reached"),
+    ({}, "Claude finished, but did not write all of what it was asked to."),
+])
+def test_an_update_that_fails_leaves_the_tour_as_it_was(behind, how, why):
+    behind.update(behind.made)
+    outline, _ = updated(behind.tree)
+    behind.update_written(behind.made, outline, {})
+    behind.update_ended(behind.made, **how)
+    if not how:                                                  # it had its chance to write what was missing
+        assert "- tour/update-1/step-2.json: it is missing." in behind.launched[-1]["prompt"]
+        behind.update_ended(behind.made, at="2030-01-02T09:09:00Z")
+    saved = behind.get(behind.made)
+    assert behind.kept() == behind.before and (saved.state, saved.error, saved.head_sha) == ("finished", why, behind.before["head"])
+    assert (behind.view(behind.made).kind, behind.view(behind.made).label) == ("done", "Update failed")
+    behind.manager.note_seen(behind.made)
+    assert (behind.view(behind.made).kind, behind.view(behind.made).label) == ("open", "Idle") and behind.get(behind.made).error == why
+    # It can be tried again, in a part of the folder of its own, and asked about meanwhile.
+    behind.ask(behind.made, "Still there?")
+    assert behind.get(behind.made).error is None and "taken to other commits" in behind.launched[-1]["prompt"]
+    behind.answered(behind.made, "Yes.", at="2030-01-02T09:12:00Z")
+    behind.update(behind.made)
+    behind.update_written(behind.made, number=2)
+    behind.update_ended(behind.made, at="2030-01-02T09:20:00Z")
+    assert behind.kept()["head"] == behind.newest and behind.get(behind.made).error is None
+
+
+def test_an_update_can_be_stopped(behind):
+    behind.update(behind.made)
+    behind.update_written(behind.made)
+    behind.manager.stop(behind.made)
+    assert [signum for _, signum in behind.signals] == [15]
+    assert behind.view(behind.made).label == "Stopping"
+    behind.runs[behind.made].code = -15
+    behind.manager.tick(transcripts=False)
+    saved = behind.get(behind.made)
+    assert behind.kept() == behind.before and (saved.state, saved.error, saved.stop_requested_at) == ("finished", None, None)
+    assert behind.view(behind.made).label == "Idle"
+
+
+def test_what_goes_wrong_before_claude_begins_is_said_too(behind):
+    behind.look_error = "`git fetch` failed: could not read from GitHub"
+    behind.update(behind.made)
+    assert len(behind.launched) == 1 and "could not read from GitHub" in behind.get(behind.made).error and behind.kept() == behind.before
+    behind.look_error = None
+    git(behind.tree, "reset", "--quiet", "--hard", behind.before["head"])
+    behind.update(behind.made)
+    assert behind.get(behind.made).error == "This tour covers the pull request's newest commit already."
+
+
+def test_an_update_outlives_a_restart_of_the_app(behind):
+    behind.update(behind.made)
+    behind.update_written(behind.made)
+    manager = behind.manager
+    alive = [True]
+    restarted = type(manager)(
+        behind.config, store=manager.store, find_transcript=behind.transcripts.get, is_running=lambda pid, session_id: alive[0],
+        clock=lambda: behind.now, desktop_knows=lambda session_id: False, recent_sessions=lambda most=30: [],
+    )
+    restarted.tick(transcripts=False)
+    assert restarted.store.get(behind.made).state == "running"
+    alive[0], behind.manager = False, restarted
+    behind.update_ended(behind.made)
+    assert behind.kept()["head"] == behind.newest and behind.kept()["update"]["cost"]
+
+
+def test_an_update_the_app_was_restarted_before_claude_began_says_so(behind):
+    behind.manager._spawn = lambda work, *args: None             # it never gets to it
+    behind.update(behind.made)
+    assert behind.view(behind.made).label == "Updating tour"
+    manager = behind.manager
+    behind.manager = type(manager)(behind.config, store=manager.store, find_transcript=behind.transcripts.get, clock=lambda: behind.now)
+    behind.manager.tick(transcripts=False, named=False)
+    saved = behind.get(behind.made)
+    assert saved.state == "finished" and "The app was restarted" in saved.error and behind.kept() == behind.before
+
+
+def test_an_update_and_a_question_wait_for_each_other(behind):
+    behind.ask(behind.made)
+    with pytest.raises(SessionError, match="answering a question about this tour. Update it once"):
+        behind.update(behind.made)
+    behind.answered(behind.made, "Because.", at="2030-01-02T09:01:00Z")
+    behind.update(behind.made)
+    with pytest.raises(SessionError, match="bringing this tour up to date"):
+        behind.ask(behind.made)
+    with pytest.raises(SessionError, match="already being brought up to date"):
+        behind.update(behind.made)
+    with pytest.raises(SessionError, match="A tour of this pull request is already being made"):
+        behind.manager.start_tour(PR)
+    with pytest.raises(SessionError, match="Stop the tour before removing it"):
+        behind.manager.remove(behind.made)
+    with pytest.raises(SessionError, match="still running here"):
+        behind.manager.terminal_command(behind.made)
+
+
+def test_nothing_is_left_of_an_update_when_its_session_is_removed(behind):
+    behind.update(behind.made)
+    behind.update_ended(behind.made, is_error=True, code=1)
+    behind.manager.remove(behind.made)
+    assert not list(behind.config.session_logs_dir.glob(f"{behind.made}*")) and not list(behind.config.tours_dir.glob(f"{behind.made}*"))
+    assert behind.kept() == behind.before
+
+
+def test_where_only_lines_moved_the_app_does_it_without_claude(world):
+    made = world.toured()
+    git(world.tree, "commit", "--quiet", "--amend", "-m", "fix: keep only the last 500 libraries")
+    git(world.tree, "commit", "--quiet", "--allow-empty", "-m", "Nothing")
+    world.transcripts.clear()                                     # it takes nothing of the session, either
+    world.update(made, alone=True)
+    kept = world.kept()
+    assert len(world.launched) == 1 and kept["head"] == git(world.tree, "rev-parse", "HEAD") == world.get(made).head_sha
+    assert kept["update"]["free"] and world.get(made).state == "finished" and world.view(made).label == "Tour ready"
+    assert world.asked == ["PR1"]                                 # nor of GitHub, but for the commits
+    world.note_transcript(made, world.tree.with_name("t.jsonl"), said(world.now, "Written."))
+    world.ask(made)
+    assert "only moved its lines" in world.launched[-1]["prompt"] and "taken to other commits" not in world.launched[-1]["prompt"]
+
+
+def test_an_update_you_were_told_is_free_does_not_go_on_to_cost_something(behind):
+    behind.update(behind.made, alone=True)
+    assert len(behind.launched) == 1 and "those change what the tour shows" in behind.get(behind.made).error
+
+
+def test_a_checkout_with_work_in_it_is_left_alone_by_an_update(behind):
+    (behind.tree / "libraries" / "lookup.py").write_text("# half done\n")
+    behind.update(behind.made)
+    apart = behind.config.tours_dir / f"{behind.made}.checkout"
+    assert behind.get(behind.made).checkout == str(apart) and git(apart, "rev-parse", "HEAD") == behind.newest
+    assert (behind.tree / "libraries" / "lookup.py").read_text() == "# half done\n"
+    behind.update_written(behind.made)
+    behind.update_ended(behind.made)
+    # The next one takes that same copy to the next commit.
+    git(behind.tree, "stash")
+    newest = behind.push({"libraries/admin.py": "X = 1\n"})
+    (behind.tree / "libraries" / "lookup.py").write_text("# half done\n")
+    behind.update(behind.made)
+    assert git(apart, "rev-parse", "HEAD") == newest
+
+
+def test_a_review_that_starts_during_an_update_takes_its_checkout_as_it_is(behind):
+    behind.update(behind.made)
+    behind.prepared_in.clear()
+    review = behind.manager.start(PR)
+    assert behind.prepared_in == [] and behind.get(review.id).head_sha == behind.newest
+
+
+def test_when_a_tour_cannot_be_updated_it_says_why(behind):
+    why = behind.manager.why_not_update
+    assert why(behind.made) == ""
+    del behind.transcripts[behind.made]
+    behind.manager._transcripts.clear()
+    assert "Claude Code has no record of the session" in why(behind.made) and "Make it again to cover the new commits." in why(behind.made)
+    assert why(behind.made, of_claude=False) == ""
+    with pytest.raises(SessionError, match="no record"):
+        behind.update(behind.made)
+    assert "is not on this machine's list" in why("00000000-0000-4000-8000-000000000000")
+
+
+def test_what_reading_it_all_again_costs_is_by_the_model(world):
+    made = world.toured()
+    long = said("2030-01-01T12:00:00Z", "Written.")
+    long["message"]["usage"] = {"output_tokens": 1000, "cache_read_input_tokens": 305_000}
+    world.note_transcript(made, world.transcripts[made], long)
+    # The one that worked in it last has it ready for an hour. The others have yet to read it.
+    assert world.manager.reading_again(made, ["opus", "sonnet", "claude-opus-5-6", "nobody"]) == {
+        "opus": ("2030-01-01T13:00:00Z", "$2.45"), "claude-opus-5-6": ("2030-01-01T13:00:00Z", "$2.45"), "sonnet": ("", "$1.22"),
+    }
+
+
+def test_new_commits_are_looked_for_once_and_again_if_that_failed(behind):
+    behind.looked.clear()
+    look = lambda: behind.manager.new_commits(PR, behind.kept(), behind.newest)     # noqa: E731
+    found = look()
+    assert found.known and found.since.changed == [2] and look() is found and behind.looked == [7]
+    # A commit nothing else needs any more is kept, for the tour to be compared with.
+    assert git(behind.tree, "rev-parse", "refs/review-docket/tour/7") == behind.before["head"]
+    behind.look_error = "offline"
+    newer = behind.push({"other.py": "X = 1\n"})
+    look = lambda: behind.manager.new_commits(PR, behind.kept(), newer)     # noqa: E731
+    assert look().error == "offline" and look().error == "offline" and behind.looked == [7, 7]
+    behind.look_error, behind.now = None, "2030-01-02T09:05:00Z"
+    assert look().known and behind.looked == [7, 7, 7]
+    # Nothing can be said on a machine that does not have the tour's commit.
+    assert behind.manager.new_commits(PR, {**behind.kept(), "head": "0" * 40}, newer) is None

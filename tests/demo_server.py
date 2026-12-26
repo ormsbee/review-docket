@@ -1,6 +1,6 @@
 """Serve Review Docket over made-up pull requests, for trying a change in a browser.
 
-    uv run python -m tests.demo_server [--port 8651] [--home FOLDER]
+    uv run python -m tests.demo_server [--port 8651] [--home FOLDER] [--new-commits]
 
 Everything it reads and writes is in a folder of its own: a new temporary one each time,
 removed when it stops, or --home to keep one between runs. It never reads your
@@ -9,6 +9,9 @@ both off. So it is safe to leave running. `review-docket serve` is
 not: it uses your own data, syncs with GitHub and has Claude read in the background, and
 two of those over one data folder fight (see cli.hold_data_lock). .claude/launch.json
 starts this one for previews.
+
+With --new-commits, the pull request that has a tour has two commits newer than it, and
+tours can be made, updated, and asked about, with stand_in_claude.py for Claude.
 """
 
 from __future__ import annotations
@@ -32,16 +35,17 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m tests.demo_server", description=__doc__.split("\n\n")[0])
     parser.add_argument("--port", type=int, default=int(os.environ.get("PORT") or DEMO_PORT))
     parser.add_argument("--home", type=Path, help="keep the demo's files here between runs (default: a new temporary folder)")
+    parser.add_argument("--new-commits", action="store_true", help="have the tour be behind its pull request, with a stand-in for Claude to update it")
     args = parser.parse_args(argv)
     home = (args.home or Path(tempfile.mkdtemp(prefix="review-docket-demo-"))).resolve()
     try:
-        return serve(home, args.port)
+        return serve(home, args.port, new_commits=args.new_commits)
     finally:
         if args.home is None:
             shutil.rmtree(home, ignore_errors=True)
 
 
-def serve(home: Path, port: int) -> int:
+def serve(home: Path, port: int, *, new_commits: bool = False) -> int:
     home.mkdir(parents=True, exist_ok=True)
     # Before anything looks for a configuration or a data folder: nothing of yours is read or written.
     os.environ["XDG_CONFIG_HOME"] = str(home / "xdg-config")
@@ -51,18 +55,35 @@ def serve(home: Path, port: int) -> int:
     from review_docket import cli
     from review_docket.config import parse_config
 
-    config = parse_config(
-        {
-            "paths": {"data_dir": "data", "state_dir": "state"},
-            "server": {"sync_minutes": 0},       # and no [sessions] notes_dir: a review would run Claude for real
-            "ai": {"enabled": False},
-        },
-        base_dir=home,
-    )
+    raw = {
+        "paths": {"data_dir": "data", "state_dir": "state"},
+        "server": {"sync_minutes": 0},       # and no [sessions] notes_dir: a review would run Claude for real
+        "ai": {"enabled": False},
+    }
+    more = {}
+    if new_commits:
+        raw["sessions"] = {"notes_dir": "notes", "claude": str(stand_in(home)), "clone_url": f"{home}/github/{{repo}}", "post_reviews": False}
+    config = parse_config(raw, base_dir=home)
     if not config.cache_db_path.exists():
-        seed(config, head=seed_tour(config, home / "tour"))
+        seed(config, head=seed_new_commits(config, home / "github" / CORE) if new_commits else seed_tour(config, home / "tour"))
+    if new_commits:
+        from review_docket.sessions import SessionManager
+
+        from .tour_case import talk
+
+        more["sessions"] = SessionManager(config, converse=lambda pr_id: talk())
     print(f"Demo data in {home}")
-    return cli.run_serve(config, port=port, background_sync=False, usage=demo_usage(config))
+    return cli.run_serve(config, port=port, background_sync=False, usage=demo_usage(config), **more)
+
+
+def stand_in(home: Path) -> Path:
+    """The command to run for `claude`, which keeps its transcripts in the demo's folder."""
+    os.environ["CLAUDE_CONFIG_DIR"] = str(home / "claude")
+    command = home / "stand-in-claude"
+    # Said again, since the app gives Claude Code none of the variables that are about Claude Code.
+    command.write_text(f'#!/bin/sh\nCLAUDE_CONFIG_DIR="{home / "claude"}" exec "{sys.executable}" "{Path(__file__).with_name("stand_in_claude.py")}" "$@"\n')
+    command.chmod(0o755)
+    return command
 
 
 DEMO_SCOPE = "demo0fable"
@@ -107,21 +128,60 @@ def demo_figures(*, claimed: bool) -> dict:
     }
 
 
-def seed_tour(config, folder: Path) -> str:
+TOUR_SESSION = "00000000-0000-4000-8000-000000000101"
+
+
+def seed_new_commits(config, github: Path) -> str:
+    """The same tour, in a session that can be gone on with, and two commits since. `github` is the repository to have the
+    pull request on it. Says which commit that is at now."""
+    from review_docket import checkout, sessions, tour
+
+    from .tour_case import BIGGER, git, make_tree, push
+
+    make_tree(github)
+    git(github, "update-ref", "refs/pull/101/head", "HEAD")
+    tree = checkout.prepare(repos_dir=config.repos_dir, checkouts_dir=config.checkouts_dir, clone_url=config.sessions.clone_url,
+                            repo=CORE, number=101, base_ref="main").path
+    made = (datetime.now(timezone.utc) - timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    head = seed_tour(config, config.tours_dir, tree=tree, work=config.tours_dir / TOUR_SESSION)
+    sessions.SessionStore(config.sessions_db_path).add(
+        id=TOUR_SESSION, pr_id="D1", repo=CORE, number=101, name="Tour openedx-core#101", profile=sessions.TOUR, profile_label=sessions.TOUR_LABEL,
+        model="opus", effort="high", permission_mode="", state="finished", cwd=str(config.tours_dir / TOUR_SESSION), checkout=str(tree), head_sha=head,
+        created_at=made, started_at=made, finished_at=made, seen_at=made, run_cost_usd=1.12,
+    )
+    transcript = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "projects" / "demo" / f"{TOUR_SESSION}.jsonl"
+    transcript.parent.mkdir(parents=True, exist_ok=True)
+    transcript.write_text(json.dumps({"type": "assistant", "timestamp": made, "message": {
+        "id": "m1", "model": "claude-opus-5-6", "stop_reason": "end_turn", "content": [{"type": "text", "text": "The tour is written."}],
+        "usage": {"input_tokens": 2, "output_tokens": 1000, "cache_read_input_tokens": 136_000},
+    }}) + "\n")
+    folder = tour.tour_folder(config, CORE, 101, sensitive=False)
+    kept = tour.kept_tour(folder)
+    second = kept["outline"]["steps"][1]["mark"]
+    first = tour.items_of(kept, second)[0]
+    tour.set_marks(folder, TOUR_SESSION, step=second, items=tour.items_of(kept, second), item=first, done=True)
+    push(github, BIGGER, "feat: keep more, and let one be forgotten")
+    head = push(github, {"libraries/admin.py": '"""What an operator can do."""\n\nfrom . import cache\n\n\ndef forget_all():\n    for key in list(cache._seen):\n        cache.forget(key)\n'},
+                "feat: forget all of them at once")
+    git(github, "update-ref", "refs/pull/101/head", "HEAD")
+    return head
+
+
+def seed_tour(config, folder: Path, *, tree: Path | None = None, work: Path | None = None) -> str:
     """Keep a tour of the first pull request, as though Claude had made one two hours ago, with one of its steps done and
     a question asked about the other. Says which commit it is of."""
     from review_docket import tour
 
     from .tour_case import answer, as_written, make_tree, talk, write_tour
 
-    tree = make_tree(folder / "checkout")
-    working = tour.Working(folder / "work")
+    tree = tree or make_tree(folder / "checkout")
+    working = tour.Working(work or folder / "work")
     change = working.prepare(tree, "main", talk())
     write_tour(working.written, *as_written(tree))
     draft = working.read(tree)
     kept = tour.tour_folder(config, CORE, 101, sensitive=False)
     tour.keep(kept, {
-        "session": "00000000-0000-4000-8000-000000000101", "repo": CORE, "number": 101, "complete": True, "state": "finished",
+        "session": TOUR_SESSION, "repo": CORE, "number": 101, "complete": True, "state": "finished",
         "made_at": (datetime.now(timezone.utc) - timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "model": "claude-opus-5-6", "effort": "high", "cost": 1.12,
     }, change, draft)

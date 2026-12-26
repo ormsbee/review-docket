@@ -111,8 +111,8 @@ questions and the answers are kept with the tour, and the start page lists them 
   its row in the list says **Finished**.
 - **One question at a time.** You can write the next one while you wait. **Stop** ends an answer
   you no longer want.
-- **An answer takes the model and effort the tour was made with**, and nothing limits what it
-  costs. Under each is how long it took and about what it came to. One about a tour of 2,000
+- **An answer takes the model and effort the tour was made with**, or was last updated with, and
+  nothing limits what it costs. Under each is how long it took and about what it came to. One about a tour of 2,000
   changed lines took 15 seconds and cost $0.19.
 - **The first question after an hour costs more.** Claude Code keeps a session ready for an hour
   after it last worked. Later than that, Claude has to read all of it again, which came to about
@@ -127,6 +127,51 @@ questions and the answers are kept with the tour, and the start page lists them 
 You can ask only on the machine the tour was made on, while its session is in the pull request's
 list. Elsewhere you can read what was asked and answered, and the tour says why you cannot ask.
 
+## When there are new commits
+
+A tour is of one commit. When the pull request has newer ones, the app compares the two versions
+of each file and marks what changed. Claude is not asked, and it costs nothing. The app gets the
+commits from GitHub when you open the tour.
+
+- **The start page** says how many commits are new and which steps they change, with a link to
+  what changed on GitHub.
+- **A number in the bar at the top** has an amber dot if its step changed, and so does its row in
+  the order and its place on the map.
+- **The step** says **Changed since**, and links to the lines on GitHub. So does each item that no
+  longer shows what the code says. The step itself is still as it was.
+- **New changed lines that are in no step** are listed on the start page.
+
+A line that only has another number has not changed, and neither has a block of code that moved
+within its file, or a file with a new name. A force push is compared in the same way. What it
+brought from the branch the pull request targets counts only where a step shows it.
+
+**Update the tour** brings it up to date, once you press it. Claude goes on in the session that
+made the tour, and writes the outline and the steps that changed. You choose the model and effort,
+which start as the tour's own. The dialog says about how much it costs for Claude to read the
+session again, if it has to: when an hour has passed since it last worked, or when you choose
+another model. The rest is not estimated, and nothing limits it.
+
+- **You have the tour as it is until the update is done.** You can go on reading, mark items, and
+  write a question, but not ask it. The app checks the update as it checks a new tour. If the
+  update fails, or you stop it, the tour stays as it was, and the start page says why it failed.
+- **A step that did not change stays as it is**, with your marks and conversations. Only its line
+  numbers are new. Claude writes one again only if the new code made something in it untrue.
+- **In a step that changed**, an item stays done if it shows the same lines and says the same about
+  them. Each step that Claude wrote again says what changed, and has **Updated** beside its title,
+  or **New**, until you are done with it. If all its items were done already and still are, it says
+  so until you have looked at it.
+- **What you asked about a step that changed** stays under its lines if they are still in the tour.
+  If they are not, it is over the step's code, closed, with the lines as they were. If the step is
+  gone, it is on the start page.
+- **Sometimes it does not take Claude.** If no code in the steps changed, as after most rebases, the
+  app puts in the new line numbers by itself, at no cost.
+
+An update and a question wait for each other, and an update needs the session to itself, as a
+question does. It can only be done on the machine the tour was made on. Elsewhere, and once the
+session is gone, there is **Make it again**, at the foot of the start page. That asks for a model
+and an effort and makes a new tour, which takes the old one's place once it is written, with
+nothing in it done and none of what you asked about the old one.
+
 ## How far to trust one
 
 The app checks a tour before you see it. Claude names lines and never copies code, so the
@@ -137,11 +182,6 @@ step are listed on the start page. Lock files and others that tools write are no
 
 What the app cannot check is whether an explanation is right. The links are there so that you
 can.
-
-A tour covers the commit it was made at. When the pull request has newer ones, the start page
-says so. **Make it again**, at the foot of that page, asks for a model and an effort and makes a
-new one. That takes the old one's place once it is written, with nothing in it done and none of
-what you asked about the old one.
 
 ## What Claude may do
 

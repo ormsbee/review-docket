@@ -1,9 +1,11 @@
 """The demo server that previews start: made-up pull requests, and nothing of yours touched."""
 
+import time
 from datetime import datetime, timezone
 
 from review_docket import db, tour
 from review_docket.config import parse_config
+from review_docket.sessions import PullRequest
 from review_docket.state import StateStore
 from review_docket.views import Filters, build_board
 
@@ -50,3 +52,28 @@ def test_the_demo_has_a_tour_with_a_step_done_and_a_question_answered(tmp_path):
     assert [step["done"] for step in shown["steps"]] == [True, False]
     talk, = tour.talks(kept, tour.asked(folder, kept["session"]), repo=demo_server.CORE, number=101)
     assert talk["turns"][0]["answer"] and len(talk["turns"][0]["sources"]) == 4
+
+
+def test_the_demo_can_have_new_commits_and_a_stand_in_to_update_the_tour_with(tmp_path, monkeypatch):
+    monkeypatch.setenv("STAND_IN_SECONDS", "0")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "mine"))            # which it takes the place of, and this puts back
+    served = []
+    monkeypatch.setattr("review_docket.cli.run_serve", lambda config, **kwargs: served.append((config, kwargs)) or 0)
+    assert demo_server.main(["--home", str(tmp_path / "demo"), "--new-commits"]) == 0
+    config, sessions = served[0][0], served[0][1]["sessions"]
+    assert config.sessions.claude == str(tmp_path / "demo" / "stand-in-claude") and not config.sessions.post_reviews
+    conn = db.connect(config.cache_db_path)
+    head, = conn.execute("SELECT head_sha FROM pull_requests WHERE id = 'D1'").fetchone()
+    conn.close()
+    folder = tour.tour_folder(config, demo_server.CORE, 101, sensitive=False)
+    pull = PullRequest(id="D1", repo=demo_server.CORE, number=101, title="", url="", author="alice", base_ref="main", head_ref="", is_sensitive=False)
+    sessions._spawn = lambda work, *args: work(*args)
+    found = sessions.new_commits(pull, tour.kept_tour(folder), head)
+    assert found.since.changed == [2] and found.since.elsewhere and found.since.commits == 2
+    sessions.update_tour(pull, demo_server.TOUR_SESSION, folder)
+    until = time.monotonic() + 30
+    while sessions.store.get(demo_server.TOUR_SESSION).is_active and time.monotonic() < until:
+        time.sleep(0.05)
+        sessions.tick(named=False)
+    kept = tour.kept_tour(folder)
+    assert kept["head"] == head and len(kept["steps"]) == 3 and sessions.store.get(demo_server.TOUR_SESSION).error is None

@@ -29,7 +29,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import claude, db, finished, queries, synclog
+from . import claude, db, finished, queries, synclog, tour_since
 from . import tour as tours
 from .ai import PassStats, ReadingPass
 from .checkout import CheckoutError
@@ -38,7 +38,7 @@ from .github import GitHubClient, GitHubError, find_token
 from .history import Recorder, build_history, listed_ids, note_reading, seen_url, spent_today
 from .mentions import build_mentions, count_new
 from .notes import NotesChanged, read_notes, write_notes
-from .sessions import BLANK, TOUR, PullRequest, SessionError, SessionManager, describe, editor_name
+from .sessions import BLANK, TOUR, Looked, PullRequest, SessionError, SessionManager, describe, editor_name
 from .state import StateStore
 from .status import FINISHED, LANE_TITLES, LANES
 from .sync import Syncer, SyncStats
@@ -1002,7 +1002,9 @@ def create_app(
         latest = made[0] if made else None
         making = latest if latest is not None and latest.is_active else None
         folder = tours.tour_folder(config, row["repo"], row["number"], sensitive=sensitive)
-        # Until a new tour has an order to read in, the one you have is there to go on with.
+        # Until a new tour has an order to read in, the one you have is there to go on with, and so it is until one that is
+        # being brought up to date is.
+        updating = next((session for session in made if session.updating), None)
         kept = (sessions.tour_so_far(making) if making is not None else None) or tours.kept_tour(folder)
         shown, files = None, None
         if kept is not None:
@@ -1012,12 +1014,18 @@ def create_app(
             except (KeyError, TypeError, ValueError):
                 kept = None                  # not as this app wrote it: as good as none
         about = None
-        if shown is not None and (making is None or making.id != shown["session"]):
+        finished = finished_refusal(pr_id, "") is not None
+        if shown is not None and (making is None or making.id != shown["session"] or updating is not None):
             about = {
                 "ago": short_age(str(kept.get("made_at") or ""), now) if kept.get("made_at") else "",
                 "how": f"{kept.get('model')} at {kept.get('effort')} effort", "cost": kept.get("cost"),
-                "newer": bool(row["head_sha"]) and row["head_sha"] != shown["commit"],
+                "updated": _tour_update(kept, now), "newer": bool(row["head_sha"]) and row["head_sha"] != shown["commit"],
             }
+        since = None
+        if about is not None and about["newer"] and not finished and (pull := tracked_pull(pr_id)) is not None:
+            since = sessions.new_commits(pull, kept, row["head_sha"])
+            if since is not None and since.known and since.since is None:
+                about["newer"], since = False, None     # the tour knows more than the last sync did
         talks, why_not, later = [], "", None
         if shown is not None:
             answering = sessions.answering(shown["session"])
@@ -1026,29 +1034,53 @@ def create_app(
                 asked = [answering if each.get("id") == answering["id"] else each for each in asked]
                 asked += [] if answering in asked else [answering]
             talks = tours.talks(kept, asked, repo=row["repo"], number=row["number"], marked=tours.marks(folder, shown["session"]))
-            why_not = sessions.why_not_ask(shown["session"])
-            later = None if why_not else sessions.asking_later(shown["session"])
+            # While the tour is being brought up to date, you can write a question, and ask it once that is done.
+            why_not = "" if updating is not None else sessions.why_not_ask(shown["session"])
+            later = None if why_not or updating is not None else sessions.asking_later(shown["session"])
         # One that did not get to its end says why, whether what there is of it is on show or the one before it is.
         ended = latest if latest is not None and making is None and latest.state in ("failed", "stopped") else None
         view = describe(making or ended, now) if making or ended else None
         options = launch_options(config)
         models = tuple(dict.fromkeys((config.tour.model, *options.models)))
         return {
-            **page, "tour": shown, "about": about, "talks": talks, "why_not_ask": why_not, "later": later, "whole": files is not None,
+            **page, "tour": shown,
+            "news": tour_news(kept, since, row, models) if since is not None and shown is not None else None,
+            "updating": updating is not None, "cost_so_far": sessions.cost_so_far(making) if making else None,
+            "not_updated": next((session.error for session in made if session.not_updated and shown and session.id == shown["session"]), ""),
+            "about": about, "talks": talks, "why_not_ask": why_not, "later": later, "whole": files is not None,
             "asked": asked_version(folder, shown["session"]) if shown else "", "answering": bool(shown) and sessions.answering(shown["session"]) is not None,
             "making": view if making else None, "ended": view if ended else None,
-            "finished": finished_refusal(pr_id, "") is not None, "enabled": options.enabled, "models": models, "efforts": EFFORTS,
+            "finished": finished, "enabled": options.enabled, "models": models, "efforts": EFFORTS,
             "model": config.tour.model, "effort": config.tour.effort, "costs": _tour_costs(sessions, models),
             "lines": (row["additions"] or 0) + (row["deletions"] or 0), "files": row["changed_files"] or 0,
+        }
+
+    def tour_news(kept: dict, looked: Looked, row, models: tuple[str, ...]) -> dict:
+        """What the Tour tab says of commits newer than the tour, and what it takes to bring the tour up to date with them."""
+        if not looked.known or looked.since is None:
+            return {"known": False, "error": looked.error}
+        found = tour_since.for_page(looked.since, repo=row["repo"], number=row["number"])
+        session = sessions.store.get(kept["session"])
+        model, effort = sessions.goes_on_with(session, kept) if session is not None else ("", "")
+        choices = tuple(dict.fromkeys(filter(None, (model, *models))))
+        return {
+            "known": True, "error": "", **found, "model": model, "effort": effort, "models": choices,
+            "why_not": sessions.why_not_update(kept["session"], of_claude=found["for_claude"]),
+            "reading": sessions.reading_again(kept["session"], choices) if found["for_claude"] else {},
         }
 
     def tour_version(pr_id: str) -> str:
         """Changes whenever the Tour tab has something else to show."""
         made = sessions.tours_of(pr_id)
         latest = made[0] if made else None
+        looked = sessions.looked_stamp(pr_id)
         if latest is None:
-            return "none"
-        return ".".join((latest.id[:8], latest.state, "s" if latest.stop_requested_at else "", sessions.tour_stamp(latest) if latest.is_active else ""))
+            return "none" + looked
+        # A tour that was brought up to date is by the same session as before, in the same state.
+        return ".".join((
+            latest.id[:8], latest.state, "s" if latest.stop_requested_at else "", sessions.tour_stamp(latest) if latest.is_active else "",
+            "f" if latest.not_updated else "", (latest.head_sha or "")[:7], looked,
+        ))
 
     def asked_version(folder: Path, session: str) -> str:
         """Changes whenever there is a question or an answer more, or less, in a tour."""
@@ -1078,7 +1110,9 @@ def create_app(
             return PlainTextResponse("That pull request is not tracked, or has closed.", status_code=404)
         session, item = request.query_params.get("session") or "", request.query_params.get("item") or ""
         making = next((made for made in sessions.tours_of(pr_id) if made.id == session and made.is_active), None)
-        kept = sessions.tour_so_far(making) if making else tours.kept_tour(tours.tour_folder(config, row["repo"], row["number"], sensitive=sensitive))
+        kept = (sessions.tour_so_far(making) if making else None) or tours.kept_tour(
+            tours.tour_folder(config, row["repo"], row["number"], sensitive=sensitive)
+        )
         if kept is None or kept["session"] != session or not TOUR_MARK.fullmatch(item):
             return PlainTextResponse("Those lines are not in this tour. Reload to see it as it is.", status_code=404)
         gone = "The commit this tour was made at is no longer on this machine, so the whole file cannot be shown here."
@@ -1107,7 +1141,7 @@ def create_app(
             return JSONResponse({"tracked": False}, status_code=404)
         made = sessions.tours_of(pr_id)
         making = made[0] if made and made[0].is_active else None
-        cost = describe(making, clock() if clock else datetime.now(timezone.utc)).cost if making else None
+        cost = sessions.cost_so_far(making) if making else None
         answer = {"version": tour_version(pr_id), "making": making is not None, "cost": cost}
         session = request.query_params.get("session") or ""
         if SESSION_ID.fullmatch(session):
@@ -1135,6 +1169,29 @@ def create_app(
             return PlainTextResponse(str(error), status_code=409)
         await run_in_threadpool(recorder.record_quietly)      # a tour counts as a review begun
         return JSONResponse({"session": started.id}) if _wants_json(request) else _done(request)
+
+    @app.post("/pr/{pr_id}/tour/update")
+    async def update_tour(request: Request, pr_id: str):
+        """Bring a pull request's tour up to date with its new commits, with the model and effort chosen for it.
+
+        With `alone`, the page said that it takes nothing of Claude. As with a question, the answer is 423 while a terminal
+        has the tour's session, and `end` ends the terminal first.
+        """
+        form = await _form(request)
+        refused = finished_refusal(pr_id, "It has finished, so its tour cannot be brought up to date here.")
+        if refused is not None:
+            return refused
+        found, pull = await tour_asked_of(form, pr_id), tracked_pull(pr_id)
+        if isinstance(found, Response):
+            return found
+        if pull is None:
+            return PlainTextResponse("That pull request is not tracked.", status_code=404)
+        folder, session, alone = found[0], found[1]["session"], form.get("alone") == "1"
+        update = functools.partial(
+            sessions.update_tour, pull, session, folder, model=form.get("model") or None, effort=form.get("effort") or None, alone=alone,
+        )
+        # What the app does by itself takes nothing of the session, so a terminal can have it meanwhile.
+        return await with_the_tours_session(request, form, session, update, "The tour could not be updated", shared=alone)
 
     @app.post("/pr/{pr_id}/tour/marks")
     async def mark_tour(request: Request, pr_id: str):
@@ -1198,19 +1255,27 @@ def create_app(
         if not question:
             return PlainTextResponse("Write a question first.", status_code=422)
         session = kept["session"]
+        ask = functools.partial(sessions.ask, session, folder, about, question, again=again)
+        return await with_the_tours_session(request, form, session, ask, "The question could not be sent")
 
-        def ask() -> bool:
+    async def with_the_tours_session(request: Request, form: dict, session: str, do, failed: str, *, shared: bool = False) -> Response:
+        """Do something that goes on with the session that made a tour, once no terminal has it: see ask_about_tour. `shared`
+        is for what a terminal can have the session during."""
+        def alone() -> bool:
+            if shared:
+                do()
+                return True
             if form.get("end") == "1":
                 terminals.close(session)
-            return terminals.unless_open(session, functools.partial(sessions.ask, session, folder, about, question, again=again))
+            return terminals.unless_open(session, do)
 
         try:
-            asked = await run_in_threadpool(ask)
+            done = await run_in_threadpool(alone)
         except SessionError as error:
             return PlainTextResponse(str(error), status_code=409)
         except OSError as error:
-            return PlainTextResponse(f"The question could not be sent: {error}", status_code=500)
-        if not asked:
+            return PlainTextResponse(f"{failed}: {error}", status_code=500)
+        if not done:
             made = sessions.store.get(session)
             busy = made is not None and made.later_state == "working"
             return PlainTextResponse(
@@ -1486,11 +1551,12 @@ def create_app(
         except ValueError:
             at = 0
         view = describe(session, clock() if clock else datetime.now(timezone.utc))
+        stream, prompt = sessions.stream_of(session)
         # What Claude reads and writes names the pull request, so it is masked like the rest.
         masked = session.is_sensitive and not wants_sensitive(request)
         lines, following, more = [], at, False
         if not masked:
-            lines, following, more = claude.read_lines(config.session_logs_dir / f"{session.id}.jsonl", at)
+            lines, following, more = claude.read_lines(stream, at)
         answer = {
             "active": session.is_active,
             "state": session.state,
@@ -1502,7 +1568,6 @@ def create_app(
             "at": following,
             "more": more,
         }
-        prompt = config.session_logs_dir / f"{session.id}.prompt.txt"
         if at == 0 and not masked and prompt.is_file():
             answer["prompt"] = prompt.read_text(encoding="utf-8", errors="replace")
         return JSONResponse(answer)
@@ -2027,6 +2092,17 @@ def _is_same_origin(websocket: WebSocket) -> bool:
     """Say whether a socket is being opened by a page of this app. Browsers always say where they are from."""
     origin = websocket.headers.get("origin")
     return origin is not None and urlparse(origin).netloc == websocket.headers.get("host", "")
+
+
+def _tour_update(kept: dict, now: datetime) -> dict | None:
+    """How a tour was last brought up to date with new commits, for the foot of its start page and the top of it."""
+    update = kept.get("update")
+    if not isinstance(update, dict):
+        return None
+    return {
+        "ago": short_age(str(update.get("at") or ""), now), "how": "" if update.get("free") else f"{update.get('model')} at {update.get('effort')} effort",
+        "cost": update.get("cost"), "commits": update.get("commits") or 0,
+    }
 
 
 def _tour_costs(sessions: SessionManager, models: tuple[str, ...]) -> dict[str, str]:
