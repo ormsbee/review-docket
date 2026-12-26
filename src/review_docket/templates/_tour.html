@@ -188,7 +188,7 @@
 </div>
 {%- endmacro %}
 
-<div class="tour" data-version="{{ page.version }}"{% if making %} data-making{% endif %}{% if tour %} data-session="{{ tour.session }}" data-asked="{{ page.asked }}" data-commit="{{ tour.commit }}"{% if tour.updated_from %} data-updated-from="{{ tour.updated_from }}"{% endif %}{% if page.can_comment %} data-can-comment data-ref="{{ page.ref }}"{% endif %}{% if tour.questions %} data-questions{% endif %}{% if not page.why_not_ask %} data-can-ask{% endif %}{% if page.later %} data-later="{{ page.later[0] }}" data-later-cost="{{ page.later[1] }}"{% endif %}{% if page.answering %} data-answering{% endif %}{% if page.updating %} data-updating{% endif %}{% if page.news and not page.news.known and not page.news.error %} data-looking{% endif %}{% endif %}>
+<div class="tour" data-version="{{ page.version }}"{% if making %} data-making{% endif %}{% if tour %} data-session="{{ tour.session }}" data-asked="{{ page.asked }}" data-commit="{{ tour.commit }}" data-at="{{ tour.at }}"{% if tour.updated_from %} data-updated-from="{{ tour.updated_from }}"{% endif %}{% if page.can_comment %} data-can-comment data-ref="{{ page.ref }}"{% endif %}{% if tour.questions %} data-questions{% endif %}{% if not page.why_not_ask %} data-can-ask{% endif %}{% if page.later %} data-later="{{ page.later[0] }}" data-later-cost="{{ page.later[1] }}"{% endif %}{% if page.answering %} data-answering{% endif %}{% if page.updating %} data-updating{% endif %}{% if page.news and not page.news.known and not page.news.error %} data-looking{% endif %}{% endif %}>
 {% if page.hidden %}
   <div class="page"><p>A tour of a sensitive pull request is hidden while sensitive pull requests are masked.</p></div>
 {% elif not tour %}

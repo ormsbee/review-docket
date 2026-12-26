@@ -1030,7 +1030,8 @@ def _read_and(check, path: Path, size: int) -> tuple:
 
 @dataclass(frozen=True)
 class Marks:
-    """What you have done with a tour: the items you are done with, those you closed, and whether questions for the author show."""
+    """What you have done with a tour: the items you are done with, those you closed, whether questions for the author show, and
+    the step you have open."""
 
     done: frozenset[str] = frozenset()        # items, by what they say: see item_mark
     # Steps you are done with that have no items, by what their lines said: see Checker._mark. And steps marked as read
@@ -1043,6 +1044,9 @@ class Marks:
     closed: frozenset[str] = frozenset()
     settled: frozenset[str] = frozenset()
     opened: frozenset[str] = frozenset()       # what is closed until you open it, and you have
+    # The step you have open, by what its lines say (see Checker._mark), for the tour to open at the next time. Empty for
+    # the start page.
+    at: str = ""
 
     def is_done(self, step: str, item: str) -> bool:
         return item in self.done or step in self.read
@@ -1108,7 +1112,7 @@ def marks(folder: Path, session: str) -> Marks:
         raw = json.loads((folder / "marks.json").read_text(encoding="utf-8"))
         if raw["session"] == session:
             kept = {part: frozenset(str(mark) for mark in raw.get(part) or ()) for part in ("done", "read", "closed", "settled", "opened")}
-            return Marks(questions=raw.get("questions") is True, **kept)
+            return Marks(questions=raw.get("questions") is True, at=str(raw.get("at") or ""), **kept)
     except (OSError, ValueError, KeyError, TypeError):
         pass
     return Marks()
@@ -1181,10 +1185,24 @@ def set_marks(
         return now
 
 
+def keep_place(folder: Path, session: str, step: str) -> None:
+    """Note the step you have open, or the start page with none, for the tour to open there the next time.
+
+    While a tour is being made to take the place of another, what is kept is what you did with that one, and it still is if
+    the new one fails. Turning a page is no reason to lose it, so nothing is noted until the new one has taken its place.
+    """
+    with marking:
+        if (kept := kept_tour(folder)) is not None and kept["session"] != session:
+            return
+        was = marks(folder, session)
+        if was.at != step:
+            write_marks(folder, session, replace(was, at=step))
+
+
 def write_marks(folder: Path, session: str, now: Marks) -> None:
     """Hold `marking` meanwhile, and since you read them."""
     write_json(folder / "marks.json", {
-        "session": session, "questions": now.questions,
+        "session": session, "questions": now.questions, "at": now.at,
         **{part: sorted(getattr(now, part)) for part in ("done", "read", "closed", "settled", "opened")},
     })
 
@@ -1520,6 +1538,7 @@ def shown(kept: dict, marked: Marks, *, repo: str, number: int, files: Files | N
     return {
         "session": str(kept["session"]), "head": head[:7], "commit": head, "summary": paragraphs(outline["summary"]),
         "order_why": in_words(outline["order_why"]), "map": outline["map"], "steps": steps, "questions": marked.questions,
+        "at": marked.at if marked.at in {step["mark"] for step in steps} else "",
         "asks": sum(step["asks"] for step in steps), "done": sum(step["done"] for step in steps),
         "total": int(outline["total"]), "left_out": left, "left_why": ", ".join(dict.fromkeys(str(item["reason"]) for item in outline["left_out"] if item["reason"])),
         "missed_count": missed, "generated": outline["generated"], "changed": in_words(str(update.get("changed") or "")),

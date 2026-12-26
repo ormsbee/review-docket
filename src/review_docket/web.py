@@ -1199,7 +1199,8 @@ def create_app(
     @app.post("/pr/{pr_id}/tour/marks")
     async def mark_tour(request: Request, pr_id: str):
         """Note one thing you did with a tour: that you are done with an item of a step, or with the whole step, or not
-        after all; an item closed, or opened again; or the questions for the author shown, or put away."""
+        after all; an item closed, or opened again; the questions for the author shown, or put away; or, with `at`, the step
+        you went to, or "start" for the start page."""
         form = await _form(request)
         row = pr_identity(pr_id)
         if row is None:
@@ -1211,6 +1212,11 @@ def create_app(
         if isinstance(found, Response):
             return found
         folder, kept = found
+        if at := form.get("at"):
+            if at != "start" and at not in {about["mark"] for about in kept["outline"]["steps"]}:
+                return PlainTextResponse("That is not in this tour. Reload to see it as it is.", status_code=404)
+            await run_in_threadpool(tours.keep_place, folder, session, "" if at == "start" else at)
+            return _done(request)
         said = {part: {"1": True, "0": False}.get(form.get(part) or "") for part in ("done", "closed", "opened", "questions")}
         items = tours.items_of(kept, step) if step else []
         if said["done"] is not None and item is not None and item not in items:

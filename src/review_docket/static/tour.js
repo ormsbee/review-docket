@@ -1,8 +1,9 @@
 // A pull request's Tour tab: a guided tour of it, one step at a time (see tour.py), or the way to make one.
 //
 // The whole tour is on the page as the server drew it, one section for the start and one for each step, and this shows
-// one section at a time, by the address's #at-3. While Claude is still writing it, this asks for the page's contents
-// again whenever there is more, and takes in only the sections that have changed: the one you are reading stays put.
+// one section at a time, by the address's #at-3. The one you have open is kept with your marks, and the tour opens there the
+// next time. While Claude is still writing it, this asks for the page's contents again whenever there is more, and takes in
+// only the sections that have changed: the one you are reading stays put.
 //
 // You can ask about a step, or about lines of it. The question goes to the session that made the tour, and what you asked
 // and were told comes from the server in one place, with the page. This puts each conversation under the lines it is about.
@@ -107,6 +108,28 @@
     }
     if (top) window.scrollTo(0, 0);
     if (offer) offer.hidden = true;
+    keepPlace();
+  }
+
+  // An address that names no section is one the tour has just been opened at: it goes on where you left it.
+  function goOnWhereLeft() {
+    if (location.hash || !sections().length) return;
+    const left = sections().find((section) => section.dataset.mark && section.dataset.mark === tour.dataset.at);
+    history.replaceState(null, "", `#at-${left?.dataset.step ?? 0}`);
+  }
+
+  // Have the server keep which section you have open, where that is not what it has. One at a time, so that of a few you
+  // go through quickly, it is the last that is kept.
+  let placing = false;
+  async function keepPlace() {
+    if (placing) return;
+    placing = true;
+    while (here() && (here().dataset.mark ?? "") !== tour.dataset.at) {
+      const at = tour.dataset.at = here().dataset.mark ?? "";
+      // If it is refused, there is a newer tour, which this page finds out about by itself.
+      await send(`${address}/marks`, { session: tour.dataset.session, at: at || "start" }, () => {});
+    }
+    placing = false;
   }
 
   // A step you were done with before it was updated is news until you have looked at it. It says so for as long as you do.
@@ -1503,6 +1526,7 @@
   function start() {
     for (const form of tour.querySelectorAll("[data-tour-make]")) sayCost(form);
     if (sections().length) sayProgress();
+    goOnWhereLeft();
     show();
     if (sections().length) placeTalks();
     noteSeen();

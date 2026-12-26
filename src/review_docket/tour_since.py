@@ -762,6 +762,7 @@ def _carry(
     return replace(
         marks, done=now(marks.done | whole), read=frozenset(steps[mark] for mark in marks.read if mark in unchanged and mark in steps),
         closed=now(marks.closed | whole), settled=now(marks.settled), opened=now(marks.opened),
+        at=steps.get(marks.at, ""),           # the start page, if the step you had open is gone
     ), entries
 
 

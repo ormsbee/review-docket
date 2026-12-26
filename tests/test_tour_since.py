@@ -403,6 +403,28 @@ def test_an_update_keeps_what_you_did_with_what_is_as_it_was(case):
     assert f"/blob/{case.kept['update']['from']}/libraries/cache.py#L5" in moved["turns"][0]["sources"][1]["href"]
 
 
+def test_the_step_you_had_open_is_the_one_a_tour_opens_at_after_an_update(case):
+    def at():
+        shown = case.shown()
+        return next((step["n"] for step in shown["steps"] if step["mark"] == shown["at"]), 0)
+
+    was = case.kept["outline"]["steps"][1]["mark"]
+    tour.keep_place(case.folder, SESSION, was)
+    assert at() == 2
+    push(case.tree, BIGGER)
+    assert case.update(*updated(case.tree)) == {}
+    assert at() == 2 and case.shown()["at"] != was          # its lines say something else now, and so its mark is another
+
+
+def test_a_tour_whose_step_you_had_open_is_gone_opens_at_the_start(case):
+    tour.keep_place(case.folder, SESSION, case.kept["outline"]["steps"][1]["mark"])
+    push(case.tree, BIGGER)
+    outline, steps = updated(case.tree)
+    del outline["steps"][1]["was"]                             # Claude put another step in the place of that one
+    assert case.update(outline, steps) == {}
+    assert case.shown()["at"] == ""
+
+
 def test_a_follow_up_to_a_question_that_is_gone_is_by_itself_in_its_step(case):
     case.ask("Is that all?", 2, why=1)
     push(case.tree, BIGGER)

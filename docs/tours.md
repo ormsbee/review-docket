@@ -83,6 +83,10 @@ arrow says. For a step that is not on the map, they are the ones that show the s
 **The numbers in the bar at the top** say how far you are. A step's ring fills as you mark its
 items done, and once all of them are, the number is a check. Your marks are kept with the tour.
 
+**A tour opens where you left it**, at the top of the step you had open, even after you quit the
+app. That is kept with your marks, so it is the same on another machine that shares them. A new
+tour opens at its start page.
+
 **Questions to ask**, in the bar at the top, shows what Claude thinks is worth asking the
 author. It is off for each new tour, because a tour is there to explain the change, and you may
 want to form your own view first. It is in the bar only at a step that has any, with how many.
@@ -210,6 +214,8 @@ another model. The rest is not estimated, and nothing limits it.
   them. Each step that Claude wrote again says what changed, and has **Updated** beside its title,
   or **New**, until you are done with it. If all its items were done already and still are, it says
   so until you have looked at it.
+- **The step you had open** is the one the tour opens at, even if its number is another now. If the
+  step is gone, the tour opens at the start page.
 - **What you asked about a step that changed** stays under its lines if they are still in the tour.
   If they are not, it is over the step's code, closed, with the lines as they were. If the step is
   gone, it is on the start page.

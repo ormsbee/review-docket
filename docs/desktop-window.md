@@ -155,7 +155,8 @@ other row with panes kept open carries a fainter one.
   without its pane.
 - **Panes last as long as the window.** Quit the app and they are gone; what you had
   submitted to GitHub is of course kept there. The arrangements stay, and the pull request
-  on show opens again next time, with fresh pages.
+  on show opens again next time, with fresh pages. A guided tour opens at the step you left it
+  at: see [Reading one](tours.md#reading-one).
 - **Zoom is remembered.** Ctrl with `+` or `-` (or Ctrl and the mouse wheel) zooms the side
   you last clicked in, and Ctrl+0 puts it back. A pinch on a touchpad zooms the side it is
   over the same way, rather than magnifying the page until its next load. The list has one

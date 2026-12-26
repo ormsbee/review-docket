@@ -273,6 +273,43 @@ def test_you_are_done_with_an_item_or_a_step_and_can_take_it_back(site):
     assert client.post("/pr/NONE/tour/marks", data={"session": session, "step": step, "done": "1"}, headers=FETCH).status_code == 404
 
 
+def test_a_tour_opens_at_the_step_you_left_it_at(site):
+    client, world = site
+    session = finished(client, world)
+    second = marks(page(client))[0]
+
+    def go(at, session=session):
+        return client.post("/pr/PR2/tour/marks", data={"session": session, "at": at}, headers=FETCH).status_code
+
+    assert ' data-at=""' in page(client)
+    assert go(second) == 204 and f' data-at="{second}"' in page(client)
+    assert go("start") == 204 and ' data-at=""' in page(client)
+    # Only a step there is, in the tour there is.
+    assert go("f" * 20) == go("../x") == go(second, session="nope") == 404
+    assert go(second) == 204
+    finished(client, world)                                              # a new tour starts at its start
+    assert ' data-at=""' in page(client) and go(second) == 409
+
+
+def test_turning_the_pages_of_a_new_tour_that_then_fails_loses_nothing_of_the_one_before(site):
+    client, world = site
+    first = finished(client, world)
+    step, item = marks(page(client))
+
+    def send(session, **fields):
+        return client.post("/pr/PR2/tour/marks", data={"session": session, **fields}, headers=FETCH).status_code
+
+    assert send(first, step=step, item=item, done="1") == send(first, at=step) == 204
+    make(client)
+    second = next(each for each in world.manager.store.all() if each.is_active).id
+    outline, steps = as_written(world.tree)
+    write_tour(world.config.tours_dir / second / "tour", outline, {1: steps[1]})
+    assert f'data-session="{second}"' in page(client) and send(second, at=marks(page(client), 1)[0]) == 204
+    world.finish(second, is_error=True, subtype="error_during_execution", result="Usage limit reached")
+    shown = page(client)
+    assert f'data-session="{first}"' in shown and f' data-at="{step}"' in shown and " data-done" in section(shown, "step-2")
+
+
 def test_what_there_is_to_ask_about_a_whole_step_comes_before_its_code(site):
     client, world = site
     toured(client, world)

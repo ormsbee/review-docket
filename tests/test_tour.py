@@ -309,6 +309,18 @@ def test_marks_belong_to_one_tour(tmp_path):
     assert tour.marks(tmp_path, "s2") == tour.Marks()          # a new tour: nothing done or closed, and questions off
 
 
+def test_the_step_you_have_open_is_kept_with_your_marks(tmp_path):
+    tour.set_marks(tmp_path, "s1", item="bbb", closed=True)
+    tour.keep_place(tmp_path, "s1", "aaa")
+    assert tour.marks(tmp_path, "s1") == tour.Marks(at="aaa", closed=frozenset({"bbb"}))
+    assert tour.set_marks(tmp_path, "s1", questions=True).at == "aaa" == tour.marks(tmp_path, "s1").at
+    tour.keep_place(tmp_path, "s1", "")
+    assert tour.marks(tmp_path, "s1").at == "" and tour.marks(tmp_path, "s2").at == ""
+    # Marks kept by a version of the app that did not note it.
+    (tmp_path / "marks.json").write_text(json.dumps({"session": "s1", "read": ["aaa"], "questions": False, "closed": []}))
+    assert tour.marks(tmp_path, "s1").at == ""
+
+
 def test_you_are_done_with_items_one_by_one_or_with_a_whole_step(tmp_path):
     def mark(**what):
         return tour.set_marks(tmp_path, "s1", step="aaa", items=["x", "y", "z"], **what)
