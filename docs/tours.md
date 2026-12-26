@@ -51,6 +51,16 @@ request does not change, when that is what explains it. A few steps have a diagr
 - **Close an item when you are done with it**, with its heading, which stays in sight while the
   item goes by. Closed, it is the file's name and the line that says what to see there. It stays
   closed until you open it.
+- **The lines over an excerpt say what it is inside of**: the lines that begin the class and
+  the function it is from, with their numbers. An excerpt that is not inside of anything has
+  none. In Python these are always right. In other languages they go by how the code is
+  indented.
+- **Show in file** opens the whole file at those lines, which are marked, with what the pull
+  request adds and removes. The class and function you are in stay at the top as you scroll.
+  The strip by the scrollbar shows the whole file at once: where you came from, and where the
+  changes are. The arrows go from one change to the next, and Esc closes it. It is only for
+  looking around: there is nothing in it to comment on. It needs the commit the tour was made
+  at, so it is not there on a machine that has no clone with that commit.
 - **Open on GitHub** goes to those lines in the pull request's GitHub tab.
 - **Mark as read and go on** ticks a step off and shows the next one. Your ticks are kept with
   the tour. Closing every item does not tick the step: that is yours to say.

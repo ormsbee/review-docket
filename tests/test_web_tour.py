@@ -140,8 +140,8 @@ def test_a_step_shows_its_code_and_says_where_each_why_comes_from(site):
     finished(client, world)
     step = section(page(client), "step-2")
     assert '<span class="tour-path">libraries/cache.py</span>' in step
-    assert re.search(r'<tr data-row class="is-new"><td>9</td><td>\+</td><td>def remembered\(find\):</td></tr>', step)
-    assert re.search(r"<tr data-row><td>1</td><td></td><td>class LibraryNotFound\(Exception\):</td></tr>", step)       # outside the diff
+    assert re.search(r'<tr data-row class="is-new"><td>9</td><td>\+</td><td><span class="hl-k">def</span> <span class="hl-f">remembered</span>\(find\):</td></tr>', step)
+    assert re.search(r'<tr data-row><td>1</td><td></td><td><span class="hl-k">class</span> <span class="hl-t">LibraryNotFound</span>', step)       # outside the diff
     second = git(world.tree, "rev-parse", "--short=10", "HEAD")
     assert f'<a href="https://github.com/openedx/openedx-core/pull/2/commits/{second}"' in step and "commit " + second[:7] in step
     assert re.search(r'href="https://github.com/openedx/openedx-core/pull/2/files#diff-[0-9a-f]{64}R9-R17"[^>]*data-beside="exact"', step)
@@ -480,3 +480,55 @@ def test_what_claude_reads_for_an_answer_is_masked_with_the_rest(tmp_path):
     conn.close()
     world.manager.answer_so_far = lambda session_id: "Read secret.py"
     assert client.get(f"/pr/PR2/tour/status?session={session}").json()["doing"] == ""
+
+
+# ---------------------------------------------- where lines are in their file
+
+
+def test_the_whole_file_of_an_item_can_be_shown(site):
+    client, world = site
+    session, question = toured(client, world)
+    assert page(client).count("data-whole-file") == 3
+    asked = f"/pr/PR2/tour/file?session={session}&item={question['item']}"
+    shown = client.get(asked)
+    assert shown.status_code == 200
+    text = words(shown.text)
+    assert "libraries/cache.py Lines 9 to 17 of 19, marked. The whole file is new in this pull request." in text
+    assert shown.text.count("<tr data-row") == 19 and shown.text.count(" is-here") == 9 and "<textarea" not in shown.text
+    # Only what is in the tour can be asked for, and by nothing but its mark.
+    for wrong in (asked.replace(question["item"], "f" * 20), asked.replace(question["item"], "../x"), asked.replace(session, "0" * 36), "/pr/PR2/tour/file"):
+        assert client.get(wrong).status_code in (404, 410), wrong
+    assert client.get(asked.replace("PR2", "NONE")).status_code == 404
+
+    # It is masked with the rest of a sensitive pull request.
+    conn = db.connect(world.config.cache_db_path)
+    conn.execute("UPDATE pull_requests SET is_sensitive = 1 WHERE id = 'PR2'")
+    conn.commit()
+    conn.close()
+    assert client.get(asked).status_code == 404
+
+
+def test_a_tour_whose_commit_is_gone_still_shows_and_offers_no_whole_file(site):
+    client, world = site
+    session, question = toured(client, world)
+    world.tree.rename(world.tree.with_name("elsewhere"))
+    shown = page(client)
+    assert "data-whole-file" not in shown and '<span class="hl-k">def</span> <span class="hl-f">remembered</span>' in shown
+    gone = client.get(f"/pr/PR2/tour/file?session={session}&item={question['item']}")
+    assert gone.status_code == 410 and "is no longer on this machine" in gone.text
+    # The clone that checkouts come from does as well as the checkout.
+    clone = world.config.repos_dir / "openedx" / "openedx-core.git"
+    clone.parent.mkdir(parents=True)
+    git(world.tree.with_name("elsewhere"), "clone", "--quiet", "--bare", ".", str(clone))
+    assert "data-whole-file" in page(client)
+
+
+def test_the_page_says_what_an_excerpt_is_inside_of(site):
+    client, world = site
+    def inner(outline, steps):
+        steps[2]["places"][0].update(start=12, end=15)
+
+    finished(client, world, change=inner)
+    step = section(page(client), "step-2")
+    assert re.findall(r'<tr class="tour-within"><td>(\d+)</td>', step) == ["9", "10"]
+    assert step.index("tour-within") < step.index("<tr data-row")

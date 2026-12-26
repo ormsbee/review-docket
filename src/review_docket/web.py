@@ -32,6 +32,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from . import claude, db, finished, queries, synclog
 from . import tour as tours
 from .ai import PassStats, ReadingPass
+from .checkout import CheckoutError
 from .config import EFFORTS, Config
 from .github import GitHubClient, GitHubError, find_token
 from .history import Recorder, build_history, listed_ids, note_reading, seen_url, spent_today
@@ -1003,10 +1004,11 @@ def create_app(
         folder = tours.tour_folder(config, row["repo"], row["number"], sensitive=sensitive)
         # Until a new tour has an order to read in, the one you have is there to go on with.
         kept = (sessions.tour_so_far(making) if making is not None else None) or tours.kept_tour(folder)
-        shown = None
+        shown, files = None, None
         if kept is not None:
+            files = sessions.tour_files(kept, row["repo"], row["number"])
             try:
-                shown = tours.shown(kept, tours.marks(folder, kept["session"]), repo=row["repo"], number=row["number"])
+                shown = tours.shown(kept, tours.marks(folder, kept["session"]), repo=row["repo"], number=row["number"], files=files)
             except (KeyError, TypeError, ValueError):
                 kept = None                  # not as this app wrote it: as good as none
         about = None
@@ -1032,7 +1034,7 @@ def create_app(
         options = launch_options(config)
         models = tuple(dict.fromkeys((config.tour.model, *options.models)))
         return {
-            **page, "tour": shown, "about": about, "talks": talks, "why_not_ask": why_not, "later": later,
+            **page, "tour": shown, "about": about, "talks": talks, "why_not_ask": why_not, "later": later, "whole": files is not None,
             "asked": asked_version(folder, shown["session"]) if shown else "", "answering": bool(shown) and sessions.answering(shown["session"]) is not None,
             "making": view if making else None, "ended": view if ended else None,
             "finished": finished_refusal(pr_id, "") is not None, "enabled": options.enabled, "models": models, "efforts": EFFORTS,
@@ -1063,6 +1065,35 @@ def create_app(
             return PlainTextResponse("That pull request is not tracked, or has closed.", status_code=404)
         template = "_tour.html" if request.query_params.get("partial") == "1" else "tour.html"
         return templates.TemplateResponse(request, template, {"page": data})
+
+    @app.get("/pr/{pr_id}/tour/file", response_class=HTMLResponse)
+    def tour_file(request: Request, pr_id: str):
+        """The whole file that an item of a tour shows lines of, with those lines and the pull request's changes marked.
+
+        The page names the item, by its mark, and never the file.
+        """
+        row = on_list(pr_id, "repo, number, is_sensitive")
+        sensitive = row is not None and bool(row["is_sensitive"])
+        if row is None or (sensitive and not wants_sensitive(request)):
+            return PlainTextResponse("That pull request is not tracked, or has closed.", status_code=404)
+        session, item = request.query_params.get("session") or "", request.query_params.get("item") or ""
+        making = next((made for made in sessions.tours_of(pr_id) if made.id == session and made.is_active), None)
+        kept = sessions.tour_so_far(making) if making else tours.kept_tour(tours.tour_folder(config, row["repo"], row["number"], sensitive=sensitive))
+        if kept is None or kept["session"] != session or not TOUR_MARK.fullmatch(item):
+            return PlainTextResponse("Those lines are not in this tour. Reload to see it as it is.", status_code=404)
+        gone = "The commit this tour was made at is no longer on this machine, so the whole file cannot be shown here."
+        files = sessions.tour_files(kept, row["repo"], row["number"])
+        if files is None:
+            return PlainTextResponse(gone, status_code=410)
+        try:
+            found = tours.whole_file(kept, item, files, repo=row["repo"])
+        except ValueError as error:
+            return PlainTextResponse(str(error), status_code=413)
+        except CheckoutError:
+            found = None
+        if found is None:
+            return PlainTextResponse(gone, status_code=410)
+        return templates.TemplateResponse(request, "_tour_file.html", {"file": found})
 
     @app.get("/pr/{pr_id}/tour/status")
     def tour_status(request: Request, pr_id: str):

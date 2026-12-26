@@ -114,6 +114,8 @@
       location.assign(`/shell/link?${new URLSearchParams({ id, url: link.href })}`);
       return;
     }
+    const inside = event.target.closest(".tour-within");
+    if (inside && window.getSelection().isCollapsed) return openFile(inside.closest(".tour-item"));
     const button = event.target.closest("button");
     if (!button) return;
     if (button.dataset.go) go(Number(button.dataset.go));
@@ -121,6 +123,7 @@
     else if ("questionsSwitch" in button.dataset) switchQuestions(button);
     else if ("closeItem" in button.dataset) toggle(button.closest(".tour-item"));
     else if ("done" in button.dataset) mark();
+    else if ("wholeFile" in button.dataset) openFile(button.closest(".tour-item"));
     else if ("askItem" in button.dataset) askAll(button.closest(".tour-item"));
     else if ("quick" in button.dataset) askQuickly(button);
     else if ("cancelQuestion" in button.dataset) closeBox();
@@ -274,7 +277,7 @@
   // By their numbers: press on one, drag to another, or press on another with Shift.
   root.addEventListener("pointerdown", (event) => {
     if (offer && !event.target.closest(".tour-offer")) offer.hidden = true;
-    const cell = event.target.closest("tr[data-row] > td:nth-child(-n+2)");
+    const cell = event.target.closest(".tour-item tr[data-row] > td:nth-child(-n+2)");
     if (!cell || event.button !== 0 || !canAsk()) return;
     event.preventDefault();                  // it is no selection of text
     const item = cell.closest(".tour-item");
@@ -718,6 +721,133 @@
     if (await send(`/session/${encodeURIComponent(session)}/seen`)) tellWindow();
   }
   for (const doing of ["focus", "pointerdown", "keydown", "wheel"]) window.addEventListener(doing, () => setTimeout(noteSeen, 0), { passive: true });
+
+  // -------------------------------------------- where lines are in their file
+
+  // The whole file that an item's lines are from, in a dialog over the tour: at those lines, which are marked, with what
+  // the pull request changes. It is there to look around in, and nothing in it can be asked about or changed.
+  const dialog = document.getElementById("whole-file");
+
+  async function openFile(item) {
+    let text;
+    try {
+      const about = new URLSearchParams({ session: tour.dataset.session, item: item.dataset.item });
+      const response = await fetch(`${address}/file?${about}`, { headers: { "X-Requested-With": "fetch" } });
+      text = await response.text();
+      if (!response.ok) return say(text.slice(0, 600));
+    } catch {
+      return say("Could not reach the app. Is it still running?");
+    }
+    say("");
+    const view = document.adoptNode(new DOMParser().parseFromString(text, "text/html").querySelector(".file-view"));
+    dialog.replaceChildren(view);
+    dialog.showModal();
+    lookAround(view);
+  }
+
+  dialog.addEventListener("close", () => dialog.replaceChildren());         // a long file is a lot of page to keep
+  dialog.addEventListener("click", (event) => {
+    if (event.target !== dialog) return;                 // and beside it is the backdrop, which is the dialog's own
+    const box = dialog.getBoundingClientRect();
+    if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) dialog.close();
+  });
+
+  function lookAround(view) {
+    const scroller = view.querySelector(".file-scroll");
+    const where = view.querySelector(".file-where");
+    const map = view.querySelector(".file-map");
+    const count = view.querySelector("[data-change-at]");
+    const rows = scroller.querySelectorAll("tr");
+    const [first, last] = [Number(view.dataset.first), Number(view.dataset.last)];
+    const changes = JSON.parse(view.dataset.changes);
+    const scopes = JSON.parse(view.dataset.scopes);
+    const high = scroller.querySelector("table").offsetHeight / rows.length;        // no line wraps, so all are as high
+    let change = -1;                           // the change you were last taken to, until you scroll by yourself
+
+    // Bring some rows a third of the way down, or as near the top as they need to be for all of them to be seen.
+    function bring(from, to) {
+      const room = scroller.clientHeight - (to - from + 1) * high;
+      scroller.scrollTop = from * high - Math.max(Math.min(room / 2, scroller.clientHeight / 3), high * 4);
+    }
+
+    // The lines that begin what the top line you can see is inside of stay over it.
+    function sayWhere() {
+      let held = [];
+      for (let lines = 0; lines < 4; lines = held.length) {
+        const top = Math.floor(scroller.scrollTop / high + 0.01) + lines;
+        held = scopes.filter(([from, to]) => from < top && top <= to).slice(-4);
+        if (held.length <= lines) break;
+      }
+      const said = held.map(([row]) => row).join();
+      if (where.dataset.said === said) return;
+      where.dataset.said = said;
+      const table = element("table", "", element("tbody", "", ...held.map(([row]) => {
+        const line = rows[row].cloneNode(true);
+        line.className = "";
+        // Its columns as wide as those under it, which the longest numbers and the signs make them.
+        [0, 1].forEach((at) => Object.assign(line.cells[at].style, { boxSizing: "border-box", minWidth: `${rows[row].cells[at].offsetWidth}px` }));
+        line.addEventListener("click", () => { scroller.scrollTop = (row - held.length) * high; });
+        return line;
+      })));
+      where.replaceChildren(...(held.length ? [table] : []));
+    }
+
+    // The change each button goes to: the one after or before the one you were taken to, or, once you have scrolled by
+    // yourself, the first that begins below or above the middle of what you can see. There may be none that way.
+    function changeBy(by) {
+      if (change >= 0) return changes[change + by] ? change + by : -1;
+      const middle = (scroller.scrollTop + scroller.clientHeight / 2) / high;
+      return by > 0 ? changes.findIndex(([from]) => from > middle) : changes.findLastIndex(([from]) => from < middle);
+    }
+
+    function sayChange() {
+      if (!count) return;
+      const middle = (scroller.scrollTop + scroller.clientHeight / 2) / high;
+      const at = change >= 0 ? change : changes.findIndex(([from, to]) => from <= middle && middle < to + 1);
+      count.textContent = at < 0 ? `${changes.length} change${changes.length === 1 ? "" : "s"}` : `Change ${at + 1} of ${changes.length}`;
+      for (const button of view.querySelectorAll("[data-change]")) button.disabled = changeBy(Number(button.dataset.change)) < 0;
+    }
+
+    function goToChange(by) {
+      const to = changeBy(by);
+      if (to < 0) return;
+      change = to;
+      bring(...changes[to]);
+      sayChange();
+    }
+
+    // Beside the scrollbar, the whole file at once: what the pull request changes, and the lines you came from.
+    const mark = (name, from, to) => {
+      const made = element("span", name);
+      Object.assign(made.style, { top: `${from / rows.length * 100}%`, height: `${(to - from + 1) / rows.length * 100}%` });
+      return made;
+    };
+    const kinds = ["", "is-new", "is-old", "is-both"];
+    map.append(...changes.map(([from, to, kind]) => mark(kinds[kind], from, to)), mark("is-here", first, last));
+    map.addEventListener("click", (event) => {
+      const box = map.getBoundingClientRect();
+      const row = Math.round((event.clientY - box.top) / box.height * rows.length);
+      bring(row, row);
+    });
+
+    view.addEventListener("click", (event) => {
+      const button = event.target.closest("button");
+      if (button?.dataset.change) goToChange(Number(button.dataset.change));
+      else if (button && "backToLines" in button.dataset) {
+        change = -1;
+        bring(first, last);
+      }
+    });
+    for (const doing of ["wheel", "keydown", "pointerdown"]) {
+      scroller.addEventListener(doing, () => { change = -1; }, { passive: true });
+    }
+    // The lines over the top scroll sideways with the rest.
+    scroller.addEventListener("scroll", () => { sayWhere(); sayChange(); where.scrollLeft = scroller.scrollLeft; }, { passive: true });
+    bring(first, last);
+    sayWhere();
+    sayChange();
+    scroller.focus({ preventScroll: true });
+  }
 
   // ------------------------------------------------------------- the map
 

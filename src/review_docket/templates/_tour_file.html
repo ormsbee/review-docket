@@ -1,0 +1,24 @@
+{% from "_parts.html" import icon %}
+{# A whole file, for the dialog that says where a tour's lines are in it. tour.js goes to them, and says as you scroll what
+   you are inside of. Each row's place in the table is what the numbers in the data attributes count, from 0. #}
+<div class="file-view" data-first="{{ file.first }}" data-last="{{ file.last }}" data-changes="{{ file.changes | tojson | forceescape }}" data-scopes="{{ file.scopes | tojson | forceescape }}">
+  <header>
+    <div>
+      <h2 id="whole-file-title" class="tour-path">{{ file.path }}</h2>
+      <p class="fine">{{ file.words[:1] | upper }}{{ file.words[1:] }} of {{ "{:,}".format(file.of) }}, marked{% if file.is_new %}. The whole file is new in this pull request{% elif file.changes %}. The pull request {% if file.added %}adds {{ "{:,}".format(file.added) }} line{{ "" if file.added == 1 else "s" }}{% endif %}{% if file.added and file.removed %} and {% endif %}{% if file.removed %}removes {{ "{:,}".format(file.removed) }}{% if not file.added %} line{{ "" if file.removed == 1 else "s" }}{% endif %}{% endif %}{% else %}. The pull request does not change this file{% endif %}.</p>
+    </div>
+    <div class="file-acts">
+      {% if file.changes and not file.is_new %}<span class="file-changes"><button type="button" data-change="-1" aria-label="Previous change" title="Previous change">↑</button><span data-change-at>{{ file.changes | length }} change{{ "" if file.changes | length == 1 else "s" }}</span><button type="button" data-change="1" aria-label="Next change" title="Next change">↓</button></span>{% endif %}
+      <button type="button" data-back-to-lines>Back to {{ file.words }}</button>
+      {% if file.href %}<a href="{{ file.href }}" target="_blank" rel="noopener">Open on GitHub</a>{% endif %}
+      <form method="dialog"><button type="submit" class="dialog-close" aria-label="Close" title="Close (Esc)">{{ icon("close") }}</button></form>
+    </div>
+  </header>
+  <div class="file-body">
+    <div class="file-where tour-code" aria-hidden="true"></div>
+    <div class="file-scroll tour-code" tabindex="0" aria-label="{{ file.path }}"><table><tbody>
+{% for row in file.rows %}<tr data-row class="{% if row.kind == "+" %}is-new{% elif row.kind == "-" %}is-old{% endif %}{% if file.first <= loop.index0 <= file.last %} is-here{% endif %}{% if loop.index0 == file.first %} is-first{% endif %}{% if loop.index0 == file.last %} is-last{% endif %}"><td>{{ row.line }}</td><td>{{ row.kind }}</td><td>{{ row.code }}</td></tr>
+{% endfor %}</tbody></table></div>
+    <div class="file-map" aria-hidden="true" title="Where this is in the file: the lines you came from, and what the pull request changes"></div>
+  </div>
+</div>

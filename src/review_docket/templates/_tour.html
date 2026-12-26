@@ -195,11 +195,13 @@
     {% set path %}<span class="tour-path">{{ place.path }}{% if place.old %} <span class="tag">as it was</span>{% endif %}</span>{% endset %}
     {# One that the questions on show opened, though you had closed it, says so: they close it again as they go. #}
     <section class="tour-item" data-item="{{ place.mark }}"{% if not place.open %} data-closed{% elif place.closed %} data-reopened{% endif %}{% if place.asks %} data-has-ask{% endif %} aria-label="{{ place.path }}, {{ place.lines }}">
-      <header>{{ closer(place, path) }}{% if not page.why_not_ask %}<button type="button" class="quiet tour-ask-here" data-ask-item title="Ask Claude about these lines. For some of them, select those, or drag over their numbers.">Ask</button>{% endif %}{% if place.href %}<a href="{{ place.href }}" target="_blank" rel="noopener" data-beside="exact" title="Show {{ place.lines }} on GitHub">Open on GitHub</a>{% endif %}</header>
+      <header>{{ closer(place, path) }}{% if page.whole %}<button type="button" class="tour-item-act" data-whole-file title="Show the whole file, with these lines and what the pull request changes marked">Show in file</button>{% endif %}{% if not page.why_not_ask %}<button type="button" class="tour-item-act" data-ask-item title="Ask Claude about these lines. For some of them, select those, or drag over their numbers.">Ask</button>{% endif %}{% if place.href %}<a href="{{ place.href }}" target="_blank" rel="noopener" data-beside="exact" title="Show {{ place.lines }} on GitHub">Open on GitHub</a>{% endif %}</header>
       {% if place.note %}<p class="tour-see">{{ place.note }}</p>{% endif %}
       <div class="tour-inside">
       <div class="tour-code" tabindex="0"><table><tbody>
-        {% for row in place.rows %}<tr data-row{% if row.kind == "+" %} class="is-new"{% elif row.kind == "-" %} class="is-old"{% endif %}><td>{{ row.line }}</td><td>{{ row.kind }}</td><td{% if row.comment %} class="is-comment"{% endif %}>{{ row.text }}</td></tr>
+        {# What the lines are inside of, by the lines that begin it, as a diff on GitHub says over each part of it. #}
+        {% for row in place.within %}<tr class="tour-within"><td>{{ row.line }}</td><td></td><td>{{ row.code }}</td></tr>
+        {% endfor %}{% for row in place.rows %}<tr data-row{% if row.kind == "+" %} class="is-new"{% elif row.kind == "-" %} class="is-old"{% endif %}><td>{{ row.line }}</td><td>{{ row.kind }}</td><td>{{ row.code }}</td></tr>
         {% endfor %}</tbody></table></div>
       {% for item in place.whys %}{{ why(item) }}{% endfor %}
       {% for parts in place.asks %}{{ ask(parts) }}{% endfor %}

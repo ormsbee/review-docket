@@ -119,6 +119,11 @@ def commit_of(tree: Path) -> str | None:
     return _rev(tree, "HEAD") if tree.is_dir() else None
 
 
+def has_commit(tree: Path, commit: str) -> bool:
+    """Whether a checkout, or the clone behind one, has a commit."""
+    return tree.is_dir() and _rev(tree, commit) is not None
+
+
 def as_on_github(tree: Path, number: int) -> bool:
     """Whether a working tree holds its pull request as GitHub had it when last fetched, with nothing changed in it."""
     return (

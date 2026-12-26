@@ -478,3 +478,83 @@ def test_what_you_asked_is_kept_with_the_tour_it_is_about(tmp_path):
     assert [entry["id"][0] for entry in tour.asked(folder, "S1")] == ["b", "c"] and tour.asked(folder, "S2") == []
     # And a file that is not as this app wrote it takes nothing down.
     assert tour.talks(kept, [{"id": 1}, {**first, "first": "x"}, {**first, "step": "f" * 20}], repo="acme/widgets", number=7) == []
+
+
+# ---------------------------------------------- where lines are in their file
+
+
+def files_of(tmp_path, kept):
+    return tour.Files(tmp_path / "tree", kept["base"], kept["head"])
+
+
+def test_a_place_says_what_its_lines_are_inside_of(tmp_path):
+    kept, _, step, item = kept_with(tmp_path)
+    lookup, cache = kept["steps"][0]["places"][0], kept["steps"][1]["places"][0]
+    assert lookup["within"] == [] and cache["within"] == []            # these begin outside of everything
+    text = files_of(tmp_path, kept).text("libraries/cache.py")
+    assert tour.within({**cache, "start": 12, "end": 14}, text) == [[9, "def remembered(find):"], [10, "    def find_once(key):"]]
+    assert tour.within({**cache, "start": 8, "end": 9}, text) == []       # a blank line first is no place to go by
+    # A tour kept before the app noted it has it worked out from the files, if they are there, and its marks stay as they were.
+    before = {key: value for key, value in cache.items() if key != "within"}
+    kept["steps"][1]["places"][0] = {**before, "start": 12, "end": 17, "rows": cache["rows"][3:]}
+    shown = tour.shown(kept, tour.Marks(), repo="acme/widgets", number=7, files=files_of(tmp_path, kept))["steps"][1]["places"][0]
+    assert [line["line"] for line in shown["within"]] == [9, 10] and "find_once" in shown["within"][1]["code"]
+    alone = tour.shown(kept, tour.Marks(), repo="acme/widgets", number=7)["steps"][1]["places"][0]
+    assert alone["within"] == [] and alone["mark"] == shown["mark"]
+
+
+def test_code_is_colored_and_still_only_text(tmp_path):
+    kept, *_ = kept_with(tmp_path)
+    place = kept["steps"][1]["places"][0]
+    for files in (files_of(tmp_path, kept), None):
+        first = tour.shown(kept, tour.Marks(), repo="acme/widgets", number=7, files=files)["steps"][1]["places"][0]["rows"][0]["code"]
+        assert first == '<span class="hl-k">def</span> <span class="hl-f">remembered</span>(find):'
+    place["rows"][0][3] = 'x = "<script>&'                      # not what the file says, so not colored as the file
+    code = tour._in_colors(place["path"], place["rows"], files_of(tmp_path, kept))
+    assert "<script>" not in code[0] and "&lt;script&gt;&amp;" in code[0]
+
+
+def test_the_whole_file_marks_the_lines_and_what_changed(tmp_path):
+    kept, _, step, item = kept_with(tmp_path)
+    files = files_of(tmp_path, kept)
+    lookup = tour._place_mark(kept["steps"][0]["places"][0])
+    found = tour.whole_file(kept, lookup, files, repo="acme/widgets")
+    assert (found["path"], found["words"], found["of"]) == ("libraries/lookup.py", "lines 3 to 9", 16)
+    assert [found["rows"][index]["line"] for index in (found["first"], found["last"])] == [3, 9]
+    assert (found["added"], found["removed"], found["is_new"]) == (2, 0, False)
+    changed = [found["rows"][index]["line"] for first, last, _ in found["changes"] for index in range(first, last + 1)]
+    assert changed == [row["line"] for row in found["rows"] if row["kind"] == "+"] and 7 in changed
+    assert [found["rows"][first]["line"] for first, _ in found["scopes"]] == [8]
+    assert found["href"] == f"https://github.com/acme/widgets/blob/{kept['head']}/libraries/lookup.py#L3-L9"
+    assert tour.whole_file(kept, item, files, repo="acme/widgets")["is_new"]
+    # One the pull request does not change is all there, too.
+    errors = tour._place_mark(kept["steps"][1]["places"][1])
+    assert tour.whole_file(kept, errors, files, repo="acme/widgets")["changes"] == []
+    assert tour.whole_file(kept, "f" * 20, files, repo="acme/widgets") is None
+
+
+def test_the_whole_file_has_the_lines_that_were_removed(tmp_path):
+    kept, *_ = kept_with(tmp_path)
+    place = {"path": "schema.sql", "side": "old", "start": 1, "end": 1, "note": "", "rows": [["-", 1, None, "-- libraries, one to a row"]]}
+    kept["steps"][0]["places"].append(place)
+    found = tour.whole_file(kept, tour._place_mark(place), files_of(tmp_path, kept), repo="acme/widgets")
+    assert [(row["line"], row["kind"]) for row in found["rows"]] == [(1, "-"), (1, ""), (2, "+")]
+    assert (found["words"], found["first"], found["last"]) == ("removed line 1", 0, 0) and found["changes"] == [[0, 0, 2], [2, 2, 1]]
+    assert f"/blob/{kept['base']}/schema.sql#L1-L1" in found["href"]
+
+
+def test_a_renamed_file_is_followed_and_a_long_one_is_refused(tmp_path, monkeypatch):
+    tree = make_tree(tmp_path / "tree")
+    git(tree, "mv", "libraries/lookup.py", "libraries/finding.py")
+    git(tree, "commit", "--quiet", "-m", "Rename")
+    base, head = git(tree, "rev-parse", "origin/main"), git(tree, "rev-parse", "HEAD")
+    files = tour.Files(tree, base, head)
+    assert files.before("libraries/finding.py") == "libraries/lookup.py" and files.before("schema.sql") == "schema.sql"
+    assert "remembered" not in files.text("libraries/finding.py", "old") and "remembered" in files.text("libraries/finding.py")
+    assert {row[0] for row in files.rows("libraries/finding.py")} == {" ", "+"}         # not a file that is all new
+    for nowhere in ("../x", "/etc/passwd", "-x", "", "libraries/none.py"):
+        assert files.text(nowhere) is None
+    place = {"path": "libraries/finding.py", "side": "new", "start": 1, "end": 1, "note": "", "rows": [[" ", 1, 1, "x"]]}
+    monkeypatch.setattr(tour, "MOST_SHOWN", 5)
+    with pytest.raises(ValueError, match="This file has 16 lines, and 5 is the most"):
+        tour.whole_file({"steps": [None, {"places": [place]}]}, tour._place_mark(place), files, repo="acme/widgets")

@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -907,6 +908,18 @@ class SessionManager:
         if draft.outline is None:
             return None
         return tour.as_kept({"session": session.id}, self._working[session.id].change, draft)
+
+    def tour_files(self, kept: dict, repo: str, number: int) -> tour.Files | None:
+        """The whole files of a kept tour, from whatever on this machine still has the commit it was made at: the checkout
+        its session read, or the clone that checkouts of its repository come from. None if nothing does."""
+        base, head = str(kept.get("base")), str(kept.get("head"))
+        if not all(re.fullmatch(r"[0-9a-f]{40}", commit) for commit in (base, head)) or not checkouts.REPO_NAME.fullmatch(repo) or ".." in repo:
+            return None
+        made = self.store.get(str(kept.get("session")))
+        for tree in (Path(made.checkout) if made and made.checkout else None, self.config.repos_dir / f"{repo}.git"):
+            if tree is not None and checkouts.has_commit(tree, head):
+                return tour.Files(tree, base, head)
+        return None
 
     def tour_stamp(self, session: Session) -> str:
         """Changes whenever Claude writes more of a tour."""

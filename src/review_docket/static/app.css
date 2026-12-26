@@ -17,6 +17,13 @@
   --red: #b4322a;
   --amber: #8a5a00;
   --purple: #7340c2;
+  --hl-comment: #59636e;
+  --hl-string: #0a3069;
+  --hl-keyword: #cf222e;
+  --hl-constant: #0550ae;
+  --hl-function: #6639ba;
+  --hl-class: #953800;
+  --hl-tag: #116329;
   --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans", "Helvetica Neue", sans-serif;
   --rail: 15.5rem;
   /* How tall the bar across the top is. What stays put beneath it as the page scrolls starts
@@ -39,6 +46,13 @@
     --red: #f0877e;
     --amber: #e0b458;
     --purple: #c4a2ff;
+    --hl-comment: #9198a1;
+    --hl-string: #a5d6ff;
+    --hl-keyword: #ff7b72;
+    --hl-constant: #79c0ff;
+    --hl-function: #d2a8ff;
+    --hl-class: #ffa657;
+    --hl-tag: #7ee787;
   }
 }
 
@@ -1210,7 +1224,7 @@ a.history-title:hover { text-decoration: underline; }
 .tour-item { border: 1px solid var(--rule); border-radius: 8px; overflow: clip; }
 .tour-item > header {
   position: sticky; top: calc(var(--bar) + var(--tour-bar, var(--bar))); z-index: 1;
-  display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.35rem 0.9rem 0.35rem 0.5rem;
+  display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; padding: 0.35rem 0.9rem 0.35rem 0.5rem;
   background: var(--surface); border-bottom: 1px solid var(--rule);
 }
 .in-desktop .tour-item > header { top: var(--tour-bar, var(--bar)); }
@@ -1236,7 +1250,20 @@ a.history-title:hover { text-decoration: underline; }
 .tour-code [data-row] td:nth-child(3) { padding-right: 1em; }
 .tour-code .is-new { background: color-mix(in srgb, var(--green) 14%, transparent); }
 .tour-code .is-old { background: color-mix(in srgb, var(--red) 14%, transparent); }
-.tour-code .is-comment { color: var(--ink-2); }
+/* What the lines are inside of: the lines of the file that begin it, over them and not among them. */
+.tour-within { cursor: pointer; background: var(--surface); }
+.tour-code .tour-within td { padding: 0; white-space: pre; border-bottom: 1px dotted var(--rule); }
+.tour-code .tour-within td:nth-child(1) { width: 1%; padding: 0 0.8em 0 1em; color: var(--ink-3); text-align: right; user-select: none; }
+.tour-code .tour-within td:nth-child(3) { padding-right: 1em; opacity: 0.8; }
+.tour-within:hover td:nth-child(3) { opacity: 1; }
+/* Code in the colors GitHub gives it, by what each piece is: see source.py. */
+.hl-c { color: var(--hl-comment); }
+.hl-s { color: var(--hl-string); }
+.hl-k { color: var(--hl-keyword); }
+.hl-n { color: var(--hl-constant); }
+.hl-f { color: var(--hl-function); }
+.hl-t { color: var(--hl-class); }
+.hl-g { color: var(--hl-tag); }
 /* Lines you are choosing to ask about, by their numbers, and those you have asked about. */
 [data-can-ask] [data-row] td:nth-child(-n+2) { cursor: pointer; touch-action: none; }
 [data-can-ask] [data-row]:hover td:nth-child(1) { color: var(--ink); }
@@ -1244,12 +1271,42 @@ a.history-title:hover { text-decoration: underline; }
 .tour-code .is-asked td:first-child { box-shadow: inset 3px 0 0 var(--iris); }
 #tour { position: relative; }
 .tour-offer { position: absolute; z-index: 3; box-shadow: 0 2px 10px rgb(0 0 0 / 0.25); }
-.tour-ask-here { flex: none; }
+.tour-item-act { flex: none; padding: 0.05rem 0.55rem; font-size: 0.93rem; color: var(--ink-2); }
+.tour-item-act:hover { color: var(--ink); }
 .tour-why, .tour-ask { padding: 0.75rem 0.9rem; background: var(--surface); }
 .tour-inside > :is(.tour-why, .tour-ask):not(:first-child) { border-top: 1px solid var(--rule); }
 .tour-why h3, .tour-ask h3 { margin: 0; font-size: 1rem; font-weight: 700; }
 .tour-ask { box-shadow: inset 3px 0 0 var(--amber); }
 .tour:not([data-questions]) [data-ask] { display: none; }
+
+/* A whole file, in a dialog over the tour, at the lines you came from. */
+.file-dialog {
+  width: min(100rem, calc(100vw - 2.5rem)); max-width: none; height: calc(100vh - 2.5rem); max-height: none; padding: 0;
+  border: 1px solid var(--rule); border-radius: 10px; background: var(--paper); color: var(--ink); overflow: hidden;
+}
+.file-dialog::backdrop { background: rgb(0 0 0 / 0.45); }
+.file-view { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.file-view > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1.2rem; padding: 0.6rem 0.7rem 0.6rem 1rem; background: var(--surface); border-bottom: 1px solid var(--rule); }
+.file-view h2 { margin: 0; font-weight: 700; }
+.file-acts, .file-changes { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.8rem; }
+.file-changes { gap: 0.4rem; color: var(--ink-2); }
+.file-body { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 14px; min-height: 0; }
+.file-scroll { overflow: auto; container-type: normal; }
+.file-scroll:focus-visible { outline-offset: -2px; }
+.file-where { position: absolute; top: 0; left: 0; right: 14px; z-index: 1; overflow: hidden; container-type: normal; background: var(--surface); }
+.file-where:not(:empty) { border-bottom: 1px solid var(--rule); box-shadow: 0 3px 8px rgb(0 0 0 / 0.18); }
+.file-where tr { cursor: pointer; }
+.file-where tr:hover { background: var(--iris-wash); }
+/* The lines you came from: a bar beside them, a line over and under, and their numbers filled. */
+.file-scroll .is-here > td:nth-child(1) { background: var(--iris); color: var(--paper); font-weight: 650; }
+.file-scroll .is-first > td { box-shadow: inset 0 2px 0 var(--iris); }
+.file-scroll .is-last > td { box-shadow: inset 0 -2px 0 var(--iris); }
+.file-scroll .is-first.is-last > td { box-shadow: inset 0 2px 0 var(--iris), inset 0 -2px 0 var(--iris); }
+.file-map { position: relative; cursor: pointer; background: var(--surface); border-left: 1px solid var(--rule); }
+.file-map span { position: absolute; right: 2px; width: 5px; min-height: 2px; border-radius: 1px; background: var(--green); }
+.file-map .is-old { background: var(--red); }
+.file-map .is-both { background: linear-gradient(90deg, var(--red) 50%, var(--green) 50%); }
+.file-map .is-here { left: 1px; right: auto; width: 4px; min-height: 6px; background: var(--iris); }
 
 /* What you ask Claude, and what it answers, under the lines they are about or at the end of the step. In the code they are
    as wide as what you can see of it, and stay put as long lines scroll. */

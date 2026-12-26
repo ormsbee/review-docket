@@ -593,6 +593,7 @@ dependencies = [
     { name = "fastapi" },
     { name = "httpx" },
     { name = "jinja2" },
+    { name = "pygments" },
     { name = "uvicorn" },
     { name = "websockets" },
 ]
@@ -615,6 +616,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "jinja2", specifier = ">=3.1" },
+    { name = "pygments", specifier = ">=2.19" },
     { name = "pyside6-qtads", marker = "extra == 'desktop'", specifier = ">=5.1.1.1" },
     { name = "pyside6-webengine", marker = "extra == 'desktop'", specifier = ">=6.12" },
     { name = "uvicorn", specifier = ">=0.30" },
