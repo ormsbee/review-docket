@@ -154,7 +154,9 @@ in a narrow list) words that say what the session is doing:
 | Stopped, Failed | Nothing is waiting. Click **Claude** on a failed one for why. |
 
 A session that makes a [guided tour](tours.md) says **Making a tour**, then **Tour ready**, and
-its row's button is **Tour**, which opens the pull request's Tour tab.
+its row's button is **Tour**, which opens the pull request's Tour tab. When Claude answers a
+[question about the tour](tours.md#asking-about-it), the row says **Finished** only if you were
+not in the tour to see the answer come.
 
 Review ready, Tour ready, Input needed, and Finished are in your theme's highlight color, and so is the
 outline of the **Claude** button beside them. They count toward "ready for you" over the list.

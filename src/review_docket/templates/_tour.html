@@ -20,6 +20,53 @@
 <button type="button" class="tour-closer" data-close-item aria-expanded="{{ 'true' if item.open else 'false' }}"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>{{ name }}</button>
 {%- endmacro %}
 
+{# A few boxes from left to right, the last colored by how it turns out. #}
+{% macro drawing(found) -%}
+<div class="tour-diagram">{% if found.title %}<h2>{{ found.title }}</h2>{% endif %}
+  {% for row in found.rows %}<div class="tour-flow">{% if row.label %}<p>{{ row.label }}</p>{% endif %}
+    <ol class="plain">{% for box in row.boxes %}<li{% if loop.last and row.end %} class="is-{{ row.end }}"{% endif %}><span>{{ box }}</span></li>{% endfor %}</ol></div>{% endfor %}
+</div>
+{%- endmacro %}
+
+{# Where you write a question for Claude: about a step, about lines of it (tour.js says which), or on from an answer. #}
+{% macro question_box(label, name="Ask", step="", talk=None, quick=False, cancel=False, hint="") -%}
+<form class="tour-question" data-tour-question data-step="{{ step }}"{% if talk %} data-item="{{ talk.item }}" data-first="{{ talk.first }}" data-last="{{ talk.last }}"{% endif %}>
+  <label><span{% if hint %} class="visually-hidden"{% endif %} data-about>{{ label }}</span>
+    <textarea name="question" rows="1" maxlength="4000" placeholder="{{ hint or 'Your question' }}"></textarea></label>
+  <span class="tour-question-acts"><button type="submit"{% if not hint %} class="primary"{% endif %}>{{ name }}</button>{% if cancel %}<button type="button" class="quiet" data-cancel-question>Cancel</button>{% endif %}</span>
+  {% if quick %}<p class="tour-quick">{% for asked in ("Why is it done this way?", "What would break without it?", "Draw this") %}<button type="button" data-quick="{{ asked }}">{{ asked }}</button>{% endfor %}</p>{% endif %}
+  <p class="tour-refused" role="alert" hidden></p>
+  <p class="fine tour-later" hidden></p>
+</form>
+{%- endmacro %}
+
+{# What you asked in one place, and what Claude answered. tour.js puts it there. #}
+{% macro conversation(talk) -%}
+<section class="tour-talk" data-talk="{{ talk.key }}" data-n="{{ talk.n }}" data-step="{{ talk.step }}" data-item="{{ talk.item }}" data-last="{{ talk.last }}" data-first="{{ talk.first }}" aria-label="What you asked about {{ talk.words or 'this step' }}">
+  {% if talk.words %}<p class="fine">About {{ talk.words }}</p>{% endif %}
+  {% for turn in talk.turns %}
+  <div class="tour-exchange" data-question="{{ turn.id }}"{% if turn.waiting %} data-waiting{% endif %} data-asked-of="{{ talk.words }}">
+    <b>You</b><p class="tour-said" data-said>{{ turn.question }}</p>
+    <b class="is-claude">Claude</b>
+    <div class="tour-said">
+      {% if turn.waiting %}
+      <p class="tour-waiting"><span class="tour-pulse" aria-hidden="true"></span><span data-doing>Reading…</span><button type="button" class="quiet" data-stop-answer>Stop</button></p>
+      {% elif turn.error %}
+      <p class="session-error">{{ turn.error }}</p>
+      <p class="tour-after"><button type="button" data-ask-again>Ask again</button><button type="button" class="quiet" data-remove-question>Remove</button></p>
+      {% else %}
+      {% for part in turn.answer %}<p>{{ part }}</p>{% endfor %}
+      {% if turn.diagram %}{{ drawing(turn.diagram) }}{% endif %}
+      {{ sources(turn.sources) }}
+      <p class="tour-after fine">{% if turn.took %}{{ turn.took }}{% if turn.cost %}, about {{ "under $0.01" if turn.cost < 0.01 else "$%.2f" | format(turn.cost) }}{% endif %}{% endif %}<button type="button" class="quiet" data-remove-question title="Take this question and its answer out of the tour. The session you asked it in keeps both.">Remove</button></p>
+      {% endif %}
+    </div>
+  </div>
+  {% endfor %}
+  {% if not page.why_not_ask %}{{ question_box("Reply", name="Reply", step=talk.step, talk=talk, hint="Reply") }}{% endif %}
+</section>
+{%- endmacro %}
+
 {# Put away until you ask for them, with the switch over the tour. #}
 {% macro ask(parts) -%}
 <div class="tour-ask" data-ask>
@@ -53,7 +100,7 @@
 </div>
 {%- endmacro %}
 
-<div class="tour" data-version="{{ page.version }}"{% if making %} data-making{% endif %}{% if tour %} data-session="{{ tour.session }}"{% if tour.questions %} data-questions{% endif %}{% endif %}>
+<div class="tour" data-version="{{ page.version }}"{% if making %} data-making{% endif %}{% if tour %} data-session="{{ tour.session }}" data-asked="{{ page.asked }}"{% if tour.questions %} data-questions{% endif %}{% if not page.why_not_ask %} data-can-ask{% endif %}{% if page.later %} data-later="{{ page.later[0] }}" data-later-cost="{{ page.later[1] }}"{% endif %}{% if page.answering %} data-answering{% endif %}{% endif %}>
 {% if page.hidden %}
   <div class="page"><p>A tour of a sensitive pull request is hidden while sensitive pull requests are masked.</p></div>
 {% elif not tour %}
@@ -85,6 +132,7 @@
       {% for step in tour.steps %}<button type="button" data-go="{{ step.n }}" class="tour-dot{% if step.read %} is-read{% endif %}{% if not step.ready %} is-coming{% endif %}" aria-label="Step {{ step.n }}: {{ step.plain }}{{ ', read' if step.read else '' }}" title="{{ step.plain }}"><span>{{ step.n }}</span></button>{% endfor %}
     </span>
     <span class="tour-at" aria-hidden="true"></span>
+    <button type="button" class="tour-news" data-news hidden></button>
     <button type="button" class="tour-questions" data-questions-switch aria-pressed="{{ 'true' if tour.questions else 'false' }}" title="Show the questions Claude thinks are worth asking the author, each under the lines it is about">Questions to ask <span class="count" data-ask-count>{{ tour.asks }}</span></button>
     <span class="tour-turn"><button type="button" data-turn="-1">Back</button><button type="button" data-turn="1">Next</button></span>
   </nav>
@@ -117,11 +165,12 @@
       <p class="fine">{% if tour.left_out or tour.missed %}{{ "{:,}".format(tour.total - tour.left_out - tour.missed_count) }} of the {{ "{:,}".format(tour.total) }} changed lines are in a step.{% else %}Every changed line is in a step.{% endif %}{% if tour.left_out %} {{ "{:,}".format(tour.left_out) }} left out on purpose{% if tour.left_why %}: {{ tour.left_why }}{% endif %}.{% endif %}{% if tour.generated %} Files that tools write are not counted: {{ tour.generated | join(", ") }}.{% endif %}</p>
       {% if tour.missed %}<p class="tour-note">In no step, and not said to be left out: {% for item in tour.missed %}{% if item.href %}<a href="{{ item.href }}" target="_blank" rel="noopener" data-beside="exact">{{ item.words }}</a>{% else %}{{ item.words }}{% endif %}{{ ", " if not loop.last else "." }}{% endfor %}</p>{% endif %}
     </section>
+    <section class="tour-yours" hidden><h2>What you asked</h2><ol class="plain"></ol></section>
     {% if page.about %}
     <footer class="tour-foot">
       <p class="fine">Made{% if page.about.ago == "0m" %} just now{% elif page.about.ago %} {{ page.about.ago }} ago{% endif %} with {{ page.about.how }}{% if page.about.cost %}, for ${{ "%.2f" | format(page.about.cost) }}{% endif %}. It covers {{ tour.head }}.</p>
       {% if page.enabled and not page.finished and not making %}<details class="tour-again"><summary>Make it again</summary>
-        <p class="fine">A new tour takes this one's place once it is written, with nothing in it read.</p>
+        <p class="fine">A new tour takes this one's place once it is written, with nothing in it read{% if page.talks %}, and without what you asked about this one{% endif %}.</p>
         {{ make_form("Make a new tour") }}</details>{% endif %}
     </footer>
     {% endif %}
@@ -141,32 +190,33 @@
     </section>
     {% endfor %}
     {% for parts in step.whole %}<div class="tour-item" data-ask>{{ ask(parts) }}</div>{% endfor %}
-    {% if step.diagram %}
-    <section class="tour-diagram">{% if step.diagram.title %}<h2>{{ step.diagram.title }}</h2>{% endif %}
-      {% for row in step.diagram.rows %}<div class="tour-flow">{% if row.label %}<p>{{ row.label }}</p>{% endif %}
-        <ol class="plain">{% for box in row.boxes %}<li{% if loop.last and row.end %} class="is-{{ row.end }}"{% endif %}><span>{{ box }}</span></li>{% endfor %}</ol></div>{% endfor %}
-    </section>
-    {% endif %}
+    {% if step.diagram %}{{ drawing(step.diagram) }}{% endif %}
     {% for place in step.places %}
     {% set path %}<span class="tour-path">{{ place.path }}{% if place.old %} <span class="tag">as it was</span>{% endif %}</span>{% endset %}
     {# One that the questions on show opened, though you had closed it, says so: they close it again as they go. #}
     <section class="tour-item" data-item="{{ place.mark }}"{% if not place.open %} data-closed{% elif place.closed %} data-reopened{% endif %}{% if place.asks %} data-has-ask{% endif %} aria-label="{{ place.path }}, {{ place.lines }}">
-      <header>{{ closer(place, path) }}{% if place.href %}<a href="{{ place.href }}" target="_blank" rel="noopener" data-beside="exact" title="Show {{ place.lines }} on GitHub">Open on GitHub</a>{% endif %}</header>
+      <header>{{ closer(place, path) }}{% if not page.why_not_ask %}<button type="button" class="quiet tour-ask-here" data-ask-item title="Ask Claude about these lines. For some of them, select those, or drag over their numbers.">Ask</button>{% endif %}{% if place.href %}<a href="{{ place.href }}" target="_blank" rel="noopener" data-beside="exact" title="Show {{ place.lines }} on GitHub">Open on GitHub</a>{% endif %}</header>
       {% if place.note %}<p class="tour-see">{{ place.note }}</p>{% endif %}
       <div class="tour-inside">
       <div class="tour-code" tabindex="0"><table><tbody>
-        {% for row in place.rows %}<tr{% if row.kind == "+" %} class="is-new"{% elif row.kind == "-" %} class="is-old"{% endif %}><td>{{ row.line }}</td><td>{{ row.kind }}</td><td{% if row.comment %} class="is-comment"{% endif %}>{{ row.text }}</td></tr>
+        {% for row in place.rows %}<tr data-row{% if row.kind == "+" %} class="is-new"{% elif row.kind == "-" %} class="is-old"{% endif %}><td>{{ row.line }}</td><td>{{ row.kind }}</td><td{% if row.comment %} class="is-comment"{% endif %}>{{ row.text }}</td></tr>
         {% endfor %}</tbody></table></div>
       {% for item in place.whys %}{{ why(item) }}{% endfor %}
       {% for parts in place.asks %}{{ ask(parts) }}{% endfor %}
       </div>
     </section>
     {% endfor %}
+    <div class="tour-whole" data-whole></div>
+    {% if page.why_not_ask %}<p class="fine">{{ page.why_not_ask }}</p>
+    {% else %}{{ question_box("Ask about this step", step=step.mark, hint="Ask about this step, or select lines above to ask about them") }}{% endif %}
     {% endif %}
     <footer class="tour-foot tour-done">
       {% if step.ready %}<button type="button" class="primary" data-done>{{ "Read again later" if step.read else "Mark as read" }}</button>{% endif %}
     </footer>
   </section>
   {% endfor %}
+  {# What tour.js puts where it belongs, and a box to ask about lines with. #}
+  <div class="tour-asked" hidden>{% for talk in page.talks %}{{ conversation(talk) }}{% endfor %}</div>
+  <template id="ask-lines">{{ question_box("", quick=True, cancel=True) }}</template>
 {% endif %}
 </div>

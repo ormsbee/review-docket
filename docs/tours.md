@@ -62,6 +62,44 @@ on and each question shows right under the lines it is about, and what you are l
 not move. An item you had closed opens if it has a question, and closes again when you turn the
 questions off. The switch stays as you leave it for that tour.
 
+## Asking about it
+
+You can ask Claude about any of it. The question goes to the session that made the tour, so
+Claude knows what it read then, and reads more if it has to.
+
+- **About some lines**: drag over their numbers, or press one and then another with Shift held.
+  Selecting the code itself works too: a button by the selection asks about those lines. **Ask**,
+  in an item's heading, is for all of its lines.
+- **About a step**: use the box at its foot.
+- **Enter** sends the question, and Shift+Enter begins a new line. **Why is it done this way?**,
+  **What would break without it?**, and **Draw this** ask just that about the lines.
+
+The answer shows right under the lines, or at the end of the step, and says where it comes from
+as the tour does. **Reply** goes on from there. A drawing is a row or two of boxes. Your
+questions and the answers are kept with the tour, and the start page lists them under **What
+you asked**.
+
+- **You can go on reading while Claude answers.** The bar at the top says **Answering**, and then
+  **Answered** until you have seen it. Click it to go there. If you have left the tour by then,
+  its row in the list says **Finished**.
+- **One question at a time.** You can write the next one while you wait. **Stop** ends an answer
+  you no longer want.
+- **An answer takes the model and effort the tour was made with**, and nothing limits what it
+  costs. Under each is how long it took and about what it came to. One about a tour of 2,000
+  changed lines took 15 seconds and cost $0.19.
+- **The first question after an hour costs more.** Claude Code keeps a session ready for an hour
+  after it last worked. Later than that, Claude has to read all of it again, which came to about
+  $1.10 for one long tour and $2.45 for another. The box says about how much before you ask, and
+  the questions that follow cost what they did before.
+- **The session can be in one place at a time.** While it is open in its terminal, the tour says
+  so and offers to end the terminal and ask. It can be opened there again later, and has your
+  questions and their answers in it. If you have carried it on in the Claude desktop app, close
+  it there before you ask: this app cannot tell whether it is open.
+- **Remove** takes a question and its answer out of the tour. The session still has them.
+
+You can ask only on the machine the tour was made on, while its session is in the pull request's
+list. Elsewhere you can read what was asked and answered, and the tour says why you cannot ask.
+
 ## How far to trust one
 
 The app checks a tour before you see it. Claude names lines and never copies code, so the
@@ -75,7 +113,7 @@ can.
 
 A tour covers the commit it was made at. When the pull request has newer ones, the start page
 says so. **Make it again**, at the foot of that page, makes a new one, which takes the old one's
-place once it is written, with nothing in it read.
+place once it is written, with nothing in it read and none of what you asked about the old one.
 
 ## What Claude may do
 
@@ -83,7 +121,7 @@ Less than in a review, since a tour needs less and nobody watches it work. Claud
 checkout and what the app wrote out for it: the diff, the commits, and the conversation. It can
 write the tour, and nothing else. It has no way to run a command, so it cannot run the pull
 request's code. Your own Claude Code settings, skills, and instructions are left out, and so are
-any that the pull request brings.
+any that the pull request brings. When it answers a question, it can only read.
 
 If your Claude Code is too old to be held to this, no tour is made, and the tab says why.
 `review-docket doctor` checks for it.

@@ -37,7 +37,7 @@ import sys
 import time
 from collections import deque
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 
@@ -223,9 +223,10 @@ READING = ("Read", "Grep", "Glob")
 
 
 def tour_command(
-    claude: str, *, session_id: str, name: str, model: str, effort: str, checkout: Path, resume: bool = False,
+    claude: str, *, session_id: str, name: str, model: str, effort: str, checkout: Path, resume: bool = False, writes: bool = True,
 ) -> list[str]:
-    """The command that has Claude make a tour of a pull request, or, with `resume`, go on with one it is making.
+    """The command that has Claude make a tour of a pull request, or, with `resume`, go on with one it is making. Without
+    `writes` it is to answer a question about one it has made, and can only read.
 
     It is held to less than a review is, since nobody watches it work and it needs so little. It can read two folders:
     the one it runs in, and the checkout, which the settings name (see working_in). It can write under tour/ in the
@@ -242,8 +243,8 @@ def tour_command(
         "--permission-mode", "dontAsk", "--restricted", "--safe-mode", "--strict-mcp-config",
         "--output-format", "stream-json", "--verbose",
         *working_in((checkout,)),
-        "--tools", ",".join((*READING, "Write")),
-        "--allowedTools", *READING, "Edit(tour/**)",       # which goes for every tool that changes a file
+        "--tools", ",".join((*READING, "Write") if writes else READING),
+        "--allowedTools", *READING, *(("Edit(tour/**)",) if writes else ()),     # which goes for every tool that changes a file
     ]
 
 
@@ -555,6 +556,31 @@ def helper_transcripts(transcript: Path) -> list[Path]:
         return sorted((transcript.parent / transcript.stem / "subagents").glob("*.jsonl"))
     except OSError:
         return []
+
+
+# How long Claude Code has Anthropic keep what a session has read ready, since the session last worked. A turn taken later
+# has it all read again, which for a long session costs more than the turn itself.
+KEPT_READY = timedelta(hours=1)
+
+
+def going_on_later(path: Path, prices: tuple[tuple[str, Price], ...] = ()) -> tuple[str, float] | None:
+    """When a session last worked, as its transcript says, and about what it costs to have all of it read again."""
+    try:
+        size = path.stat().st_size
+        entries = list(_entries(_read(path, max(size - TAIL_BYTES * 4, 0), TAIL_BYTES * 4)))
+    except OSError:
+        return None
+    for entry in reversed(entries):
+        message = entry.get("message")
+        if entry.get("type") != "assistant" or entry.get("isSidechain") or not isinstance(message, dict) or not isinstance(message.get("usage"), dict):
+            continue
+        used, model = message["usage"], str(message.get("model") or "")
+        held = sum(used.get(part) or 0 for part in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens"))
+        usage = Usage()
+        usage.add(model, {"cache_creation_input_tokens": held, "cache_creation": {"ephemeral_1h_input_tokens": held}})
+        cost = estimate_cost({model: usage}, prices).usd
+        return (str(entry.get("timestamp") or ""), cost) if cost else None
+    return None
 
 
 @dataclass

@@ -7,7 +7,7 @@ from review_docket.config import parse_config
 from review_docket.notes import notes_path
 from review_docket.tour import Checker, Talk, TourError, Working, parse_diff, read_change
 
-from .tour_case import CACHE, as_written, git, make_tree, talk, write_tour
+from .tour_case import CACHE, answer, as_written, git, make_tree, talk, write_tour
 
 
 @pytest.fixture
@@ -390,3 +390,91 @@ def test_a_place_on_github_has_its_lines_selected():
         "#diff-51160a7f7ca4bcdeabd67fb50e6a47b4b595cd1212a7a26ad334dff393491309R1473-R1477"
     )
     assert tour.lines_on_github("acme/widgets", 7, {**place, "side": "old", "end": 1473}).endswith("L1473")
+
+
+# ------------------------------------------------------- questions
+
+
+def kept_with(tmp_path):
+    """The made-up tour as it is kept, the checker for it, and the marks of its second step and that step's first item."""
+    tree = make_tree(tmp_path / "tree")
+    working = tour.Working(tmp_path / "work")
+    change = working.prepare(tree, "main", talk())
+    write_tour(working.written, *as_written(tree))
+    kept = tour.keep(tmp_path / "kept", {"session": "S1"}, change, working.read(tree))
+    step = tour.shown(kept, tour.Marks(), repo="acme/widgets", number=7)["steps"][1]
+    return json.loads(json.dumps(kept)), working.checker(tree), step["mark"], step["places"][0]["mark"]
+
+
+def test_a_question_is_about_lines_of_the_tour_or_a_step_of_it(tmp_path):
+    kept, _, step, item = kept_with(tmp_path)
+    about = tour.asked_about(kept, step, item, 2, 4)
+    assert (about["n"], about["path"], about["words"]) == (2, "libraries/cache.py", "lines 11 to 13")
+    assert [row[2] for row in about["rows"]] == [11, 12, 13]
+    assert tour.asked_about(kept, step, item, 1, 1)["words"] == "line 10"
+    whole = tour.asked_about(kept, step)
+    assert (whole["title"], whole["item"], whole["words"], whole["rows"]) == ("What the cache keeps, and for how long", None, "", [])
+    # What the page says is only looked up, so there is nothing to be had with a mark or a line the tour does not have.
+    for wrong in ((step, "f" * 20, 0, 0), (step, item, 0, 99), (step, item, 3, 2), (step, item, -1, 0), ("f" * 20, item, 0, 0), ("f" * 20,)):
+        assert tour.asked_about(kept, *wrong) is None
+
+
+def test_lines_the_pull_request_removed_are_called_that():
+    assert tour._lines_said([["-", 4, None, "a"], ["-", 5, None, "b"]]) == "removed lines 4 to 5"
+    assert tour._lines_said([["-", 4, None, "a"], ["+", None, 9, "b"], [" ", 5, 10, "c"]]) == "lines 9 to 10"
+    assert tour._lines_said([[" ", 4, None, "as it was"]]) == "line 4"
+
+
+def test_claude_is_sent_the_lines_and_your_question(tmp_path):
+    kept, _, step, item = kept_with(tmp_path)
+    prompt = tour.question_prompt(tour.asked_about(kept, step, item, 2, 3), "Why move it?\n{braces} stay")
+    assert prompt.startswith('The reader of the tour is at step 2, "What the cache keeps, and for how long", and asks about libraries/cache.py, lines 11 to 12.\n')
+    assert "       11 + " in prompt and "Why move it?\n{braces} stay" in prompt
+    assert '"rows": [{"label": "Before"' in prompt and "other commits" not in prompt
+    whole = tour.question_prompt(tour.asked_about(kept, step), "What next?", moved=tour.MOVED.format(head="abc"))
+    assert "asks about the step as a whole.\n\nTheir question:" in whole and "was at abc" in whole
+
+
+def test_an_answer_is_taken_apart_and_its_sources_checked(tmp_path):
+    kept, checker, *_ = kept_with(tmp_path)
+    found = checker.answer(answer(checker.tree))
+    assert found["answer"].startswith("The first look at a library") and "From:" not in found["answer"] and "Drawing" not in found["answer"]
+    assert found["answer"].count("\n\n") == 1
+    # One of the five names a file there is none of.
+    assert [source["kind"] for source in found["sources"]] == ["thread", "code", "commit", "inference"]
+    assert found["diagram"]["rows"][0]["boxes"] == ["Asked for again", "Moves to the end", "Stays"]
+
+
+def test_an_answer_in_no_form_at_all_shows_as_it_was_written(tmp_path):
+    _, checker, *_ = kept_with(tmp_path)
+    assert checker.answer("Yes.") == {"answer": "Yes.", "sources": [], "diagram": None}
+    found = checker.answer("Two things:\n- one\n- two\n\nFrom: the look of it, neither matters.\nDrawing: {broken\n**From:** `code libraries/cache.py:12`.")
+    assert found["answer"] == "Two things:\n- one\n- two\n\nFrom: the look of it, neither matters."
+    assert found["sources"] == [{"kind": "code", "ref": "libraries/cache.py", "line": 12}] and found["diagram"] is None
+
+
+def test_what_you_asked_is_kept_with_the_tour_it_is_about(tmp_path):
+    kept, checker, step, item = kept_with(tmp_path)
+    folder = tmp_path / "kept"
+    about = {part: value for part, value in tour.asked_about(kept, step, item, 2, 3).items() if part in ("step", "item", "first", "last", "path", "words")}
+    first = {"id": "a" * 12, **about, "question": "Why?", "asked_at": "2030-01-01T12:00:00Z", "answered_at": "2030-01-01T12:01:05Z", "cost": 0.2, **checker.answer(answer(checker.tree))}
+    failed = {"id": "b" * 12, **about, "question": "<b>And</b> then?", "asked_at": "2030-01-01T12:02:00Z", "error": "It stopped."}
+    before = tour.asked_stamp(folder)
+    tour.keep_asked(folder, "S1", first)
+    tour.keep_asked(folder, "S1", failed)
+    tour.keep_asked(folder, "S1", {**failed, "id": "c" * 12, "step": step, "item": None, "words": "", "error": ""})
+    assert tour.asked_stamp(folder) != before
+    lines, whole = tour.talks(kept, tour.asked(folder, "S1"), repo="acme/widgets", number=7)
+    assert (lines["n"], lines["item"], lines["first"], lines["last"], lines["words"]) == (2, item, 2, 3, "lines 11 to 12")
+    assert [turn["took"] for turn in lines["turns"]] == ["1 min 5 s", ""] and lines["turns"][1]["error"] == "It stopped."
+    assert lines["turns"][0]["sources"][0] == {
+        "words": "review thread by @me", "href": "https://github.com/acme/widgets/pull/7#discussion_r2", "on_pr": True, "ours": False,
+    }
+    assert whole["item"] == "" and whole["turns"][0]["waiting"]
+    # Asked again, a question takes the place it had. A tour made afresh has none of them.
+    tour.keep_asked(folder, "S1", {**failed, "error": "", "answer": "Then it ends."})
+    assert [entry["id"][0] for entry in tour.asked(folder, "S1")] == ["a", "b", "c"] and tour.asked(folder, "S1")[1]["answer"]
+    tour.drop_asked(folder, "S1", "a" * 12)
+    assert [entry["id"][0] for entry in tour.asked(folder, "S1")] == ["b", "c"] and tour.asked(folder, "S2") == []
+    # And a file that is not as this app wrote it takes nothing down.
+    assert tour.talks(kept, [{"id": 1}, {**first, "first": "x"}, {**first, "step": "f" * 20}], repo="acme/widgets", number=7) == []

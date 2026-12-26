@@ -1228,20 +1228,72 @@ a.history-title:hover { text-decoration: underline; }
 .tour-path { font: 0.93rem/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; overflow-wrap: anywhere; }
 /* As wide as the item, for its color, with its words no wider than the rest of the tour's. */
 .tour-see { padding: 0.55rem max(0.9rem, calc(100% - 0.9rem - 90ch)) 0.55rem 0.9rem; background: var(--surface); border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; }
-.tour-code { overflow-x: auto; font: 0.9rem/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; tab-size: 4; }
+.tour-code { overflow-x: auto; container-type: inline-size; font: 0.9rem/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; tab-size: 4; }
 .tour-code table { border-collapse: collapse; min-width: 100%; }
-.tour-code td { padding: 0; white-space: pre; }
-.tour-code td:nth-child(1) { width: 1%; padding: 0 0.8em 0 1em; color: var(--ink-3); text-align: right; user-select: none; }
-.tour-code td:nth-child(2) { width: 1%; padding-right: 0.7em; color: var(--ink-3); user-select: none; }
-.tour-code td:nth-child(3) { padding-right: 1em; }
+.tour-code [data-row] td { padding: 0; white-space: pre; }
+.tour-code [data-row] td:nth-child(1) { width: 1%; padding: 0 0.8em 0 1em; color: var(--ink-3); text-align: right; user-select: none; }
+.tour-code [data-row] td:nth-child(2) { width: 1%; padding-right: 0.7em; color: var(--ink-3); user-select: none; }
+.tour-code [data-row] td:nth-child(3) { padding-right: 1em; }
 .tour-code .is-new { background: color-mix(in srgb, var(--green) 14%, transparent); }
 .tour-code .is-old { background: color-mix(in srgb, var(--red) 14%, transparent); }
 .tour-code .is-comment { color: var(--ink-2); }
+/* Lines you are choosing to ask about, by their numbers, and those you have asked about. */
+[data-can-ask] [data-row] td:nth-child(-n+2) { cursor: pointer; touch-action: none; }
+[data-can-ask] [data-row]:hover td:nth-child(1) { color: var(--ink); }
+.tour-code .is-picked { background: var(--iris-wash); }
+.tour-code .is-asked td:first-child { box-shadow: inset 3px 0 0 var(--iris); }
+#tour { position: relative; }
+.tour-offer { position: absolute; z-index: 3; box-shadow: 0 2px 10px rgb(0 0 0 / 0.25); }
+.tour-ask-here { flex: none; }
 .tour-why, .tour-ask { padding: 0.75rem 0.9rem; background: var(--surface); }
 .tour-inside > :is(.tour-why, .tour-ask):not(:first-child) { border-top: 1px solid var(--rule); }
 .tour-why h3, .tour-ask h3 { margin: 0; font-size: 1rem; font-weight: 700; }
 .tour-ask { box-shadow: inset 3px 0 0 var(--amber); }
 .tour:not([data-questions]) [data-ask] { display: none; }
+
+/* What you ask Claude, and what it answers, under the lines they are about or at the end of the step. In the code they are
+   as wide as what you can see of it, and stay put as long lines scroll. */
+.tour-between > td { padding: 0; white-space: normal; }
+.tour-under {
+  position: sticky; left: 0; width: 100cqw; font: 1rem/1.45 var(--font);
+  border: solid var(--rule); border-width: 1px 0; background: var(--surface);
+}
+.tour-talk, .tour-under > .tour-question { padding: 0.75rem 0.9rem 0.85rem; box-shadow: inset 3px 0 0 var(--iris); }
+.tour-talk { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.8rem; }
+.tour-whole { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+.tour-whole:empty { display: none; }
+.tour-whole .tour-talk { border: 1px solid var(--rule); border-radius: 8px; background: var(--surface); }
+.tour-exchange { display: grid; grid-template-columns: 4rem minmax(0, 90ch); gap: 0.6rem 0.4rem; }
+.tour-exchange > b { font-weight: 650; }
+.tour-exchange > .is-claude { color: var(--iris); }
+.tour-said { white-space: pre-line; overflow-wrap: anywhere; }
+div.tour-said { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.6rem; white-space: normal; }
+div.tour-said > p { white-space: pre-line; }
+.tour-waiting, .tour-after { display: flex; align-items: center; flex-wrap: wrap; gap: 0.2rem 0.6rem; }
+.tour-waiting { color: var(--ink-2); }
+.tour-waiting > span:nth-child(2) { min-width: 0; }
+.tour-after > .quiet { font-size: inherit; }
+
+.tour-question { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 0.5rem; max-width: 100ch; }
+.tour-question label { display: grid; gap: 0.35rem; font-weight: 650; }
+.tour-question textarea {
+  display: block; width: 100%; min-height: 2.25rem; max-height: 40vh; resize: none; padding: 0.35rem 0.7rem; font: inherit; font-weight: 400;
+  color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: 6px;
+}
+.tour-question textarea::placeholder { color: var(--ink-3); }
+.tour-question-acts { display: flex; gap: 0.4rem; }
+.tour-question button[disabled] { opacity: 0.55; cursor: default; }
+.tour-quick, .tour-refused { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; }
+.tour-refused { color: var(--amber); }
+.tour-refused[hidden] { display: none; }
+.tour-later { grid-column: 1 / -1; }
+
+.tour-news { display: inline-flex; align-items: center; gap: 0.45rem; border-color: var(--iris); color: var(--iris); }
+.tour-news[hidden] { display: none; }
+.tour-yours { max-width: 90ch; }
+.tour-yours ol { border-bottom: 1px solid var(--rule); }
+.tour-yours-row { display: grid; gap: 0.1rem; width: 100%; padding: 0.5rem; border: 0; border-top: 1px solid var(--rule); border-radius: 0; background: none; text-align: left; overflow-wrap: anywhere; }
+.tour-yours-row:hover { background: var(--surface); }
 
 .tour-foot { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.6rem 1.2rem; }
 .tour-foot > .fine { flex: 1 1 20rem; }
@@ -1291,6 +1343,8 @@ a.history-title:hover { text-decoration: underline; }
   .tour-row { grid-template-columns: auto minmax(0, 1fr); }
   .tour-page, .tour-progress { padding-left: 1rem; padding-right: 1rem; }
   .tour-bar { padding-left: 1rem; padding-right: 1rem; }
+  .tour-exchange { grid-template-columns: minmax(0, 1fr); gap: 0.2rem; }
+  .tour-exchange > .is-claude { margin-top: 0.4rem; }
   .tour-flow ol { flex-direction: column; flex-wrap: nowrap; gap: 1.5rem; }
   .tour-flow li { flex: none; min-height: 0; }
   .tour-flow li:not(:last-child)::after { left: calc(50% - 0.6rem); top: calc(100% + 0.45rem); transform: rotate(90deg); }

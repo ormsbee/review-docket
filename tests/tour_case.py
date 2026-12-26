@@ -237,3 +237,19 @@ def write_tour(folder: Path, outline: dict, steps: dict[int, dict]) -> None:
 
 def talk() -> dict:
     return copy.deepcopy(TALK)
+
+
+# What Claude might answer about lines of the second step, in the form it is asked for.
+ANSWER = """\
+The first look at a library reads the catalog, and the next ones do not. `move_to_end` is what keeps a library in use
+from being dropped.
+
+I worked out the last part myself: @me asked only for a limit.
+
+Drawing: {"title": "A library in use", "rows": [{"label": "", "boxes": ["Asked for again", "Moves to the end", "Stays"], "end": "good"}]}
+From: thread 1; code libraries/cache.py:12; commit SECOND; code libraries/nowhere.py:3; inference
+"""
+
+
+def answer(tree: Path) -> str:
+    return ANSWER.replace("SECOND", git(tree, "rev-parse", "--short=10", "HEAD"))

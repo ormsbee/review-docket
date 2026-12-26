@@ -44,7 +44,7 @@ import threading
 import uuid
 from collections.abc import Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -157,8 +157,13 @@ ACTIVE_STATES = ("preparing", "running")
 # What a tour's session was told did not hold in the tour it wrote is in a file of the logs named for it and this. That
 # there is one says that it has had its one chance to put things right, whether or not the app has been restarted since.
 REPAIR_PROMPT = ".repair.txt"
+# A question about a tour that Claude is answering is in the logs as these, named for the session: what it was sent, the
+# stream of its answer, and what to do with that once it is there, which outlives a restart of the app.
+QUESTION_PROMPT, ANSWER_LOG, ANSWER_ERRORS, QUESTION = ".question.txt", ".answer.jsonl", ".answer.err", ".question.json"
 STOP_GRACE = timedelta(seconds=8)
 QUIET_AFTER = timedelta(minutes=3)
+# How long the Tour tab's word that you are looking at it holds. It says so every second while an answer is on its way.
+LOOKING_FOR = timedelta(seconds=5)
 # Fields that change what the board shows. Changing any of them tells open pages to redraw it.
 # Costs and activity that move while Claude works are left out: the board would never sit still.
 BOARD_FIELDS = frozenset({
@@ -573,6 +578,22 @@ def launch(command: list[str], *, cwd: Path, prompt_path: Path, log_path: Path, 
         )
 
 
+@dataclass
+class Answering:
+    """A question about a tour, on its way to an answer in the session that made the tour."""
+
+    session_id: str
+    entry: dict                      # as the tour is to keep it, but for the answer
+    folder: Path                     # the tour's
+    pid: int
+    stopped_at: str | None = None
+    follower: claude.Follower = field(default_factory=lambda: claude.Follower(claude.Reading()))
+
+    def save(self, logs: Path) -> None:
+        about = {"entry": self.entry, "folder": str(self.folder), "pid": self.pid, "stopped_at": self.stopped_at}
+        (logs / f"{self.session_id}{QUESTION}").write_text(json.dumps(about), encoding="utf-8")
+
+
 class SessionManager:
     """Starts review sessions and keeps their records current."""
 
@@ -622,6 +643,9 @@ class SessionManager:
         self._later: dict[str, claude.Follower] = {}
         self._spending: dict[str, claude.Follower] = {}     # the transcripts of first passes, for what they have cost so far
         self._transcripts: dict[str, Path] = {}
+        self._answers = self._answers_under_way()           # the questions being answered, by the session answering
+        self._answer_handles: dict[str, subprocess.Popen] = {}
+        self._looking: dict[str, str] = {}      # when the Tour tab last said you were looking at a session's tour
         self._elsewhere: set[str] = set()       # sessions GitHub names that are not on this machine
         self._stop = threading.Event()
         self._ticks = 0
@@ -851,17 +875,19 @@ class SessionManager:
             self.config.sessions.claude, session_id=session.id, name=session.name, model=session.model, effort=session.effort,
             checkout=tree, resume=resume,
         )
+        handle = self._start_claude(
+            command, cwd=folder, prompt_path=prompt_path, log_path=logs / f"{session.id}.jsonl", error_path=logs / f"{session.id}.err",
+        )
+        self._handles[session.id] = handle
+        self.store.update(session.id, state="running", pid=handle.pid, cwd=str(folder), **values)
+
+    def _start_claude(self, command: list[str], **where):
         try:
-            handle = self._launch(
-                command, cwd=folder, prompt_path=prompt_path,
-                log_path=logs / f"{session.id}.jsonl", error_path=logs / f"{session.id}.err",
-            )
+            return self._launch(command, **where)
         except FileNotFoundError as error:
             raise SessionError(
                 f"Could not run {self.config.sessions.claude!r}. Install Claude Code, or set `claude` under [sessions]."
             ) from error
-        self._handles[session.id] = handle
-        self.store.update(session.id, state="running", pid=handle.pid, cwd=str(folder), **values)
 
     def tour_draft(self, session: Session) -> tour.Draft:
         """A tour as far as Claude has written it, checked."""
@@ -930,6 +956,181 @@ class SessionManager:
                 "complete": draft.complete, "state": state,
             }, self._working[session.id].change, draft)
         return True
+
+    # .......................................... questions about a tour
+
+    def why_not_ask(self, session_id: str) -> str:
+        """Why the session that made a tour cannot be asked about it, or "" if it can. One that is busy with your last
+        question can: this one has to wait its turn."""
+        session = self.store.get(session_id)
+        again = "Make the tour again to ask about it."
+        if session is None:
+            return f"The session that made this tour is not on this machine's list, so it cannot be asked anything. {again}"
+        if session.is_active:
+            return "You can ask about the tour once all of it is written."
+        if not session.cwd or not Path(session.cwd).is_dir():
+            return f"The folder this tour was made in is gone, so its session cannot be asked anything. {again}"
+        if self._find_transcript(session.id) is None:
+            return f"Claude Code has no record of the session that made this tour any more, so it cannot be asked anything. {again}"
+        return ""
+
+    def asking_later(self, session_id: str) -> tuple[str, str] | None:
+        """From when a question to a tour's session costs more than itself, and about how much: all that Claude read to
+        make the tour is read again. None if that is not known, or comes to little."""
+        path = self._transcripts.get(session_id) or self._find_transcript(session_id)
+        found = claude.going_on_later(path, self.config.sessions.prices) if path is not None else None
+        if found is None or not found[0] or found[1] < 0.05:
+            return None
+        return (_parse(found[0]) + claude.KEPT_READY).strftime("%Y-%m-%dT%H:%M:%SZ"), _dollars(found[1])
+
+    def ask(self, session_id: str, folder: Path, about: dict, question: str, *, again: str = "") -> None:
+        """Have the session that made a tour answer a question about it, and keep the answer in the tour's `folder`.
+
+        `about` is tour.asked_about's, and `again` a question kept there that this one takes the place of. The session goes on with the model and effort it made the tour with, held to
+        reading, and has the question and its answer from then on, as though you had asked in a terminal. Whoever calls
+        this sees to it that no terminal has the session: it can only be in one place at a time.
+        """
+        if why := self.why_not_ask(session_id):
+            raise SessionError(why)
+        session = self._require(session_id)
+        if session.later_state == "working" and self.also_in_desktop(session.id):
+            raise SessionError("Claude is at work in this session in the Claude desktop app. Ask once it is done there.")
+        logs = self.config.session_logs_dir
+        with self._lock:
+            if session_id in self._answers:
+                raise SessionError("Claude is still answering your last question. Ask this one once it has.")
+            logs.mkdir(parents=True, exist_ok=True)
+            for suffix in (ANSWER_LOG, ANSWER_ERRORS):
+                (logs / f"{session_id}{suffix}").unlink(missing_ok=True)
+            tree = Path(session.checkout or session.cwd)
+            prompt_path = logs / f"{session_id}{QUESTION_PROMPT}"
+            prompt_path.write_text(tour.question_prompt(about, question, moved=self._moved(session, tree)), encoding="utf-8")
+            command = claude.tour_command(
+                self.config.sessions.claude, session_id=session.id, name=session.name, model=session.model, effort=session.effort,
+                checkout=tree, resume=True, writes=False,
+            )
+            entry = {
+                "id": again or uuid.uuid4().hex[:12], **{part: about[part] for part in ("step", "item", "first", "last", "path", "words")},
+                "question": question, "asked_at": self._now(),
+            }
+            handle = self._start_claude(
+                command, cwd=Path(session.cwd), prompt_path=prompt_path,
+                log_path=logs / f"{session_id}{ANSWER_LOG}", error_path=logs / f"{session_id}{ANSWER_ERRORS}",
+            )
+            answering = Answering(session_id, entry, folder, handle.pid)
+            answering.save(logs)
+            self._answer_handles[session_id] = handle
+            self._answers[session_id] = answering
+
+    def _moved(self, session: Session, tree: Path) -> str:
+        """What to tell Claude has become of the checkout since the tour was made, if anything has."""
+        at = checkouts.commit_of(tree)
+        if at is None:
+            return tour.GONE
+        return "" if at == session.head_sha else tour.MOVED.format(head=session.head_sha)
+
+    def answering(self, session_id: str) -> dict | None:
+        """The question a tour's session is answering, as the tour will keep it."""
+        answering = self._answers.get(session_id)
+        return answering.entry if answering else None
+
+    def answer_so_far(self, session_id: str) -> str:
+        """What Claude is doing about the question it is answering: the last thing it did, in a few words."""
+        answering, session = self._answers.get(session_id), self.store.get(session_id)
+        if answering is None or session is None:
+            return ""
+        done = [activity.text for activity in tuple(answering.follower.reading.activity) if activity.text.startswith(("Read ", "Searched for "))]
+        said = done[-1] if done else ""
+        for folder in filter(None, (session.checkout, session.cwd)):
+            said = said.replace(f"{folder}/", "")
+        return said
+
+    def stop_answer(self, session_id: str) -> None:
+        """Stop Claude answering. The question is kept, saying so. An answer that is there by then is kept all the same."""
+        with self._lock:
+            answering = self._answers.get(session_id)
+            if answering is None or answering.stopped_at:
+                return
+            answering.stopped_at = self._now()
+            answering.save(self.config.session_logs_dir)
+        if self._answer_alive(answering):
+            self._signal_group(answering.pid, signal.SIGTERM)
+
+    def looking_at_tour(self, session_id: str) -> None:
+        """Note that you are looking at a tour at this moment, with the keyboard in it. An answer that comes now is not
+        news on the list: you see it come."""
+        self._looking[session_id] = self._now()
+
+    def _is_looked_at(self, session_id: str) -> bool:
+        return self._looking.get(session_id, "") >= _ago(self._now(), LOOKING_FOR)
+
+    def _answers_under_way(self) -> dict[str, Answering]:
+        """The questions that were being answered when the app last stopped. Claude goes on without the app."""
+        found = {}
+        for path in self.config.session_logs_dir.glob(f"*{QUESTION}"):
+            try:
+                about = json.loads(path.read_text(encoding="utf-8"))
+                session_id = path.name.removesuffix(QUESTION)
+                found[session_id] = Answering(session_id, dict(about["entry"]), Path(about["folder"]), int(about["pid"]), about["stopped_at"])
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+        return found
+
+    def _answer_alive(self, answering: Answering) -> bool:
+        handle = self._answer_handles.get(answering.session_id)
+        return handle.poll() is None if handle is not None else self._is_running(answering.pid, answering.session_id)
+
+    def _watch_answer(self, answering: Answering) -> None:
+        """Take in what Claude has written of an answer, and once it is done, keep the answer with the tour."""
+        logs, reading = self.config.session_logs_dir, answering.follower.reading
+        log_path = logs / f"{answering.session_id}{ANSWER_LOG}"
+        alive = self._answer_alive(answering)
+        answering.follower.read(log_path, self._now())
+        self._pass_on_usage(reading)
+        if alive:
+            if answering.stopped_at and answering.stopped_at < _ago(self._now(), STOP_GRACE):
+                self._signal_group(answering.pid, signal.SIGKILL)
+            return
+        result = reading.result or {}
+        text = str(result.get("result") or "").strip()
+        entry = {**answering.entry, "answered_at": self._now()}
+        session = self.store.get(answering.session_id)
+        if text and not result.get("is_error") and result.get("subtype", "success") == "success":
+            entry.update(self._take_apart(session, text))
+        elif answering.stopped_at:
+            entry["error"] = "You stopped this before Claude had answered."
+        else:
+            entry["error"] = _failure(result, logs / f"{answering.session_id}{ANSWER_ERRORS}")
+        if session is not None:
+            entry["cost"] = self._spent_since(session, entry["asked_at"])
+        # A tour made afresh in the meantime has the folder, and questions of its own.
+        if (tour.kept_tour(answering.folder) or {}).get("session") == answering.session_id:
+            tour.keep_asked(answering.folder, answering.session_id, entry)
+        with self._lock:
+            (logs / f"{answering.session_id}{QUESTION}").unlink(missing_ok=True)
+            self._answers.pop(answering.session_id, None)
+            self._answer_handles.pop(answering.session_id, None)
+        if session is not None:
+            self._watch_transcript(session)          # now, while it is known whether you are looking
+            if "error" in entry and self._require(session.id).later_state == "working":
+                self.store.update(session.id, later_state="cleared")      # it was cut off, and is not at work any more
+
+    def _take_apart(self, session: Session | None, text: str) -> dict:
+        """An answer as the tour keeps it, its sources checked against the pull request as it was when the tour was made."""
+        try:
+            return tour.Working(Path(session.cwd)).checker(Path(session.checkout)).answer(text)
+        except (AttributeError, OSError, ValueError, KeyError, TypeError):
+            return {"answer": text, "sources": [], "diagram": None}       # the words stand, with nothing to check them by
+
+    def _spent_since(self, session: Session, since: str) -> float | None:
+        """About what a session has cost since a time, from its transcript."""
+        path = self._transcripts.get(session.id) or self._find_transcript(session.id)
+        if path is None:
+            return None
+        follower = claude.Follower(claude.Reading(since=since))
+        for part in (path, *claude.helper_transcripts(path)):
+            follower.read(part)
+        return round(claude.estimate_cost(_with_open(follower.reading), self.config.sessions.prices).usd, 4) or None
 
     # ........................................................ getting ready
 
@@ -1130,12 +1331,14 @@ class SessionManager:
         session = self._require(session_id)
         if session.is_active:
             raise SessionError(f"Stop the {'tour' if session.profile == TOUR else 'review'} before removing it.")
+        if session_id in self._answers:
+            raise SessionError("Claude is answering a question about the tour in this session. Stop that before removing it.")
         if pr_id is not None and self.store.unlink(session_id, pr_id):
             return False
         self.store.remove(session_id)
         for kept in (self._runs, self._later, self._spending, self._transcripts, self._handles, self._working):
             kept.pop(session_id, None)
-        for suffix in (".jsonl", ".err", ".prompt.txt", REPAIR_PROMPT):
+        for suffix in (".jsonl", ".err", ".prompt.txt", REPAIR_PROMPT, QUESTION_PROMPT, ANSWER_LOG, ANSWER_ERRORS):
             (self.config.session_logs_dir / f"{session_id}{suffix}").unlink(missing_ok=True)
         if session.profile == TOUR:
             # Where the tour was made, which can hold a checkout of its own. The tour itself is with your notes, and stays.
@@ -1146,10 +1349,12 @@ class SessionManager:
         return True
 
     def _signal(self, session: Session, signum: int) -> None:
-        if not session.pid or not self._alive(session):
-            return
+        if session.pid and self._alive(session):
+            self._signal_group(session.pid, signum)
+
+    def _signal_group(self, pid: int, signum: int) -> None:
         try:
-            self._kill(session.pid, signum)    # the run's whole process group: it and anything it started
+            self._kill(pid, signum)            # the run's whole process group: it and anything it started
         except (ProcessLookupError, PermissionError):
             pass
 
@@ -1172,6 +1377,8 @@ class SessionManager:
         session = self._require(session_id)
         if session.is_active:
             raise SessionError("The first pass is still running here. Open it once it finishes, or stop it first.")
+        if session.id in self._answers:
+            raise SessionError("Claude is answering a question about the tour in this session. Open it once that is done.")
         if not session.cwd:
             raise SessionError("This session never started, so there is nothing to open.")
         return session
@@ -1365,6 +1572,8 @@ class SessionManager:
         if transcripts if transcripts is not None else self._ticks % 5 == 0:
             for session in self.store.in_states("finished", "stopped", "failed"):
                 self._watch_transcript(session)
+        for answering in list(self._answers.values()):
+            self._watch_answer(answering)
 
     # ------------------------------------------------- sessions GitHub names
 
@@ -1612,8 +1821,8 @@ class SessionManager:
             return
         if state == "working" and reading.last_at and _parse(reading.last_at) < _parse(self._now()) - QUIET_AFTER:
             state = "quiet"     # mid-task, but silent: perhaps waiting for an approval
-            if session.later_state == "cleared" and reading.last_at == session.later_at:
-                state = "cleared"   # you said it was not stuck, and Claude has written nothing in it since
+        if state in ("working", "quiet") and session.later_state == "cleared" and reading.last_at == session.later_at:
+            state = "cleared"       # you said it was not stuck, or stopped it, and Claude has written nothing in it since
         if not changed and state == session.later_state:
             return
         estimate = claude.estimate_cost(_with_open(reading), self.config.sessions.prices)
@@ -1625,9 +1834,11 @@ class SessionManager:
         }
         if state != session.later_state:
             values["later_state"] = state
-        if state == "waiting" and (reading.last_from == claude.DESKTOP_APP or self.has_keyboard(session.id)):
-            # A turn that ended where you are: in the terminal here you are typing in, or in the Claude desktop
-            # app, which keeps track of what you have read there itself.
+        if state == "waiting" and (
+            reading.last_from == claude.DESKTOP_APP or self.has_keyboard(session.id) or self._is_looked_at(session.id)
+        ):
+            # A turn that ended where you are: in the terminal here you are typing in, in the tour you asked about, or
+            # in the Claude desktop app, which keeps track of what you have read there itself.
             values["seen_at"] = self._now()
         if reading.activity:
             values["activity"] = _activity_json(reading)

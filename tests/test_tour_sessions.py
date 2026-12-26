@@ -10,7 +10,7 @@ from review_docket.checkout import Checkout
 from review_docket.sessions import TOUR, SessionError, describe, draft_of, for_tab, foremost
 
 from .test_sessions import PR, SECRET, World
-from .tour_case import as_written, git, make_tree, talk, write_tour
+from .tour_case import answer, as_written, git, make_tree, talk, write_tour
 
 
 class TourWorld(World):
@@ -48,8 +48,46 @@ class TourWorld(World):
         good, good_steps = as_written(self.tree)
         write_tour(self.config.tours_dir / session_id / "tour", outline or good, good_steps if steps is None else steps)
 
+    def toured(self, pr=PR):
+        """Make a tour and see it through, with a transcript of it to go on from, as Claude Code keeps one."""
+        session = self.manager.start_tour(pr)
+        self.tour_written(session.id)
+        self.finish(session.id, cost=2.5)
+        self.note_transcript(session.id, self.tree.with_name(f"{session.id}.jsonl"), said(self.now, "Written."))
+        return session.id
+
+    def ask(self, session_id, question="Why move it to the end?", *, first=2, last=3, whole=False, **more):
+        folder = tour.tour_folder(self.config, PR.repo, PR.number, sensitive=False)
+        kept = self.kept()
+        step = tour.shown(kept, tour.Marks(), repo=PR.repo, number=PR.number)["steps"][1]
+        about = tour.asked_about(kept, step["mark"], *(() if whole else (step["places"][0]["mark"], first, last)))
+        self.manager.ask(session_id, folder, about, question, **more)
+
+    def answered(self, session_id, text=None, *, at="2030-01-01T12:00:41Z", code=0, **result):
+        """Claude answers, or fails to, and its process ends."""
+        self.now = at
+        if text is None:
+            text = answer(self.tree)
+        with self.transcripts[session_id].open("a") as transcript:
+            transcript.write(json.dumps(said(at, text)) + "\n")
+        with (self.config.session_logs_dir / f"{session_id}.answer.jsonl").open("a") as log:
+            log.write(json.dumps({"type": "result", "subtype": "success", "is_error": False, "total_cost_usd": 9, "result": text, **result}) + "\n")
+        self.runs[session_id].code = code
+        self.manager.tick(transcripts=False)
+
+    def questions(self, session_id):
+        return tour.asked(tour.tour_folder(self.config, PR.repo, PR.number, sensitive=False), session_id)
+
     def kept(self, pr=PR):
         return tour.kept_tour(tour.tour_folder(self.config, pr.repo, pr.number, sensitive=pr.is_sensitive))
+
+
+def said(at, text, stop="end_turn", **more):
+    """A message of Claude's as a transcript has it, that used 20,000 tokens it had read before and wrote 1,000."""
+    return {"type": "assistant", "timestamp": at, "message": {
+        "id": f"m-{at}", "model": "claude-opus-5-6", "stop_reason": stop, "content": [{"type": "text", "text": text}],
+        "usage": {"input_tokens": 0, "output_tokens": 1000, "cache_read_input_tokens": 20_000}, **more,
+    }}
 
 
 @pytest.fixture
@@ -319,3 +357,171 @@ def test_carried_on_in_a_terminal_claude_asks_as_it_does_anywhere(world, tmp_pat
     command, cwd = world.manager.terminal_command(session.id)
     assert cwd == world.config.tours_dir / session.id and command[:3] == ["claude", "--resume", session.id]
     assert "--restricted" not in command and "--permission-mode" not in command and str(world.tree) in " ".join(command)
+
+
+# ------------------------------------------------------- questions about one
+
+
+def test_a_question_goes_on_with_the_session_that_made_the_tour_and_can_only_read(world):
+    made = world.toured()
+    world.ask(made)
+    run = world.launched[-1]
+    command = run["command"]
+    assert command[:4] == ["claude", "-p", "--resume", made] and run["cwd"] == world.config.tours_dir / made
+    assert command[command.index("--tools") + 1] == "Read,Grep,Glob"
+    assert command[command.index("--allowedTools") + 1:] == ["Read", "Grep", "Glob"]
+    assert (command[command.index("--model") + 1], command[command.index("--effort") + 1]) == ("opus", "xhigh")
+    assert {"--restricted", "--safe-mode", "--strict-mcp-config"} <= set(command) and "--max-budget-usd" not in command
+    assert "libraries/cache.py, lines 11 to 12" in run["prompt"] and "Why move it to the end?" in run["prompt"] and "other commits" not in run["prompt"]
+    # What the tour's own run wrote is left alone, and the tour's session is not one that is being made again.
+    assert run["log"].name == f"{made}.answer.jsonl" and world.get(made).state == "finished"
+    assert world.manager.answering(made)["question"] == "Why move it to the end?" and world.questions(made) == []
+
+
+def test_an_answer_is_kept_with_the_tour_and_what_it_cost(world):
+    made = world.toured()
+    world.ask(made)
+    world.answered(made)
+    kept, = world.questions(made)
+    assert (kept["question"], kept["words"], kept["asked_at"], kept["answered_at"]) == (
+        "Why move it to the end?", "lines 11 to 12", "2030-01-01T12:00:00Z", "2030-01-01T12:00:41Z",
+    )
+    assert kept["answer"].startswith("The first look at a library") and len(kept["sources"]) == 4 and kept["diagram"]
+    assert kept["cost"] == pytest.approx(20_000 * 0.2e-6 + 1000 * 20e-6, rel=0.6)       # the answer's own, not the tour's
+    assert world.manager.answering(made) is None and not list(world.config.session_logs_dir.glob("*.question.json"))
+    assert world.kept()["session"] == made and world.kept()["cost"] == 2.5
+
+
+def test_an_answer_you_see_come_is_no_news_on_the_list(world):
+    made = world.toured()
+    world.manager.note_seen(made)
+    world.ask(made)
+    world.now = "2030-01-01T12:00:40Z"
+    world.manager.looking_at_tour(made)
+    world.answered(made)
+    assert world.view(made).label == "Idle"
+    # One that comes while you are elsewhere is.
+    world.ask(made, "And if it is not there?")
+    world.answered(made, "Then it is looked up.", at="2030-01-01T12:05:00Z")
+    assert world.view(made).label == "Finished"
+
+
+def test_one_question_at_a_time(world):
+    made = world.toured()
+    world.ask(made)
+    with pytest.raises(SessionError, match="still answering your last question"):
+        world.ask(made, "Another?")
+    # Nor can a terminal have the session meanwhile, or the list let go of it.
+    with pytest.raises(SessionError, match="answering a question about the tour"):
+        world.manager.terminal_command(made)
+    with pytest.raises(SessionError, match="answering a question about the tour"):
+        world.manager.remove(made)
+    world.answered(made)
+    assert world.manager.terminal_command(made)[0][:3] == ["claude", "--resume", made]
+    world.ask(made, "Another?")
+    assert len(world.launched) == 3
+    world.answered(made, "Yes.")
+    world.manager.remove(made)
+    assert not list(world.config.session_logs_dir.glob(f"{made}*"))
+
+
+def test_an_answer_outlives_a_restart_of_the_app(world):
+    made = world.toured()
+    world.ask(made)
+    manager = world.manager
+    restarted = type(manager)(
+        world.config, store=manager.store, find_transcript=world.transcripts.get, is_running=lambda pid, session_id: pid == 5001 and session_id == made,
+        clock=lambda: world.now, desktop_knows=lambda session_id: False, recent_sessions=lambda most=30: [],
+    )
+    restarted.tick(transcripts=False)
+    assert restarted.answering(made)["question"] == "Why move it to the end?"
+    world.manager = restarted
+    restarted._is_running = lambda pid, session_id: False
+    world.answered(made)
+    assert [entry["answer"][:9] for entry in world.questions(made)] == ["The first"]
+
+
+def test_a_question_that_gets_no_answer_says_why_and_can_be_asked_again(world):
+    made = world.toured()
+    world.ask(made)
+    world.answered(made, "Usage limit reached.", code=1, is_error=True)
+    failed, = world.questions(made)
+    assert failed["error"] == "Usage limit reached." and "answer" not in failed
+    world.ask(made, again=failed["id"])
+    world.answered(made, "Because.")
+    entry, = world.questions(made)
+    assert (entry["id"], entry["answer"]) == (failed["id"], "Because.") and "error" not in entry
+
+
+def test_an_answer_can_be_stopped(world):
+    made = world.toured()
+    world.ask(made)
+    with world.transcripts[made].open("a") as transcript:
+        transcript.write(json.dumps(said("2030-01-01T12:00:05Z", "Let me look.", stop="tool_use")) + "\n")
+    world.manager.stop_answer(made)
+    world.manager.stop_answer(made)
+    assert world.signals == [(5001, 15)]
+    world.now = "2030-01-01T12:00:20Z"
+    world.manager.tick(transcripts=False)
+    assert world.signals[1:] == [(5001, 9)]            # it did not end when asked to
+    world.runs[made].code = -9
+    world.manager.tick(transcripts=False)
+    assert world.questions(made)[0]["error"] == "You stopped this before Claude had answered."
+    # Its row does not go on to say that Claude is at work in it, or stuck.
+    for now in ("2030-01-01T12:00:25Z", "2030-01-01T12:30:00Z"):
+        world.now = now
+        world.manager.tick(transcripts=True)
+        assert world.view(made).label == "Idle"
+
+
+def test_a_tour_made_afresh_does_not_take_an_answer_to_the_one_before(world):
+    made = world.toured()
+    world.ask(made)
+    newer = world.toured()
+    world.answered(made)
+    assert world.questions(made) == world.questions(newer) == [] and world.manager.answering(made) is None
+
+
+def test_claude_is_told_when_the_checkout_has_moved_on(world):
+    made = world.toured()
+    head = git(world.tree, "rev-parse", "HEAD")
+    git(world.tree, "commit", "--quiet", "--allow-empty", "-m", "More")
+    world.ask(made)
+    assert f"since the tour was made, which was at {head}." in world.launched[-1]["prompt"]
+    world.answered(made)
+    world.tree.rename(world.tree.with_name("elsewhere"))
+    world.ask(made, "And now?")
+    assert "no longer in the folder it was in" in world.launched[-1]["prompt"]
+    # The answer is kept, though there is nothing left to check a line of code against.
+    world.tree.with_name("elsewhere").rename(world.tree.with_name("gone"))
+    world.answered(made, "It still holds.\n\nFrom: thread 1; code libraries/cache.py:12", at="2030-01-01T12:09:00Z")
+    assert [source["kind"] for source in world.questions(made)[1]["sources"]] == ["thread"]
+
+
+def test_when_a_session_cannot_be_asked_it_says_why(world):
+    session = world.manager.start_tour(PR)
+    why = world.manager.why_not_ask
+    assert why(session.id) == "You can ask about the tour once all of it is written."
+    world.tour_written(session.id)
+    world.finish(session.id)
+    assert "Claude Code has no record of the session" in why(session.id)
+    world.note_transcript(session.id, world.tree.with_name("t.jsonl"), said(world.now, "Written."))
+    assert why(session.id) == ""
+    assert "is not on this machine's list" in why("00000000-0000-4000-8000-000000000000")
+    (world.config.tours_dir / session.id).rename(world.tree.with_name("moved"))
+    assert "The folder this tour was made in is gone" in why(session.id)
+
+
+def test_a_question_asked_much_later_says_what_reading_it_all_again_costs(world):
+    made = world.toured()
+    # 21,000 tokens are little, and are not worth a word.
+    assert world.manager.asking_later(made)[1:] == ("$0.17",)
+    small = said(world.now, "Hm.")
+    small["message"]["usage"] = {"output_tokens": 10}
+    world.note_transcript(made, world.transcripts[made], small)
+    assert world.manager.asking_later(made) is None
+    long = said("2030-01-01T12:00:00.250Z", "Written.")
+    long["message"]["usage"] = {"input_tokens": 2, "output_tokens": 998, "cache_read_input_tokens": 300_000, "cache_creation_input_tokens": 5_000}
+    world.note_transcript(made, world.transcripts[made], long, {"type": "user", "timestamp": "2030-01-01T12:00:02Z", "message": {"content": "x"}})
+    assert world.manager.asking_later(made) == ("2030-01-01T13:00:00Z", "$2.45")
+    assert world.manager.asking_later("00000000-0000-4000-8000-000000000000") is None

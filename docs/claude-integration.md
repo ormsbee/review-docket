@@ -30,6 +30,11 @@ figures, which are in `usage.py`.
   nothing else, and write only under `tour/`. A correction is the same command with
   `--resume <uuid>` in place of the ID and name. The `total_cost_usd` of a resumed run
   includes the runs before it.
+- **Answer a question about a tour**: the same command with `--resume <uuid>`, less `Write` and
+  what allows it, and the question on standard input. The answer is the run's `result`. What it
+  cost is worked out from the session's transcript, since the run gives only the whole session's.
+  The app keeps the question in its logs until it is answered, so an answer that is on its way
+  when the app stops is taken in when it starts again.
 - **Post the review**: when a first pass ends, the app reads the file it wrote and posts it
   through GitHub's GraphQL API, signed in as the GitHub command-line tool is:
   `addPullRequestReview` with no `event`, which is what leaves a review pending, and then

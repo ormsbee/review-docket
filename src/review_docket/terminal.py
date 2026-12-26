@@ -434,6 +434,17 @@ class TerminalManager:
         self._sessions.note_opened(session_id)
         return terminal, True
 
+    def unless_open(self, session_id: str, do) -> bool:
+        """Do something that needs a session to itself, unless a terminal has it. Says whether it was done.
+
+        No terminal can be opened for any session until it has been.
+        """
+        with self._lock:
+            if self._find(session_id) is not None:
+                return False
+            do()
+            return True
+
     def get(self, session_id: str) -> Terminal | None:
         with self._lock:
             terminal = self._open.get(session_id)

@@ -114,6 +114,11 @@ def prepare(
     return Checkout(tree, newest, moved)
 
 
+def commit_of(tree: Path) -> str | None:
+    """The commit a checkout is at. None if there is no checkout there any more."""
+    return _rev(tree, "HEAD") if tree.is_dir() else None
+
+
 def as_on_github(tree: Path, number: int) -> bool:
     """Whether a working tree holds its pull request as GitHub had it when last fetched, with nothing changed in it."""
     return (

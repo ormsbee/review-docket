@@ -14,7 +14,7 @@ from review_docket.history import Recorder
 from review_docket.state import StateStore
 from review_docket.web import create_app
 
-from .test_tour_sessions import TourWorld
+from .test_tour_sessions import TourWorld, said
 from .test_web_sessions import FETCH, _site, lane, only_session
 from .tour_case import as_written, git, write_tour
 
@@ -49,6 +49,20 @@ def page(client, pr_id="PR2"):
 
 def section(page, name):
     return page.split(f'id="{name}"')[1].split('<section class="tour-page"')[0]
+
+
+def marks(shown, number=2):
+    """The marks of a step and of its first item, as the page's script sends them."""
+    step = section(shown, f"step-{number}")
+    return re.search(r'data-mark="(\w+)"', step)[1], re.search(r'data-item="(\w+)"[^>]*aria-label', step)[1]
+
+
+def toured(client, world):
+    """A finished tour whose session Claude Code can go on with."""
+    session = finished(client, world)
+    world.note_transcript(session, world.tree.with_name(f"{session}.jsonl"), said(world.now, "Written."))
+    step, item = marks(page(client))
+    return session, {"session": session, "step": step, "item": item, "first": 2, "last": 3, "question": "Why move it to the end?"}
 
 
 def words(markup):
@@ -126,8 +140,8 @@ def test_a_step_shows_its_code_and_says_where_each_why_comes_from(site):
     finished(client, world)
     step = section(page(client), "step-2")
     assert '<span class="tour-path">libraries/cache.py</span>' in step
-    assert re.search(r'<tr class="is-new"><td>9</td><td>\+</td><td>def remembered\(find\):</td></tr>', step)
-    assert re.search(r"<tr><td>1</td><td></td><td>class LibraryNotFound\(Exception\):</td></tr>", step)       # outside the diff
+    assert re.search(r'<tr data-row class="is-new"><td>9</td><td>\+</td><td>def remembered\(find\):</td></tr>', step)
+    assert re.search(r"<tr data-row><td>1</td><td></td><td>class LibraryNotFound\(Exception\):</td></tr>", step)       # outside the diff
     second = git(world.tree, "rev-parse", "--short=10", "HEAD")
     assert f'<a href="https://github.com/openedx/openedx-core/pull/2/commits/{second}"' in step and "commit " + second[:7] in step
     assert re.search(r'href="https://github.com/openedx/openedx-core/pull/2/files#diff-[0-9a-f]{64}R9-R17"[^>]*data-beside="exact"', step)
@@ -347,3 +361,122 @@ def test_the_map_library_is_served_with_its_license(tmp_path):
     client = TestClient(create_app(parse_config({}, base_dir=tmp_path), background_sync=False, watch_sessions=False, allowed_hosts=("testserver",)))
     for name in ("dagre.min.js", "LICENSE", "README.md"):
         assert client.get(f"/static/vendor/dagre/{name}").status_code == 200
+
+
+# ------------------------------------------------------- questions about one
+
+
+def asked_part(shown):
+    return shown.split('class="tour-asked"')[1].split("<template")[0]
+
+
+def test_you_can_ask_about_lines_and_the_answer_is_shown_with_them(site):
+    client, world = site
+    session, question = toured(client, world)
+    shown = page(client)
+    assert " data-can-ask" in shown and "data-ask-item" in shown and shown.count("<tr data-row") > 10
+    assert "Ask about this step, or select lines above to ask about them" in shown and "Draw this" in shown
+    assert 'data-later="2030-01-01T13:00:00Z" data-later-cost="$0.17"' in shown
+    before = client.get(f"/pr/PR2/tour/status?session={session}").json()
+
+    asked = client.post("/pr/PR2/tour/ask", data=question, headers=FETCH)
+    assert asked.status_code == 204, asked.text
+    during = client.get(f"/pr/PR2/tour/status?session={session}").json()
+    assert during["asked"] != before["asked"] and during["version"] == before["version"]        # only the questions are new
+    waiting = page(client)
+    assert " data-answering" in waiting and "data-stop-answer" in waiting and "Why move it to the end?" in asked_part(waiting)
+    (world.config.session_logs_dir / f"{session}.answer.jsonl").write_text(json.dumps({"type": "assistant", "message": {
+        "id": "a", "content": [{"type": "tool_use", "id": "t", "name": "Read", "input": {"file_path": f"{world.tree}/libraries/lookup.py"}}]}}) + "\n")
+    world.manager.tick()
+    assert client.get(f"/pr/PR2/tour/status?session={session}").json()["doing"] == "Read libraries/lookup.py"
+
+    world.answered(session)
+    assert client.get(f"/pr/PR2/tour/status?session={session}").json()["asked"] not in (before["asked"], during["asked"])
+    done = page(client)
+    part = asked_part(done)
+    assert " data-answering" not in done and f'data-item="{question["item"]}"' in part and 'data-first="2"' in part and 'data-last="3"' in part
+    assert "About lines 11 to 12" in part and "<code>move_to_end</code>" in part and "review thread by @me" in part
+    assert "Moves to the end" in words(part) and "41 s, about" in words(part) and "Claude’s inference" in part
+    assert "without what you asked about this one" in done
+
+    # What Claude or you wrote is text on the page, whatever is in it.
+    client.post("/pr/PR2/tour/ask", data={**question, "item": "", "question": "<script>x</script>"}, headers=FETCH)
+    world.answered(session, "<img src=x onerror=y>", at="2030-01-01T12:03:00Z")
+    part = asked_part(page(client))
+    assert "<script>x" not in part and "<img" not in part and "&lt;img src=x" in part
+    ids = re.findall(r'data-question="(\w+)"', part)
+    assert len(ids) == 2 and client.post("/pr/PR2/tour/ask/remove", data={"session": session, "question": ids[1]}, headers=FETCH).status_code == 204
+    assert re.findall(r'data-question="(\w+)"', asked_part(page(client))) == ids[:1]
+
+
+def test_only_what_is_in_the_tour_can_be_asked_about(site):
+    client, world = site
+    session, question = toured(client, world)
+    launched = len(world.launched)
+    for wrong, status in (
+        ({"last": 99}, 404), ({"first": "x"}, 404), ({"step": "f" * 20}, 404), ({"item": "../x"}, 404), ({"again": "../x"}, 404),
+        ({"question": " \n "}, 422), ({"session": "00000000-0000-4000-8000-000000000000"}, 409),
+    ):
+        assert client.post("/pr/PR2/tour/ask", data={**question, **wrong}, headers=FETCH).status_code == status, wrong
+    assert client.post("/pr/NONE/tour/ask", data=question, headers=FETCH).status_code == 404
+    assert len(world.launched) == launched
+    client.post("/pr/PR2/tour/ask", data=question, headers=FETCH)
+    again = client.post("/pr/PR2/tour/ask", data=question, headers=FETCH)
+    assert (again.status_code, again.text) == (409, "Claude is still answering your last question. Ask this one once it has.")
+    client.post("/pr/PR2/tour/ask/stop", data={"session": session}, headers=FETCH)
+    assert len(world.signals) == 1
+
+
+def test_a_session_open_in_a_terminal_is_asked_once_that_is_ended(tmp_path):
+    world = TourWorld(tmp_path)
+    open_ones, ended = {"all"}, []
+
+    class Terminals:
+        """Every session's terminal is open until it is ended."""
+        revision = 0
+        has_keyboard = staticmethod(lambda session_id: False)
+        live = staticmethod(lambda: frozenset())
+        adopt = let_go = staticmethod(lambda: frozenset())
+
+        def unless_open(self, session_id, do):
+            if open_ones:
+                return False
+            do()
+            return True
+
+        def close(self, session_id):
+            ended.append(session_id)
+            open_ones.clear()
+
+    client, _ = _site(tmp_path, world, terminals=Terminals())
+    session, question = toured(client, world)
+    launched = len(world.launched)
+    refused = client.post("/pr/PR2/tour/ask", data=question, headers=FETCH)
+    assert refused.status_code == 423 and "is open in its terminal, and can only be in one place at a time." in refused.text
+    assert ended == [] and len(world.launched) == launched
+    assert client.post("/pr/PR2/tour/ask", data={**question, "end": "1"}, headers=FETCH).status_code == 204
+    assert ended == [session] and len(world.launched) == launched + 1
+
+
+def test_a_tour_whose_session_cannot_be_asked_says_why_and_keeps_its_answers(site):
+    client, world = site
+    session, question = toured(client, world)
+    client.post("/pr/PR2/tour/ask", data=question, headers=FETCH)
+    world.answered(session)
+    client.post(f"/session/{session}/remove", headers=FETCH)
+    shown = page(client)
+    assert " data-can-ask" not in shown and "data-ask-item" not in shown
+    assert "is not on this machine&#39;s list, so it cannot be asked anything. Make the tour again to ask about it." in shown
+    assert "The first look at a library" in asked_part(shown) and "<textarea" not in asked_part(shown)
+
+
+def test_what_claude_reads_for_an_answer_is_masked_with_the_rest(tmp_path):
+    client, world = _site(tmp_path, TourWorld(tmp_path))
+    session, question = toured(client, world)
+    client.post("/pr/PR2/tour/ask", data=question, headers=FETCH)
+    conn = db.connect(world.config.cache_db_path)
+    conn.execute("UPDATE pull_requests SET is_sensitive = 1 WHERE id = 'PR2'")
+    conn.commit()
+    conn.close()
+    world.manager.answer_so_far = lambda session_id: "Read secret.py"
+    assert client.get(f"/pr/PR2/tour/status?session={session}").json()["doing"] == ""

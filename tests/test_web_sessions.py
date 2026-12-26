@@ -28,7 +28,7 @@ def site(tmp_path):
     return _site(tmp_path)
 
 
-def _site(tmp_path, world=None, **settings):
+def _site(tmp_path, world=None, terminals=None, **settings):
     world = world or World(tmp_path, **settings)
     github = FakeGitHub()
     # Asked for the day before the fake world's own time, so that neither has been quiet long enough to stall.
@@ -50,6 +50,7 @@ def _site(tmp_path, world=None, **settings):
         world.config,
         sync_manager=SyncManager(world.config, run=lambda full: SyncStats()),
         session_manager=world.manager,
+        terminal_manager=terminals,
         background_sync=False,
         watch_sessions=False,
         allowed_hosts=("testserver",),

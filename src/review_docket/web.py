@@ -69,6 +69,7 @@ SESSION_ID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 SHOWN = 20
 SEARCHED = 2000
 TOUR_MARK = re.compile(r"[0-9a-f]{20}")      # what names a step of a tour, or an item of one, by what it says: see tour.py
+TOUR_QUESTION = re.compile(r"[0-9a-f]{12}")  # and what names a question you asked about one
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
         "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
@@ -1015,13 +1016,25 @@ def create_app(
                 "how": f"{kept.get('model')} at {kept.get('effort')} effort", "cost": kept.get("cost"),
                 "newer": bool(row["head_sha"]) and row["head_sha"] != shown["commit"],
             }
+        talks, why_not, later = [], "", None
+        if shown is not None:
+            answering = sessions.answering(shown["session"])
+            asked = tours.asked(folder, shown["session"])
+            if answering is not None:                # in the place it had, if you are asking it again
+                asked = [answering if each.get("id") == answering["id"] else each for each in asked]
+                asked += [] if answering in asked else [answering]
+            talks = tours.talks(kept, asked, repo=row["repo"], number=row["number"])
+            why_not = sessions.why_not_ask(shown["session"])
+            later = None if why_not else sessions.asking_later(shown["session"])
         # One that did not get to its end says why, whether what there is of it is on show or the one before it is.
         ended = latest if latest is not None and making is None and latest.state in ("failed", "stopped") else None
         view = describe(making or ended, now) if making or ended else None
         options = launch_options(config)
         models = tuple(dict.fromkeys((config.tour.model, *options.models)))
         return {
-            **page, "tour": shown, "about": about, "making": view if making else None, "ended": view if ended else None,
+            **page, "tour": shown, "about": about, "talks": talks, "why_not_ask": why_not, "later": later,
+            "asked": asked_version(folder, shown["session"]) if shown else "", "answering": bool(shown) and sessions.answering(shown["session"]) is not None,
+            "making": view if making else None, "ended": view if ended else None,
             "finished": finished_refusal(pr_id, "") is not None, "enabled": options.enabled, "models": models, "efforts": EFFORTS,
             "model": config.tour.model, "effort": config.tour.effort, "costs": _tour_costs(sessions, models),
             "lines": (row["additions"] or 0) + (row["deletions"] or 0), "files": row["changed_files"] or 0,
@@ -1034,6 +1047,10 @@ def create_app(
         if latest is None:
             return "none"
         return ".".join((latest.id[:8], latest.state, "s" if latest.stop_requested_at else "", sessions.tour_stamp(latest) if latest.is_active else ""))
+
+    def asked_version(folder: Path, session: str) -> str:
+        """Changes whenever there is a question or an answer more, or less, in a tour."""
+        return f"{tours.asked_stamp(folder)}.{(sessions.answering(session) or {}).get('id', '')}"
 
     @app.get("/pr/{pr_id}/tour", response_class=HTMLResponse)
     def tour_page(request: Request, pr_id: str):
@@ -1049,13 +1066,27 @@ def create_app(
 
     @app.get("/pr/{pr_id}/tour/status")
     def tour_status(request: Request, pr_id: str):
-        """Whether the Tour tab has something new to show, and what a tour being made has come to so far."""
-        if on_list(pr_id) is None:
+        """Whether the Tour tab has something new to show, and what a tour being made has come to so far.
+
+        With `session`, the one that made the tour on show, it also says where that tour's questions stand. The page says
+        with `looking` that you have the keyboard in it: an answer that comes while you do is not news on the list.
+        """
+        row = on_list(pr_id, "repo, number, is_sensitive")
+        if row is None:
             return JSONResponse({"tracked": False}, status_code=404)
         made = sessions.tours_of(pr_id)
         making = made[0] if made and made[0].is_active else None
         cost = describe(making, clock() if clock else datetime.now(timezone.utc)).cost if making else None
-        return JSONResponse({"version": tour_version(pr_id), "making": making is not None, "cost": cost})
+        answer = {"version": tour_version(pr_id), "making": making is not None, "cost": cost}
+        session = request.query_params.get("session") or ""
+        if SESSION_ID.fullmatch(session):
+            if request.query_params.get("looking") == "1" and any(each.id == session for each in made):
+                sessions.looking_at_tour(session)
+            sensitive = bool(row["is_sensitive"])
+            answer["asked"] = asked_version(tours.tour_folder(config, row["repo"], row["number"], sensitive=sensitive), session)
+            # What Claude reads names the pull request's files, so it is masked like the rest.
+            answer["doing"] = sessions.answer_so_far(session) if not sensitive or wants_sensitive(request) else ""
+        return JSONResponse(answer)
 
     @app.post("/pr/{pr_id}/tour")
     async def make_tour(request: Request, pr_id: str):
@@ -1093,6 +1124,80 @@ def create_app(
             tours.set_marks, folder, session, step=step, read=form.get("read") != "0", item=item, closed=form.get("closed") != "0",
             questions={"1": True, "0": False}.get(form.get("questions") or ""),
         ))
+        return _done(request)
+
+    async def tour_asked_of(form: dict, pr_id: str) -> tuple[Path, dict] | Response:
+        """The tour that a request about its questions is for, and the folder it is kept in, or what to answer instead."""
+        row = pr_identity(pr_id)
+        if row is None:
+            return PlainTextResponse("That pull request is not tracked, or has closed.", status_code=404)
+        folder = tours.tour_folder(config, row["repo"], row["number"], sensitive=bool(row["is_sensitive"]))
+        kept = await run_in_threadpool(tours.kept_tour, folder)
+        if kept is None or kept["session"] != form.get("session"):
+            return PlainTextResponse("There is a newer tour of this pull request. Reload to see it.", status_code=409)
+        return folder, kept
+
+    @app.post("/pr/{pr_id}/tour/ask")
+    async def ask_about_tour(request: Request, pr_id: str):
+        """Put a question about a tour to the session that made it: about a step, or about some lines of an item of one.
+
+        That session can be in one place at a time. While a terminal has it, the answer is 423, and why; with `end`, the
+        terminal is ended first.
+        """
+        form = await _form(request)
+        found = await tour_asked_of(form, pr_id)
+        if isinstance(found, Response):
+            return found
+        folder, kept = found
+        try:
+            about = tours.asked_about(kept, form.get("step") or "", form.get("item") or None, int(form.get("first") or 0), int(form.get("last") or 0))
+        except (KeyError, TypeError, ValueError):
+            about = None
+        again = form.get("again") or ""
+        if about is None or (again and not TOUR_QUESTION.fullmatch(again)):
+            return PlainTextResponse("Those lines are not in this tour. Reload to see it as it is.", status_code=404)
+        question = tours.as_asked(form.get("question") or "")
+        if not question:
+            return PlainTextResponse("Write a question first.", status_code=422)
+        session = kept["session"]
+
+        def ask() -> bool:
+            if form.get("end") == "1":
+                terminals.close(session)
+            return terminals.unless_open(session, functools.partial(sessions.ask, session, folder, about, question, again=again))
+
+        try:
+            asked = await run_in_threadpool(ask)
+        except SessionError as error:
+            return PlainTextResponse(str(error), status_code=409)
+        except OSError as error:
+            return PlainTextResponse(f"The question could not be sent: {error}", status_code=500)
+        if not asked:
+            made = sessions.store.get(session)
+            busy = made is not None and made.later_state == "working"
+            return PlainTextResponse(
+                "The session that made this tour is open in its terminal, and can only be in one place at a time. "
+                + ("Claude is at work there: ending it now cuts that short." if busy else "It is kept, and you can open it there again later."),
+                status_code=423,
+            )
+        return _done(request)
+
+    @app.post("/pr/{pr_id}/tour/ask/stop")
+    async def stop_answer(request: Request, pr_id: str):
+        """Stop Claude answering a question about a tour."""
+        found = await tour_asked_of(form := await _form(request), pr_id)
+        if isinstance(found, Response):
+            return found
+        await run_in_threadpool(sessions.stop_answer, form["session"])
+        return _done(request)
+
+    @app.post("/pr/{pr_id}/tour/ask/remove")
+    async def remove_question(request: Request, pr_id: str):
+        """Take a question and its answer out of a tour."""
+        found = await tour_asked_of(form := await _form(request), pr_id)
+        if isinstance(found, Response):
+            return found
+        await run_in_threadpool(tours.drop_asked, found[0], form["session"], form.get("question") or "")
         return _done(request)
 
     @app.post("/session/{session_id}/seen")
