@@ -1174,7 +1174,8 @@ def create_app(
 
     @app.post("/pr/{pr_id}/tour/ask")
     async def ask_about_tour(request: Request, pr_id: str):
-        """Put a question about a tour to the session that made it: about a step, or about some lines of an item of one.
+        """Put a question about a tour to the session that made it: about a step, about some lines of an item of one, or
+        after a question that the tour itself answers.
 
         That session can be in one place at a time. While a terminal has it, the answer is 423, and why; with `end`, the
         terminal is ended first.
@@ -1185,7 +1186,9 @@ def create_app(
             return found
         folder, kept = found
         try:
-            about = tours.asked_about(kept, form.get("step") or "", form.get("item") or None, int(form.get("first") or 0), int(form.get("last") or 0))
+            about = tours.asked_about(
+                kept, form.get("step") or "", form.get("item") or None, int(form.get("first") or 0), int(form.get("last") or 0), why=form.get("why") or None,
+            )
         except (KeyError, TypeError, ValueError):
             about = None
         again = form.get("again") or ""

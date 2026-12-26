@@ -87,9 +87,11 @@
     // How many questions there are here, whether they are on show or not, so that you know if there is anything to see.
     const count = Number(section.dataset.asks);
     tour.querySelector("[data-ask-count]").textContent = count;
-    tour.querySelector(".tour-questions").classList.toggle("has-none", count === 0);
-    // On the start page there are no lines for them to be under, and the whole tour's say nothing by themselves.
-    tour.querySelector(".tour-questions").hidden = at === 0;
+    // It is there only where there is something for it to show. What is beside it stays where it is as it comes and goes,
+    // and there is no room kept for it in a tour with no such questions at all.
+    const questions = tour.querySelector(".tour-questions");
+    questions.hidden = !sections().some((each) => each.dataset.step !== "0" && Number(each.dataset.asks));
+    questions.classList.toggle("is-away", at === 0 || count === 0);
     if (at === 0) drawMap();
     else {
       sayFoot(section);
@@ -483,8 +485,8 @@
     if (!field.value.trim()) return field.focus();
     if ("answering" in tour.dataset) return refuse(form, "Claude is still answering your last question. Ask this one once it has.");
     refuse(form, "");
-    const { step, item = "", first = 0, last = 0, again = "" } = form.dataset;
-    const fields = { session: tour.dataset.session, step, item, first, last, again, question: field.value, ...more };
+    const { step, item = "", first = 0, last = 0, why = "", again = "" } = form.dataset;
+    const fields = { session: tour.dataset.session, step, item, first, last, why, again, question: field.value, ...more };
     if (!(await send(`${address}/ask`, fields, (words, status) => refuse(form, words, status === 423)))) return;
     field.value = "";
     delete form.dataset.again;
@@ -492,9 +494,9 @@
     if (form === box) closeBox();
     await refreshTalks();
     // Where you would go on from it, and so that this page has the keyboard as the answer comes.
-    const talk = [...tour.querySelectorAll(".tour-talk")].find((each) => each.querySelector("[data-waiting]"));
+    const talk = [...tour.querySelectorAll(".tour-page .tour-talk")].find((each) => each.querySelector("[data-waiting]"));
     talk?.scrollIntoView({ block: "nearest" });
-    talk?.querySelector("textarea")?.focus({ preventScroll: true });
+    formOf(talk)?.elements.question.focus({ preventScroll: true });
     look(ANSWERING);
   }
 
@@ -504,10 +506,13 @@
     ask(form);
   }
 
+  // Where you go on with a conversation: its own box, or that of the question of Claude's it is under.
+  const formOf = (talk) => talk?.querySelector("form") ?? talk?.closest(".tour-why")?.querySelector("form");
+
   // The same question, in the place of the one that got no answer.
   function askAgain(button) {
     const exchange = button.closest(".tour-exchange");
-    const form = exchange.closest(".tour-talk").querySelector("form");
+    const form = formOf(exchange.closest(".tour-talk"));
     if (!form) return;
     form.dataset.again = exchange.dataset.question;
     form.elements.question.value = exchange.querySelector("[data-said]").textContent;
@@ -576,7 +581,7 @@
   // as it is. What you are looking at does not move, and what you have written in a box goes with it.
   function placeTalks() {
     const sent = [...(tour.querySelector(".tour-asked")?.children ?? [])];
-    holding(topmost(".tour-under, .tour-whole *"), () => {
+    holding(topmost(".tour-under, .tour-whole *, [data-following] *"), () => {
       for (const [key, { talk }] of talks) {
         if (sent.some((each) => each.dataset.talk === key)) continue;
         (talk.closest(".tour-between") ?? talk).remove();
@@ -603,10 +608,14 @@
     });
     for (const row of tour.querySelectorAll(".is-asked")) row.classList.remove("is-asked");
     for (const { talk } of talks.values()) {
-      const item = talk.closest(".tour-item");
+      const item = talk.dataset.why ? null : talk.closest(".tour-item");
       if (item) for (const row of rowsOf(item).slice(Number(talk.dataset.first), Number(talk.dataset.last) + 1)) row.classList.add("is-asked");
     }
-    for (const field of tour.querySelectorAll(".tour-talk textarea")) if (field.value) size(field);
+    for (const why of tour.querySelectorAll(".tour-why")) {
+      const asked = why.querySelectorAll(".tour-exchange").length;
+      why.querySelector("[data-follow-ups]").textContent = asked ? `${asked} follow-up${asked === 1 ? "" : "s"}` : "";
+    }
+    for (const field of tour.querySelectorAll(".tour-page .tour-question textarea")) if (field.value) size(field);
     keepBox();
     setBusy();
     listTalks();
@@ -615,6 +624,7 @@
 
   function place(talk) {
     const section = tour.querySelector(`.tour-page[data-mark="${talk.dataset.step}"]`);
+    if (talk.dataset.why) return section?.querySelector(`.tour-why[data-fold="${talk.dataset.why}"] [data-following]`)?.append(talk);
     const item = talk.dataset.item && section?.querySelector(`.tour-item[data-item="${talk.dataset.item}"]`);
     const row = item && rowsOf(item)[Number(talk.dataset.last)];
     if (row) insertUnder(row, talk);
@@ -790,10 +800,12 @@
     start();
   }
 
-  // What you have written about a step and not sent yet, when the step is drawn anew.
+  // What you have written about a step, or after a question in it, and not sent yet, when the step is drawn anew.
   function keepWritten(was, is) {
-    const [from, to] = [was, is].map((part) => part.querySelector?.(":scope > .tour-question textarea"));
-    if (from && to) to.value = from.value;
+    for (const form of was.querySelectorAll(".tour-question:not([data-item])")) {
+      const to = [...is.querySelectorAll(".tour-question:not([data-item])")].find((each) => each.dataset.why === form.dataset.why);
+      if (to) to.elements.question.value = form.elements.question.value;
+    }
   }
 
   let timer = null;

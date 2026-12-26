@@ -575,3 +575,22 @@ def test_the_page_says_what_an_excerpt_is_inside_of(site):
     step = section(page(client), "step-2")
     assert re.findall(r'<tr class="tour-within"><td>(\d+)</td>', step) == ["9", "10"]
     assert step.index("tour-within") < step.index("<tr data-row")
+
+
+def test_you_can_follow_up_on_a_question_the_tour_answers(site):
+    client, world = site
+    session, question = toured(client, world)
+    step = section(page(client), "step-2")
+    why = re.search(r'<div class="tour-why tour-fold" data-fold="(\w+)"', step)[1]
+    assert f'data-step="{question["step"]}" data-why="{why}"' in step and "Ask a follow-up" in step
+    asked = {"session": session, "step": question["step"], "why": why, "question": "Why not 1,000?"}
+    assert client.post("/pr/PR2/tour/ask", data={**asked, "why": "f" * 20}, headers=FETCH).status_code == 404
+    assert client.post("/pr/PR2/tour/ask", data=asked, headers=FETCH).status_code == 204
+    assert "following up on this" in world.launched[-1]["prompt"] and "Why is there a limit?" in world.launched[-1]["prompt"]
+    world.answered(session, "Nobody says.\n\nFrom: inference")
+    part = asked_part(page(client))
+    # It has no heading or box of its own: it goes under that question's answer, before the box there.
+    assert 'class="tour-talk is-after"' in part and f'data-why="{why}"' in part and "<textarea" not in part and "<h3>" not in part
+    assert 'data-asked-of="after “Why is there a limit?”"' in part and "Nobody says." in part
+    client.post(f"/session/{session}/remove", headers=FETCH)
+    assert "Ask a follow-up" not in page(client) and "Nobody says." in asked_part(page(client))

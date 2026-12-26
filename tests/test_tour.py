@@ -508,7 +508,7 @@ def test_an_answer_in_no_form_at_all_shows_as_it_was_written(tmp_path):
 def test_what_you_asked_is_kept_with_the_tour_it_is_about(tmp_path):
     kept, checker, step, item = kept_with(tmp_path)
     folder = tmp_path / "kept"
-    about = {part: value for part, value in tour.asked_about(kept, step, item, 2, 3).items() if part in ("step", "item", "first", "last", "path", "words")}
+    about = {part: value for part, value in tour.asked_about(kept, step, item, 2, 3).items() if part in tour.ABOUT}
     first = {"id": "a" * 12, **about, "question": "Why?", "asked_at": "2030-01-01T12:00:00Z", "answered_at": "2030-01-01T12:01:05Z", "cost": 0.2, **checker.answer(answer(checker.tree))}
     failed = {"id": "b" * 12, **about, "question": "<b>And</b> then?", "asked_at": "2030-01-01T12:02:00Z", "error": "It stopped."}
     before = tour.asked_stamp(folder)
@@ -610,3 +610,29 @@ def test_a_renamed_file_is_followed_and_a_long_one_is_refused(tmp_path, monkeypa
     monkeypatch.setattr(tour, "MOST_SHOWN", 5)
     with pytest.raises(ValueError, match="This file has 16 lines, and 5 is the most"):
         tour.whole_file({"steps": [None, {"places": [place]}]}, tour._place_mark(place), files, repo="acme/widgets")
+
+
+def test_a_question_can_follow_up_on_one_the_tour_answers(tmp_path):
+    kept, checker, step, item = kept_with(tmp_path)
+    limit, copy = (tour._why_mark(why) for why in kept["steps"][1]["whys"])
+    about = tour.asked_about(kept, step, why=limit)
+    # It is about all the lines that one is under, whatever the page says.
+    assert (about["item"], about["first"], about["last"], about["words"]) == (item, 0, 8, "lines 9 to 17")
+    prompt = tour.question_prompt(about, "Why not 1,000?")
+    assert "asks about libraries/cache.py, lines 9 to 17.\n" in prompt and "\n\nTheir question:\n\nWhy not 1,000?" in prompt
+    assert "They are following up on this, which the tour asks and answers there:\n\nWhy is there a limit?\n\nThe first version had none." in prompt
+    assert "following up" not in tour.question_prompt(tour.asked_about(kept, step, item, 0, 1), "Why?")
+    kept["steps"][1]["whys"][1]["place"] = None                        # one about the step as a whole
+    whole = tour.asked_about(kept, step, why=copy)
+    assert (whole["item"], whole["rows"], whole["why"]) == (None, [], copy) and "the step as a whole" in tour.question_prompt(whole, "And?")
+    assert tour.asked_about(kept, step, why="f" * 20) is None and tour.asked_about(kept, "f" * 20, why=limit) is None
+
+    # What you asked there is a conversation of its own, apart from what you asked about the same lines.
+    def entry(name, about):
+        return {"id": name * 12, **{part: about[part] for part in tour.ABOUT}, "question": name, "asked_at": "2030-01-01T12:00:00Z", "answer": "Because."}
+
+    lines = tour.asked_about(kept, step, item, 0, 8)
+    before = {key: value for key, value in entry("a", lines).items() if key != "why"}         # as it was kept before there were these
+    found = tour.talks(kept, [before, entry("b", about), entry("c", lines), entry("d", about)], repo="acme/widgets", number=7)
+    assert [[turn["question"] for turn in talk["turns"]] for talk in found] == [["a", "c"], ["b", "d"]]
+    assert [(talk["why"], talk["after"]) for talk in found] == [("", ""), (limit, "Why is there a limit?")]

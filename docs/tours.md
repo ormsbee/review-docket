@@ -49,8 +49,9 @@ request does not change, when that is what explains it. A few steps have a diagr
   or a comment says whose it is. **Claude's inference**, in a dotted outline, means that nobody
   wrote the reason down, and Claude worked it out.
 - **Why** something is the way it is comes under the code, as questions with Claude's answers.
-  They start closed, each to its question: click one to read the answer. What you ask yourself
-  starts open, and closes to its first line in the same way.
+  They start closed, each to its question: click one to read the answer. You can ask a
+  follow-up there. What you ask yourself starts open, and closes to its first line in the same
+  way.
 - **Done**, in an item's heading, is for one you understand and need not come back to. It gets a
   check and closes to the line that says what to see there. Click **Done** again to take that
   back, and it opens.
@@ -80,9 +81,8 @@ items done, and once all of them are, the number is a check. Your marks are kept
 
 **Questions to ask**, in the bar at the top, shows what Claude thinks is worth asking the
 author. It is off for each new tour, because a tour is there to explain the change, and you may
-want to form your own view first. It is in the bar while you are at a step, and the number on it is
-how many that step has. Turn it
-on and each question shows right under the lines it is about, and what you are looking at does
+want to form your own view first. It is in the bar only at a step that has any, with how many.
+Turn it on and each question shows right under the lines it is about, and what you are looking at does
 not move. An item you had closed opens if it has a question, and closes again when you turn the
 questions off. The switch stays as you leave it for that tour.
 
@@ -95,6 +95,8 @@ Claude knows what it read then, and reads more if it has to.
   Selecting the code itself works too: a button by the selection asks about those lines. **Ask**,
   in an item's heading, is for all of its lines.
 - **About a step**: use the box at its foot.
+- **After one of Claude's own questions**: open it, and use the box under the answer. The answer
+  to yours goes there too, and the question says how many follow-ups it has while it is closed.
 - **Enter** sends the question, and Shift+Enter begins a new line. **Why is it done this way?**,
   **What would break without it?**, and **Draw this** ask just that about the lines.
 

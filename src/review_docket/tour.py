@@ -505,6 +505,8 @@ def question_prompt(about: dict, question: str, *, moved: str = "") -> str:
     """What to send Claude. `about` is asked_about's, and `moved` says what has become of the checkout since, if anything."""
     lines = "".join(f"\n    {row[2] if row[2] is not None else row[1]:>5} {row[0]} {row[3]}" for row in about["rows"])
     what = f"{about['path']}, {about['words']}" if about["path"] else "the step as a whole"
+    if about["why"]:
+        lines += f"\n\nThey are following up on this, which the tour asks and answers there:\n\n{about['asked']}\n\n{about['answered']}"
     return ASK.format(n=about["n"], title=about["title"], what=what, lines=lines and lines + "\n", question=question, moved=moved)
 
 
@@ -1075,6 +1077,8 @@ def set_marks(
         return now
 
 
+# What is kept of what a question is about, for its place in the tour.
+ABOUT = ("step", "item", "first", "last", "path", "words", "why")
 # What you have asked about a tour, with the answers, in the order you asked.
 
 
@@ -1117,17 +1121,27 @@ def asked_stamp(folder: Path) -> str:
         return ""
 
 
-def asked_about(kept: dict, step: str, item: str | None = None, first: int = 0, last: int = 0) -> dict | None:
-    """What a question is about: a step of a kept tour, or some lines of an item of it, by the marks its page has.
+def asked_about(kept: dict, step: str, item: str | None = None, first: int = 0, last: int = 0, *, why: str | None = None) -> dict | None:
+    """What a question is about: a step of a kept tour, or some lines of an item of it, by the marks its page has. Or it
+    follows up on a question the tour itself answers, `why`, and is about all the lines that one is under.
 
-    `first` and `last` count the item's lines as they are shown, from 0. None if the tour has no such place. The lines
-    themselves come from the tour, never from the page.
+    `first` and `last` count the item's lines as they are shown, from 0. None if the tour has no such place. What is there
+    comes from the tour, never from the page.
     """
     for about, written in zip(kept["outline"]["steps"], kept["steps"], strict=True):
         if about["mark"] != step or written is None:
             continue
         found = {"n": about["n"], "title": str(about["title"]).replace("`", ""), "step": step, "item": None, "first": 0, "last": 0,
-                 "path": "", "words": "", "rows": []}
+                 "path": "", "words": "", "rows": [], "why": None}
+        if why is not None:
+            asked = next((each for each in written["whys"] if _why_mark(each) == why), None)
+            if asked is None:
+                return None
+            found.update(why=why, asked=asked["question"], answered=asked["answer"])
+            if asked["place"] is None:
+                return found
+            place = written["places"][asked["place"]]
+            item, first, last = _place_mark(place), 0, len(place["rows"]) - 1
         if item is None:
             return found
         for place in written["places"]:
@@ -1252,7 +1266,7 @@ def shown(kept: dict, marked: Marks, *, repo: str, number: int, files: Files | N
         return _linked(kept, found, repo, number)
 
     def why(item: dict) -> dict:
-        mark = _item_mark(item["question"], item["answer"])
+        mark = _why_mark(item)
         return {
             "question": in_words(item["question"]), "answer": paragraphs(item["answer"]), "sources": sources(item["sources"]),
             "mark": mark, "open": mark in marked.opened,
@@ -1331,10 +1345,11 @@ def talks(kept: dict, entries: list[dict], *, repo: str, number: int, marked: Ma
     in the order you first did. A question Claude is still answering is there with neither an answer nor an error."""
     marked = marked or Marks()
     steps = {str(about["mark"]): int(about["n"]) for about in kept["outline"]["steps"]}
+    whys = {_why_mark(each): str(each["question"]).replace("`", "") for written in kept["steps"] if written for each in written["whys"]}
     found: dict[tuple, dict] = {}
     for entry in entries:
         try:
-            key = (str(entry["step"]), entry["item"], int(entry["first"]), int(entry["last"]))
+            key = (str(entry["step"]), entry["item"], int(entry["first"]), int(entry["last"]), *filter(None, [entry.get("why")]))
             if key[0] not in steps:
                 continue
             error = str(entry.get("error") or "")
@@ -1348,6 +1363,7 @@ def talks(kept: dict, entries: list[dict], *, repo: str, number: int, marked: Ma
         talk = found.setdefault(key, {
             "key": _item_mark(*key), "n": steps[key[0]], "step": key[0], "item": key[1] or "", "first": key[2], "last": key[3],
             "words": str(entry.get("words") or ""), "path": str(entry.get("path") or ""), "turns": [],
+            "why": str(entry.get("why") or ""), "after": whys.get(entry.get("why"), ""),
         })
         talk["open"] = talk["key"] not in marked.closed
         talk["turns"].append(turn)
@@ -1389,6 +1405,10 @@ def _listed(words: list[str]) -> str:
 
 def _place_mark(place: dict) -> str:
     return _item_mark(place["path"], place["side"], place["note"], *(row[3] for row in place["rows"]))
+
+
+def _why_mark(why: dict) -> str:
+    return _item_mark(why["question"], why["answer"])
 
 
 def _item_mark(*said: str) -> str:

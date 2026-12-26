@@ -1023,7 +1023,7 @@ class SessionManager:
                 checkout=tree, resume=True, writes=False,
             )
             entry = {
-                "id": again or uuid.uuid4().hex[:12], **{part: about[part] for part in ("step", "item", "first", "last", "path", "words")},
+                "id": again or uuid.uuid4().hex[:12], **{part: about[part] for part in tour.ABOUT},
                 "question": question, "asked_at": self._now(),
             }
             handle = self._start_claude(

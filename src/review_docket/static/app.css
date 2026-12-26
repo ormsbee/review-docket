@@ -1203,7 +1203,7 @@ a.history-title:hover { text-decoration: underline; }
 .tour-turn { display: flex; gap: 0.4rem; }
 .tour-bar button[disabled] { cursor: default; }
 .tour-questions .count { display: inline-block; min-width: 1.35em; padding: 0 0.3em; border-radius: 1em; background: var(--rule); color: var(--ink); font-size: 0.86rem; text-align: center; }
-.tour-questions.has-none .count { background: none; color: var(--ink-3); }
+.tour-questions.is-away { visibility: hidden; }
 .tour-questions[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); }
 
 .tour-progress { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 0.8rem; padding-top: 0.8rem; }
@@ -1246,7 +1246,6 @@ a.history-title:hover { text-decoration: underline; }
   border: 0; background: none; text-align: left; font-weight: 700; overflow-wrap: anywhere;
 }
 .tour-name { flex: 1 1 auto; min-width: 0; }
-:is(.tour-talk, .tour-ask) > h3 .tour-name { display: flex; align-items: baseline; gap: 0.6rem; }
 .tour-closer svg { flex: none; align-self: center; color: var(--ink-3); transition: transform 0.12s; }
 .tour-closer:hover svg { color: var(--ink); }
 .tour-closer[aria-expanded="false"] svg { transform: rotate(-90deg); }
@@ -1306,6 +1305,9 @@ a.history-title:hover { text-decoration: underline; }
 .tour-fold > h3 .tour-first { flex: 1 1 0; min-width: 4rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 400; color: var(--ink-2); }
 .tour-first b { margin-right: 0.5rem; color: var(--ink); }
 .tour-more, .tour-when-open { flex: none; font-weight: 400; color: var(--ink-3); font-size: 0.93rem; }
+.tour-why[data-closed] > h3 .tour-closer { font-weight: 400; }
+:is(.tour-talk, .tour-ask, .tour-why) > h3 .tour-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.6rem; }
+:is(.tour-talk, .tour-ask) > h3 .tour-name { flex-wrap: nowrap; }
 .tour-inside > .tour-why[data-closed] { padding-top: 0.45rem; padding-bottom: 0.45rem; }
 .tour-alone { border: 1px solid var(--rule); border-radius: 8px; overflow: clip; }
 .tour-ask { box-shadow: inset 3px 0 0 var(--amber); }
@@ -1350,6 +1352,9 @@ a.history-title:hover { text-decoration: underline; }
 .tour-talk, .tour-under > .tour-question { padding: 0.75rem 0.9rem 0.85rem; box-shadow: inset 3px 0 0 var(--iris); }
 .tour-talk { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.8rem; }
 .tour-talk > .tour-folded { gap: 0.8rem; padding-left: 0; }
+/* What you asked after a question of Claude's, under its answer. */
+.tour-talk.is-after { padding: 0.2rem 0 0.2rem 0.8rem; }
+[data-following]:empty { display: none; }
 .tour-talk[data-closed] { padding-top: 0.45rem; padding-bottom: 0.45rem; }
 .tour-whole { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
 .tour-whole:empty { display: none; }
@@ -1437,7 +1442,7 @@ div.tour-said > p { white-space: pre-line; }
 .tour-node.is-next { border-color: var(--iris); background: var(--iris-wash); }
 
 @media (max-width: 40rem) {
-  .tour-dots { display: none; }
+  .tour-dots, .tour-questions.is-away { display: none; }
   .tour-at { display: inline; flex: 1; text-align: center; }
   .tour-size { display: none; }
   .tour-row { grid-template-columns: auto minmax(0, 1fr); }

@@ -131,7 +131,7 @@ def seed_tour(config, folder: Path) -> str:
     step = tour.shown(whole, tour.Marks(), repo=CORE, number=101)["steps"][1]
     about = tour.asked_about(whole, step["mark"], step["places"][0]["mark"], 2, 3)
     tour.keep_asked(kept, whole["session"], {
-        "id": "000000000101", **{part: about[part] for part in ("step", "item", "first", "last", "path", "words")},
+        "id": "000000000101", **{part: about[part] for part in tour.ABOUT},
         "question": "Why move it to the end?", "asked_at": "2030-01-01T12:00:00Z", "answered_at": "2030-01-01T12:00:14Z", "cost": 0.18,
         **working.checker(tree).answer(answer(tree)),
     })
