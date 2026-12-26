@@ -620,6 +620,7 @@ class SessionManager:
         self._preparing: set[str] = set()
         self._runs: dict[str, claude.Follower] = {}
         self._later: dict[str, claude.Follower] = {}
+        self._spending: dict[str, claude.Follower] = {}     # the transcripts of first passes, for what they have cost so far
         self._transcripts: dict[str, Path] = {}
         self._elsewhere: set[str] = set()       # sessions GitHub names that are not on this machine
         self._stop = threading.Event()
@@ -1132,7 +1133,7 @@ class SessionManager:
         if pr_id is not None and self.store.unlink(session_id, pr_id):
             return False
         self.store.remove(session_id)
-        for kept in (self._runs, self._later, self._transcripts, self._handles, self._working):
+        for kept in (self._runs, self._later, self._spending, self._transcripts, self._handles, self._working):
             kept.pop(session_id, None)
         for suffix in (".jsonl", ".err", ".prompt.txt", REPAIR_PROMPT):
             (self.config.session_logs_dir / f"{session_id}{suffix}").unlink(missing_ok=True)
@@ -1463,7 +1464,7 @@ class SessionManager:
                 patient = session.stop_requested_at >= _ago(self._now(), STOP_GRACE)
                 self._signal(session, signal.SIGTERM if patient else signal.SIGKILL)
             if changed:
-                estimate = claude.estimate_cost(_with_open(reading), self.config.sessions.prices)
+                estimate = self._spent_so_far(session, reading)
                 self.store.update(
                     session.id,
                     activity=_activity_json(reading),
@@ -1492,8 +1493,9 @@ class SessionManager:
             "run_summary": _clip(str(result.get("result") or ""), 4000) or None,
         }
         if values["run_cost_usd"] is None:
-            estimate = claude.estimate_cost(reading.usage, self.config.sessions.prices)
+            estimate = self._spent_so_far(session, reading)
             values["run_estimate_usd"] = estimate.usd or None
+        self._spending.pop(session.id, None)
         if session.stop_requested_at:
             values["state"] = "stopped"
         elif done:
@@ -1513,6 +1515,23 @@ class SessionManager:
         self.store.update(session.id, **values)
         if values["state"] == "finished" and self.config.sessions.post_reviews:
             self._spawn(self._post_unasked, session.id)
+
+    def _spent_so_far(self, session: Session, reading: claude.Reading) -> claude.Estimate:
+        """About what a first pass has cost, before Claude Code says exactly, which it does only at the end.
+
+        From the session's transcript. The stream a first pass writes for this app, which `reading` is of, gives what
+        each message used as the message begins, and so leaves out nearly all that Claude writes: about a third of the
+        cost of a tour. The transcript has the count of a message once it is whole. The stream will do until there is
+        a transcript.
+        """
+        path = self._transcripts.get(session.id) or self._find_transcript(session.id)
+        if path is not None:
+            follower = self._spending.setdefault(session.id, claude.Follower(claude.Reading()))
+            for part in (path, *claude.helper_transcripts(path)):
+                follower.read(part)
+            if usage := _with_open(follower.reading):
+                return claude.estimate_cost(usage, self.config.sessions.prices)
+        return claude.estimate_cost(_with_open(reading), self.config.sessions.prices)
 
     def _pass_on_usage(self, reading: claude.Reading) -> None:
         """Hand the newest usage figures a first pass has written to whoever keeps the meter, once."""

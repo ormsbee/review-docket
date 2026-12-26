@@ -24,6 +24,11 @@ class TourWorld(World):
         self.asked = []
         self.manager._converse = self.converse
 
+    def note_transcript(self, session_id, path, *lines):
+        """Write what Claude Code keeps of a session, which has the whole count of what each message used."""
+        path.write_text("".join(json.dumps(line) + "\n" for line in lines))
+        self.transcripts[session_id] = path
+
     def converse(self, pr_id):
         self.asked.append(pr_id)
         return talk()
@@ -186,6 +191,27 @@ def test_a_sensitive_pull_requests_tour_never_leaves_this_machine(world):
     world.finish(session.id)
     folder = tour.tour_folder(world.config, SECRET.repo, SECRET.number, sensitive=True)
     assert world.config.data_dir in folder.parents and world.kept(SECRET) is not None
+
+
+def test_what_a_tour_has_cost_so_far_comes_from_its_transcript(world, tmp_path):
+    """The stream a run writes gives each message's usage as it begins, with next to none of what Claude writes."""
+    session = world.manager.start_tour(PR)
+    message = {"id": "m1", "model": "claude-opus-5-6", "content": [{"type": "text", "text": "Reading."}], "stop_reason": None}
+    world.write(session.id, {"type": "assistant", "message": {**message, "usage": {"input_tokens": 1_000_000, "output_tokens": 8}}})
+    world.manager.tick()
+    assert world.view(session.id).cost == "~$4.00"                 # all there is to go by, before there is a transcript
+    world.note_transcript(session.id, tmp_path / "t.jsonl", {
+        "type": "assistant", "timestamp": "2030-01-01T12:00:01Z",
+        "message": {**message, "stop_reason": "end_turn", "usage": {"input_tokens": 1_000_000, "output_tokens": 100_000}},
+    })
+    world.write(session.id, {"type": "system", "subtype": "status"})
+    world.manager.tick()
+    assert world.view(session.id).cost == "~$6.00"
+    # One that is stopped has no exact figure, so this is what stands.
+    world.manager.stop(session.id)
+    world.runs[session.id].code = -15
+    world.manager.tick()
+    assert world.view(session.id).cost == "~$6.00"
 
 
 # ------------------------------------------------ beside a review
