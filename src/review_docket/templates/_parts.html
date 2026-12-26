@@ -145,6 +145,12 @@
 {#- A box with an arrow leaving it, for a link out of the app: GitHub, in the list of mentions. -#}
 {%- elif name == "external" -%}
 <path d="M9.5 2.5h4v4M13.5 2.5 7.75 8.25M12 9.25v3.25a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3.25"/>
+{#- A sheet with a plus at its corner, for putting something in your notes, and the same with a check: it is there. -#}
+{%- elif name in ("note", "noted") -%}
+<path d="M13.5 7V3.5a1 1 0 0 0-1-1h-9a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1H7M5.25 5.75h5.5M5.25 8.5H8"/>{% if name == "note" %}<path d="M12 9.75v4.5M9.75 12h4.5"/>{% else %}<path d="M9.5 12l1.75 1.75 3-3.5"/>{% endif %}
+{#- A speech bubble, for a comment in a review. -#}
+{%- elif name == "comment" -%}
+<path d="M3.5 2.75h9a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H8l-3.25 2.5v-2.5H3.5a1 1 0 0 1-1-1v-6.5a1 1 0 0 1 1-1z"/>
 {#- An at sign, for the list of mentions of you. -#}
 {%- elif name == "mention" -%}
 <circle cx="8" cy="8" r="2.5"/><path d="M10.5 5.5V9a1.75 1.75 0 0 0 3.5 0V8a6 6 0 1 0-2.14 4.6"/>

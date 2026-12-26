@@ -10,6 +10,7 @@ from review_docket import db, web
 from review_docket.ai import PassStats
 from review_docket.config import parse_config
 from review_docket.github import GitHubError
+from review_docket.notes import add_to_notes
 from review_docket.sync import Syncer, SyncStats
 from review_docket.web import SyncManager, create_app
 
@@ -735,7 +736,7 @@ def test_a_pull_requests_notes_page_saves_what_you_type_to_a_file(site):
     path = config.data_dir / "notes" / "openedx-core" / "pr-1-my-notes.md"       # no notes_dir: kept on this machine
     assert path.read_text() == "Ask about <the parser>\nand tests"
 
-    assert client.get("/pr/PR1/notes", headers=FETCH).json() == {"text": "Ask about <the parser>\nand tests", "version": version}
+    assert client.get("/pr/PR1/notes", headers=FETCH).json() == {"text": "Ask about <the parser>\nand tests", "version": version, "added": 0}
     html = client.get("/pr/PR1/notes").text
     assert "Ask about &lt;the parser&gt;\nand tests</textarea>" in html and f'data-version="{version}"' in html
     assert "<the parser>" not in html
@@ -751,6 +752,26 @@ def test_notes_changed_somewhere_else_are_not_written_over(site):
     assert path.read_text() == "Changed in my editor"
     over = client.post("/pr/PR2/notes", data={"text": "Mine, more", "base": refused.json()["version"]}, headers=FETCH)
     assert over.status_code == 200 and path.read_text() == "Mine, more"
+
+
+def test_an_addition_reaches_a_page_that_is_being_typed_in_once(site):
+    client, config, _ = site
+
+    def save(text, base, sequence, taken):
+        sent = {"text": text, "base": base, "writer": "page", "sequence": sequence, "taken": taken}
+        return client.post("/pr/PR1/notes", data=sent, headers=FETCH).json()
+
+    first = save("Mine", "", 1, 0)
+    assert first.keys() == {"version"}
+    add_to_notes(config, "openedx/openedx-core", 1, sensitive=False, said="> One")
+    second = save("Mine, more", first["version"], 2, 0)
+    ((number, said),) = second["more"]
+    assert said == "> One" and second["text"] == "Mine, more\n\n> One\n"
+    # From here on the page has it, and says so, by the very number it was given.
+    third = save("Mine, and more\n\n> One\n", second["version"], 3, number)
+    path = config.data_dir / "notes" / "openedx-core" / "pr-1-my-notes.md"
+    assert third.keys() == {"version"} and path.read_text() == "Mine, and more\n\n> One\n"
+    assert f'data-added="{number}"' in client.get("/pr/PR1/notes").text
 
 
 def test_long_notes_are_saved_whole(site):

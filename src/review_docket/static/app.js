@@ -397,6 +397,8 @@
       showReview(id, link.dataset.terminal, link.href);
     } else if ("tour" in link.dataset) {
       showTour(id);
+    } else if ("notes" in link.dataset) {
+      showNotes(id);
     } else if ("claude" in link.dataset) {
       // A pull request's Claude tab with no session in it: where any profile, model and effort can be chosen.
       if (inDesktop) showRow(id, "claude");
@@ -430,7 +432,7 @@
     // that row beside the list, so selecting it would mark a row other than the one on show.
     const menu = event.target.closest?.(".review-menu, .move-menu, .group-menu");
     closeReviewMenus(event.target.closest?.(".review-choices a") ? null : menu);
-    const link = event.target.closest?.("a[data-beside], a[data-terminal], a[data-claude], a[data-tour], a[data-detail]");
+    const link = event.target.closest?.("a[data-beside], a[data-terminal], a[data-claude], a[data-tour], a[data-notes], a[data-detail]");
     // A modified click keeps its usual meaning: a new tab, a new window, a download.
     if (link && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
       const row = link.closest(".row");

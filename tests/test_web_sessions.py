@@ -28,7 +28,7 @@ def site(tmp_path):
     return _site(tmp_path)
 
 
-def _site(tmp_path, world=None, terminals=None, **settings):
+def _site(tmp_path, world=None, terminals=None, review=None, **settings):
     world = world or World(tmp_path, **settings)
     github = FakeGitHub()
     # Asked for the day before the fake world's own time, so that neither has been quiet long enough to stall.
@@ -55,6 +55,7 @@ def _site(tmp_path, world=None, terminals=None, **settings):
         watch_sessions=False,
         allowed_hosts=("testserver",),
         clock=lambda: datetime(2030, 1, 1, 12, 5, tzinfo=timezone.utc),     # the fake world's own time
+        github=review and (lambda: review),
     )
     return TestClient(app), world
 

@@ -142,6 +142,15 @@ box to the first pull request it found.
 | `Ctrl` `S` | `⌘` `S` | In your notes: save at once |
 | | `⌘` `,` | Open your configuration file |
 
+### In a guided tour
+
+| Linux | Mac | What it does |
+|---|---|---|
+| `Enter` | `Enter` | In the box for a question: ask it |
+| `Shift` `Enter` | `Shift` `Enter` | There: start a new line |
+| `Ctrl` `Enter` | `⌘` `Enter` | In the box for a review comment: add it to your pending review |
+| `Esc` | `Esc` | Close the box you opened under some lines, or the whole file |
+
 ### In a Claude terminal
 
 | Linux | Mac | What it does |

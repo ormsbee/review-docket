@@ -10,15 +10,18 @@ pages may open one.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import functools
+import hashlib
 import json
 import re
 import sys
 import threading
 import time
+import uuid
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import parse_qs, quote, urlencode, urlparse
 
 import anyio
@@ -29,7 +32,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import claude, db, finished, queries, synclog, tour_since
+from . import claude, db, finished, pending, queries, synclog, tour_github, tour_since
 from . import tour as tours
 from .ai import PassStats, ReadingPass
 from .checkout import CheckoutError
@@ -37,7 +40,7 @@ from .config import EFFORTS, Config
 from .github import GitHubClient, GitHubError, find_token
 from .history import Recorder, build_history, listed_ids, note_reading, seen_url, spent_today
 from .mentions import build_mentions, count_new
-from .notes import NotesChanged, read_notes, write_notes
+from .notes import NotesChanged, add_to_notes, read_notes, write_notes
 from .sessions import BLANK, TOUR, Looked, PullRequest, SessionError, SessionManager, describe, editor_name
 from .state import StateStore
 from .status import FINISHED, LANE_TITLES, LANES
@@ -86,6 +89,7 @@ SECURITY_HEADERS = {
 TERMINAL_CSP = SECURITY_HEADERS["Content-Security-Policy"].replace("style-src 'self'", "style-src 'self' 'unsafe-inline'")
 TYPED_AT_ONCE = 1_000_000      # bytes: the most one message from the page may type into a terminal
 NOTES_BODY_MOST = 12_000_000   # bytes: the most a save of a pull request's notes may send, as the form encodes it
+COMMENT_BODY_MOST = 1_000_000  # bytes: the same, for a review comment
 STOP_CHECK = 0.1               # seconds: how often a fetch waiting behind a sync looks whether the app is closing
 
 
@@ -977,7 +981,7 @@ def create_app(
         hidden = sensitive and not wants_sensitive(request)
         notes = None if hidden else read_notes(config, row["repo"], row["number"], sensitive=sensitive)
         if _wants_json(request):
-            return JSONResponse({"hidden": True} if notes is None else {"text": notes.text, "version": notes.version})
+            return JSONResponse({"hidden": True} if notes is None else {"text": notes.text, "version": notes.version, "added": notes.added})
         return templates.TemplateResponse(request, "notes.html", {
             "id": pr_id,
             "ref": "A sensitive pull request" if hidden else f"{row['repo']}#{row['number']}",
@@ -1006,26 +1010,25 @@ def create_app(
         # being brought up to date is.
         updating = next((session for session in made if session.updating), None)
         kept = (sessions.tour_so_far(making) if making is not None else None) or tours.kept_tour(folder)
-        shown, files = None, None
+        shown, files, about, since = None, None, None, None
+        finished = finished_refusal(pr_id, "") is not None
         if kept is not None:
             files = sessions.tour_files(kept, row["repo"], row["number"])
             try:
-                shown = tours.shown(kept, tours.marks(folder, kept["session"]), repo=row["repo"], number=row["number"], files=files)
+                if making is None or making.id != kept["session"] or updating is not None:
+                    about = {
+                        "ago": short_age(str(kept.get("made_at") or ""), now) if kept.get("made_at") else "",
+                        "how": f"{kept.get('model')} at {kept.get('effort')} effort", "cost": kept.get("cost"),
+                        "updated": _tour_update(kept, now), "newer": bool(row["head_sha"]) and row["head_sha"] != str(kept["head"]),
+                    }
+                    if about["newer"] and not finished and (pull := tracked_pull(pr_id)) is not None:
+                        since = sessions.new_commits(pull, kept, row["head_sha"])
+                        if since is not None and since.known and since.since is None:
+                            about["newer"], since = False, None     # the tour knows more than the last sync did
+                places = tour_github.Places(kept, row["repo"], row["number"], files, since.since if since is not None else None)
+                shown = tours.shown(kept, tours.marks(folder, kept["session"]), repo=row["repo"], number=row["number"], files=files, to=places)
             except (KeyError, TypeError, ValueError):
-                kept = None                  # not as this app wrote it: as good as none
-        about = None
-        finished = finished_refusal(pr_id, "") is not None
-        if shown is not None and (making is None or making.id != shown["session"] or updating is not None):
-            about = {
-                "ago": short_age(str(kept.get("made_at") or ""), now) if kept.get("made_at") else "",
-                "how": f"{kept.get('model')} at {kept.get('effort')} effort", "cost": kept.get("cost"),
-                "updated": _tour_update(kept, now), "newer": bool(row["head_sha"]) and row["head_sha"] != shown["commit"],
-            }
-        since = None
-        if about is not None and about["newer"] and not finished and (pull := tracked_pull(pr_id)) is not None:
-            since = sessions.new_commits(pull, kept, row["head_sha"])
-            if since is not None and since.known and since.since is None:
-                about["newer"], since = False, None     # the tour knows more than the last sync did
+                kept, about, since = None, None, None        # not as this app wrote it: as good as none
         talks, why_not, later = [], "", None
         if shown is not None:
             answering = sessions.answering(shown["session"])
@@ -1050,7 +1053,7 @@ def create_app(
             "about": about, "talks": talks, "why_not_ask": why_not, "later": later, "whole": files is not None,
             "asked": asked_version(folder, shown["session"]) if shown else "", "answering": bool(shown) and sessions.answering(shown["session"]) is not None,
             "making": view if making else None, "ended": view if ended else None,
-            "finished": finished, "enabled": options.enabled, "models": models, "efforts": EFFORTS,
+            "finished": finished, "can_comment": row["state"] == "OPEN" and not finished, "enabled": options.enabled, "models": models, "efforts": EFFORTS,
             "model": config.tour.model, "effort": config.tour.effort, "costs": _tour_costs(sessions, models),
             "lines": (row["additions"] or 0) + (row["deletions"] or 0), "files": row["changed_files"] or 0,
         }
@@ -1202,21 +1205,140 @@ def create_app(
         if row is None:
             return PlainTextResponse("That pull request is not tracked, or has closed.", status_code=404)
         session, step, item = form.get("session") or "", form.get("step") or None, form.get("item") or None
-        if not SESSION_ID.fullmatch(session) or any(mark is not None and not TOUR_MARK.fullmatch(mark) for mark in (step, item)):
+        if any(mark is not None and not TOUR_MARK.fullmatch(mark) for mark in (step, item)):
             return PlainTextResponse("That is not a tour.", status_code=404)
-        folder = tours.tour_folder(config, row["repo"], row["number"], sensitive=bool(row["is_sensitive"]))
-        kept = await run_in_threadpool(tours.kept_tour, folder)
-        if session != (kept or {}).get("session"):
-            making = next((made for made in sessions.tours_of(pr_id) if made.id == session and made.is_active), None)
-            kept = await run_in_threadpool(sessions.tour_so_far, making) if making is not None else None
-            if kept is None:
-                return PlainTextResponse("There is a newer tour of this pull request. Reload to see it.", status_code=409)
+        found = await run_in_threadpool(tour_on_show, row, pr_id, session)
+        if isinstance(found, Response):
+            return found
+        folder, kept = found
         said = {part: {"1": True, "0": False}.get(form.get(part) or "") for part in ("done", "closed", "opened", "questions")}
         items = tours.items_of(kept, step) if step else []
         if said["done"] is not None and item is not None and item not in items:
             return PlainTextResponse("That is not in this tour. Reload to see it as it is.", status_code=404)
         await run_in_threadpool(functools.partial(tours.set_marks, folder, session, step=step, items=items, item=item, **said))
         return _done(request)
+
+    def tour_on_show(row, pr_id: str, session: str) -> tuple[Path, dict] | Response:
+        """The tour a page has on show, by the session that made it, finished or as far as it is written, and the folder it is
+        kept in. Or what to answer instead."""
+        if not SESSION_ID.fullmatch(session):
+            return PlainTextResponse("That is not a tour.", status_code=404)
+        folder = tours.tour_folder(config, row["repo"], row["number"], sensitive=bool(row["is_sensitive"]))
+        kept = tours.kept_tour(folder)
+        if session != (kept or {}).get("session"):
+            making = next((made for made in sessions.tours_of(pr_id) if made.id == session and made.is_active), None)
+            kept = sessions.tour_so_far(making) if making is not None else None
+            if kept is None:
+                return PlainTextResponse("There is a newer tour of this pull request. Reload to see it.", status_code=409)
+        return folder, kept
+
+    @app.post("/pr/{pr_id}/tour/note")
+    async def note_from_tour(request: Request, pr_id: str):
+        """Put something a tour says at the end of your notes on the pull request, with where it is from: one of Claude's
+        questions with its answer, a question for the author, or one of yours with its answer.
+
+        The page names it by its mark. The words come from the tour, never from the page. A pull request that has finished
+        takes notes, and so does one whose tour's session is gone.
+        """
+        form = await _form(request)
+        row = pr_identity(pr_id)
+        if row is None:
+            return PlainTextResponse("That pull request is not tracked, or has closed.", status_code=404)
+
+        def add() -> Response:
+            found = tour_on_show(row, pr_id, form.get("session") or "")
+            if isinstance(found, Response):
+                return found
+            folder, kept = found
+            entries = [sessions.taken_apart(kept["session"], each) for each in tours.asked(folder, kept["session"])]
+            try:
+                said = tours.for_notes(kept, entries, **{part: form.get(part) or "" for part in ("step", "why", "ask", "question")})
+            except (KeyError, TypeError, ValueError):
+                said = None                       # not as this app wrote it
+            if said is None:
+                return PlainTextResponse("That is not in this tour. Reload to see it as it is.", status_code=404)
+            try:
+                added = add_to_notes(config, row["repo"], row["number"], sensitive=bool(row["is_sensitive"]), said=said)
+            except (OSError, ValueError) as error:
+                return PlainTextResponse(str(error), status_code=413 if isinstance(error, ValueError) else 500)
+            return JSONResponse({"added": added})
+
+        return await run_in_threadpool(add)
+
+    def commented_on(request: Request, pr_id: str, asked, client) -> dict | Response:
+        """Where a review comment on some lines of a tour would go, with the pull request as GitHub has it now: the lines, by
+        the marks its page gives them, and what the page says of it. Or what to answer instead."""
+        row = on_list(pr_id, "repo, number, is_sensitive, base_ref")
+        if row is None or (row["is_sensitive"] and not wants_sensitive(request)):
+            return PlainTextResponse("That pull request is not tracked, or has closed.", status_code=404)
+        if row["state"] != "OPEN":
+            return PlainTextResponse("It has finished, so no review comment is added to it from here.", status_code=409)
+        found = tour_on_show(row, pr_id, asked.get("session") or "")
+        if isinstance(found, Response):
+            return found
+        _, kept = found
+        try:
+            about = tours.asked_about(
+                kept, asked.get("step") or "", asked.get("item") or "", int(asked.get("first") or 0), int(asked.get("last") or 0),
+            )
+        except (KeyError, TypeError, ValueError):
+            about = None
+        if about is None or not about["rows"]:
+            return PlainTextResponse("Those lines are not in this tour. Reload to see it as it is.", status_code=404)
+        now = pending.standing(client, pr_id)
+        spot = sessions.comment_spot(kept, row["repo"], row["number"], row["base_ref"] or "", about, now)
+        files = sessions.tour_files(kept, row["repo"], row["number"])
+        return {"row": row, "now": now, "spot": spot, "page": _comment_page(kept, row["repo"], about, spot, files, begun=bool(now.review))}
+
+    @app.get("/pr/{pr_id}/tour/comment")
+    def where_a_comment_goes(request: Request, pr_id: str):
+        """Say where a review comment on some lines of a tour would go, before it is written. It asks GitHub how the pull
+        request stands, and sends it nothing of yours."""
+        try:
+            with connect_github() as client:
+                found = commented_on(request, pr_id, request.query_params, client)
+        except GitHubError as error:
+            return PlainTextResponse(f"GitHub could not be asked where this can go. {error}", status_code=502)
+        return found if isinstance(found, Response) else JSONResponse(found["page"])
+
+    @app.post("/pr/{pr_id}/tour/comment")
+    async def comment_from_tour(request: Request, pr_id: str):
+        """Put a review comment you have written on some lines of a tour in your pending review on GitHub, beginning one if you
+        have none. Nothing here submits a review: see pending.py.
+
+        It goes where the page said it would, or nowhere. `seal` names what the page said. If that is not so any more, because
+        of a new commit, say, the answer is 412 with where it would go now, and nothing has been sent.
+        """
+        body = await request.body()
+        if len(body) > COMMENT_BODY_MOST:
+            return PlainTextResponse("That is longer than GitHub allows.", status_code=413)
+        form = {key: values[-1] for key, values in parse_qs(body.decode("utf-8", errors="replace")).items()}
+        words = (form.get("body") or "").replace("\r\n", "\n").strip()
+        if not words:
+            return PlainTextResponse("Write the comment first.", status_code=422)
+        if len(words) > pending.MOST_WORDS:
+            return PlainTextResponse("That is longer than GitHub allows.", status_code=413)
+
+        def add() -> Response:
+            with connect_github() as client:
+                found = commented_on(request, pr_id, form, client)
+                if isinstance(found, Response):
+                    return found
+                spot, where = found["spot"], found["page"]
+                if where["seal"] != form.get("seal") or not spot.path:
+                    return JSONResponse(where, status_code=412)
+                comment = pending.Comment(spot.path, words, spot.line, spot.side, spot.start_line, spot.start_side)
+                pending.add_comment(client, pr_id, comment, found["now"])
+            href = spot.on_github(found["row"]["repo"], found["row"]["number"])
+            # An address of its own, so that a GitHub panel that has the page already gets it again, with the comment in it.
+            href = href and href.replace("/files#", f"/files?added={uuid.uuid4().hex[:8]}#")
+            on = f"{spot.lines} of {PurePosixPath(spot.path).name}" if spot.lines else PurePosixPath(spot.path).name
+            return JSONResponse({"on": on, "href": href})
+
+        try:
+            return await run_in_threadpool(add)
+        except GitHubError as error:
+            return PlainTextResponse(f"GitHub did not take the comment: {str(error).rstrip('.')}.", status_code=502)
 
     async def tour_asked_of(form: dict, pr_id: str) -> tuple[Path, dict] | Response:
         """The tour that a request about its questions is for, and the folder it is kept in, or what to answer instead."""
@@ -1336,14 +1458,15 @@ def create_app(
                 functools.partial(
                     write_notes, config, row["repo"], row["number"], sensitive=bool(row["is_sensitive"]),
                     text=form.get("text", "").replace("\r\n", "\n"), base=form.get("base", ""),
-                    writer=form.get("writer", "")[:100], sequence=_whole(form.get("sequence")),
+                    writer=form.get("writer", "")[:100], sequence=_whole(form.get("sequence")), taken=_whole(form.get("taken")),
                 )
             )
         except NotesChanged as changed:
             return JSONResponse({"changed": True, "version": changed.current.version}, status_code=409)
         except (OSError, ValueError) as error:
             return PlainTextResponse(str(error), status_code=413 if isinstance(error, ValueError) else 500)
-        return JSONResponse({"version": notes.version})
+        # What the app has added to them that the page has not seen is in the file after what the page sent.
+        return JSONResponse({"version": notes.version, **({"text": notes.text, "more": notes.more} if notes.more else {})})
 
     @app.get("/pr/{pr_id}/claude/picker", response_class=HTMLResponse)
     def claude_picker(request: Request, pr_id: str):
@@ -2092,6 +2215,39 @@ def _is_same_origin(websocket: WebSocket) -> bool:
     """Say whether a socket is being opened by a page of this app. Browsers always say where they are from."""
     origin = websocket.headers.get("origin")
     return origin is not None and urlparse(origin).netloc == websocket.headers.get("host", "")
+
+
+# Why a review comment goes on a file and not on the lines it is about: see tour_github.py.
+ON_THE_FILE = {
+    tour_github.OUTSIDE: "GitHub takes comments only on lines that the pull request's diff shows, and it does not show these.",
+    tour_github.CHANGED: "New commits have changed these lines.",
+    tour_github.REVIEW: "You began your pending review at another commit, where these lines have other numbers, and GitHub does not say which it goes by.",
+    tour_github.AWAY: "This computer does not have the commits it takes to say where these lines are in the diff now.",
+}
+
+
+def _comment_page(kept: dict, repo: str, about: dict, spot: tour_github.Spot, files: tours.Files | None, *, begun: bool) -> dict:
+    """Where a review comment would go, for the box it is written in: what that says, a link to the lines where it cannot
+    go on them, and a seal, which is another if any of it is."""
+    review = "in the pending review you have begun" if begun else "in a new pending review"
+    unseen = "Only you can see it until you submit the review on GitHub."
+    name, link = PurePosixPath(spot.path or about["path"]).name, None
+    if not spot.path:
+        says = (f"The pull request does not change {name}, so GitHub takes no comment on it. Drag over the numbers of the lines this can go on, "
+                "in any step, and the box goes there.")
+    elif spot.line is not None:
+        last = about["rows"][-1]
+        moved = spot.line != (last[1] if spot.side == "LEFT" else last[2] or spot.line)
+        newer = ", as the newest commit numbers them," if moved else ""
+        says = f"This goes on {spot.lines} of {name}{newer or ','} {review}. {unseen}"
+    else:
+        says = f"{ON_THE_FILE[spot.why]} So this goes on {name} as a whole, {review}, with a link to the lines. {unseen}"
+        lines = [row[2] for row in about["rows"] if row[2] is not None]
+        old = [] if lines else [row[1] for row in about["rows"]]
+        path = files.before(about["path"]) if old and files is not None else about["path"]
+        link = tours.file_on_github(repo, str(kept["base"] if old else kept["head"]), path, (lines or old)[0], (lines or old)[-1])
+    seal = hashlib.sha256(json.dumps([begun, link, *dataclasses.astuple(spot)]).encode()).hexdigest()[:20]
+    return {"can": bool(spot.path), "says": says, "link": link, "seal": seal}
 
 
 def _tour_update(kept: dict, now: datetime) -> dict | None:

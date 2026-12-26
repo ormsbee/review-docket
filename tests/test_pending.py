@@ -13,9 +13,12 @@ from review_docket.pending import (
     Comment,
     Draft,
     DraftError,
+    Standing,
+    add_comment,
     parse_draft,
     post,
     read_draft,
+    standing,
 )
 
 DRAFT = {
@@ -106,15 +109,17 @@ class FakeGitHub:
     def query(self, query, variables=None):
         self.sent.append((query, variables))
         if query == FIND_PENDING:
-            nodes = [{"id": "REVIEW0"}] if self.pending else []
-            return QueryResult({"node": {"reviews": {"nodes": nodes}} if self.known else None})
+            nodes = [{"id": "REVIEW0", "commit": {"oid": "older"}}] if self.pending else []
+            return QueryResult({"node": {"headRefOid": "newest", "reviews": {"nodes": nodes}} if self.known else None})
         if query == START_REVIEW:
+            if any(thread["line"] in self.refuse_lines for thread in variables.get("threads", ())):
+                return QueryResult({"addPullRequestReview": None}, [{"message": "line must be part of the diff"}])
             if self.refuse_commit and variables["commit"]:
                 return QueryResult({"addPullRequestReview": None}, [{"message": "commitOID is not part of the pull request"}])
             return QueryResult({"addPullRequestReview": {"pullRequestReview": {"id": "REVIEW1"}}})
         if query == ADD_COMMENT:
             given = variables["input"]
-            if given.get("line") in self.refuse_lines:
+            if given.get("line") in self.refuse_lines or given.get("subjectType") == "FILE" and "FILE" in self.refuse_lines:
                 return QueryResult({"addPullRequestReviewThread": None}, [{"message": "line must be part of the diff"}])
             return QueryResult({"addPullRequestReviewThread": {"thread": {"id": f"T{len(self.sent)}"}}})
         if query == SET_SUMMARY:
@@ -154,6 +159,56 @@ def test_nothing_this_module_sends_can_submit_a_review():
     github = FakeGitHub()
     post(github, "PR7", parse_draft(json.dumps(DRAFT)))
     assert "event" not in json.dumps([variables for _, variables in github.sent])
+
+
+# ------------------------------------------------- one comment of your own
+
+ON_LINES = Comment("a.py", "Is this meant?", line=14, start_line=12)
+
+
+def test_a_comment_goes_in_the_pending_review_you_have_and_nothing_else_of_it_changes():
+    github = FakeGitHub(pending=True)
+    now = standing(github, "PR7")
+    assert now == Standing("newest", "REVIEW0", "older")
+    add_comment(github, "PR7", ON_LINES, now)
+    assert [query for query, _ in github.sent] == [FIND_PENDING, ADD_COMMENT]
+    assert github.of(ADD_COMMENT) == [{"input": {
+        "pullRequestReviewId": "REVIEW0", "path": "a.py", "body": "Is this meant?", "line": 14, "side": "RIGHT", "startLine": 12, "startSide": "RIGHT",
+    }}]
+
+
+def test_a_comment_begins_a_pending_review_at_the_commit_its_lines_are_of():
+    github = FakeGitHub()
+    now = standing(github, "PR7")
+    assert now == Standing("newest")
+    add_comment(github, "PR7", ON_LINES, now)
+    (begun,) = github.of(START_REVIEW)
+    assert (begun["commit"], begun["body"]) == ("newest", None) and github.of(ADD_COMMENT) == []       # both in one request
+    assert begun["threads"] == [{"path": "a.py", "body": "Is this meant?", "line": 14, "side": "RIGHT", "startLine": 12, "startSide": "RIGHT"}]
+    assert "event" not in json.dumps([variables for _, variables in github.sent])
+
+    # A range can begin on a line the pull request removes and end on one it adds. A file takes a comment as a whole.
+    github = FakeGitHub(pending=True)
+    now = standing(github, "PR7")
+    add_comment(github, "PR7", Comment("a.py", "Hm.", line=9, start_line=8, start_side="LEFT"), now)
+    add_comment(github, "PR7", Comment("a.py", "Hm."), now)
+    ranged, whole = (sent["input"] for sent in github.of(ADD_COMMENT))
+    assert (ranged["startSide"], ranged["startLine"], ranged["side"], ranged["line"]) == ("LEFT", 8, "RIGHT", 9)
+    assert whole == {"pullRequestReviewId": "REVIEW0", "path": "a.py", "body": "Hm.", "subjectType": "FILE"}
+
+
+def test_a_comment_github_refuses_is_an_error_and_goes_nowhere_else():
+    github = FakeGitHub(refuse_lines={14})
+    with pytest.raises(GitHubError, match="line must be part of the diff"):
+        add_comment(github, "PR7", ON_LINES, standing(github, "PR7"))
+    assert len(github.of(START_REVIEW)) == 1                          # not tried again at another commit, where line 14 is another
+    github = FakeGitHub(refuse_lines={14}, pending=True)
+    with pytest.raises(GitHubError, match="line must be part of the diff"):
+        add_comment(github, "PR7", ON_LINES, standing(github, "PR7"))
+    assert github.of(SET_SUMMARY) == []                               # and not put in the summary, which is yours
+    github = FakeGitHub(refuse_lines={"FILE"})
+    with pytest.raises(GitHubError, match="has nothing in it: you can discard that on GitHub"):
+        add_comment(github, "PR7", Comment("a.py", "Hm."), standing(github, "PR7"))
 
 
 def test_a_pending_review_you_already_have_is_left_alone():

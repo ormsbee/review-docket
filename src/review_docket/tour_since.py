@@ -122,7 +122,7 @@ def _between(tree: Path, was: str, now: str, names: Iterable[str]) -> dict[str, 
     return found
 
 
-class _Versions:
+class Versions:
     """Takes a line of the pull request as it was when a tour was made to where it is now."""
 
     def __init__(self, tree: Path, was: Change, now: Change, shown: Iterable[str]) -> None:
@@ -193,7 +193,7 @@ class Since:
     left: dict[Line, str]                                     # lines that were left out of the tour and still are, and why
     commits: int                                              # how many are new
     rewritten: bool                                           # by a force push
-    versions: _Versions
+    versions: Versions
     was_lines: dict[Line, str]
     now_lines: dict[Line, str]
 
@@ -316,7 +316,7 @@ def compare(tree: Path, kept: dict, now: Change) -> Since:
     was_lines, now_lines = _changed_lines(was), _changed_lines(now)
     written = [step for step in kept["steps"] if step]
     sources = [source for step in written for part in (step, *step["whys"]) for source in part["sources"] if source["kind"] in ("comment", "code")]
-    versions = _Versions(tree, was, now, [*(place["path"] for step in written for place in step["places"]), *(source["ref"] for source in sources)])
+    versions = Versions(tree, was, now, [*(place["path"] for step in written for place in step["places"]), *(source["ref"] for source in sources)])
 
     there = {line: versions.now(line) for line in was_lines}
     still_removed = {at for line, at in there.items() if line[1] == "old"}
@@ -372,7 +372,7 @@ def compare(tree: Path, kept: dict, now: Change) -> Since:
     return since
 
 
-def _pair_off(was_lines: dict, now_lines: dict, there: dict, new: set[Line], gone: set[Line], versions: _Versions) -> None:
+def _pair_off(was_lines: dict, now_lines: dict, there: dict, new: set[Line], gone: set[Line], versions: Versions) -> None:
     """Where a file has several lines that say the same, git can take one as removed now and another before. Nothing happened
     to them, so each is taken for the other."""
     alike = defaultdict(list)

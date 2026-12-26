@@ -10,6 +10,9 @@ not: it uses your own data, syncs with GitHub and has Claude read in the backgro
 two of those over one data folder fight (see cli.hold_data_lock). .claude/launch.json
 starts this one for previews.
 
+A review comment drafted in the tour goes to a stand-in for GitHub, which keeps it until the
+demo stops and prints what it was sent.
+
 With --new-commits, the pull request that has a tour has two commits newer than it, and
 tours can be made, updated, and asked about, with stand_in_claude.py for Claude.
 """
@@ -72,8 +75,60 @@ def serve(home: Path, port: int, *, new_commits: bool = False) -> int:
         from .tour_case import talk
 
         more["sessions"] = SessionManager(config, converse=lambda pr_id: talk())
+    from review_docket.sync import SyncStats
+    from review_docket.web import SyncManager
+
+    # A sync, or fetching one pull request again after a comment, would ask GitHub for these with your token.
+    syncs = SyncManager(config, run=lambda full: SyncStats(), refresh=lambda pr_id: False)
+    review = DemoReview(head_of(config, "D1"))
     print(f"Demo data in {home}")
-    return cli.run_serve(config, port=port, background_sync=False, usage=demo_usage(config), **more)
+    return cli.run_serve(config, port=port, background_sync=False, usage=demo_usage(config), github=lambda: review, syncs=syncs, **more)
+
+
+def head_of(config, pr_id: str) -> str:
+    from review_docket import db
+
+    conn = db.connect(config.cache_db_path)
+    try:
+        return conn.execute("SELECT head_sha FROM pull_requests WHERE id = ?", (pr_id,)).fetchone()[0]
+    finally:
+        conn.close()
+
+
+class DemoReview:
+    """In GitHub's place for the one thing the demo can send it: a pending review of yours, with its comments."""
+
+    def __init__(self, head: str) -> None:
+        self.head, self.begun = head, False
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc_info) -> None:
+        pass
+
+    def query(self, query: str, variables: dict | None = None):
+        from review_docket import pending
+        from review_docket.github import GitHubError, QueryResult
+
+        if query == pending.FIND_PENDING:
+            mine = [{"id": "REVIEW", "commit": {"oid": self.head}}] if self.begun else []
+            return QueryResult({"node": {"headRefOid": self.head, "reviews": {"nodes": mine}}})
+        if query not in (pending.START_REVIEW, pending.ADD_COMMENT):
+            raise GitHubError("The demo does not call GitHub.")
+        self.begun = True
+        print("Sent to the stand-in for GitHub:", json.dumps(variables, indent=2), flush=True)
+        if query == pending.START_REVIEW:
+            return QueryResult({"addPullRequestReview": {"pullRequestReview": {"id": "REVIEW"}}})
+        return QueryResult({"addPullRequestReviewThread": {"thread": {"id": "THREAD"}}})
+
+    def mutate(self, mutation: str, variables: dict | None = None) -> dict:
+        return self.query(mutation, variables).data
+
+    def rest(self, *_asked) -> None:
+        from review_docket.github import GitHubError
+
+        raise GitHubError("The demo does not call GitHub.")
 
 
 def stand_in(home: Path) -> Path:

@@ -232,7 +232,7 @@ VENDOR = STATIC / "vendor" / "xterm"
 
 
 def test_the_list_opens_a_sessions_terminal_beside_it_and_marks_the_row():
-    assert 'closest?.("a[data-beside], a[data-terminal], a[data-claude], a[data-tour], a[data-detail]")' in BESIDE
+    assert 'closest?.("a[data-beside], a[data-terminal], a[data-claude], a[data-tour], a[data-notes], a[data-detail]")' in BESIDE
     assert "showReview(id, link.dataset.terminal, link.href)" in BESIDE
     assert "openBeside(address, TERMINAL)" in BESIDE
     assert 'const TERMINAL = "review-docket-claude"' in BESIDE       # a window of its own in a browser, beside GitHub's
@@ -498,7 +498,7 @@ def test_the_desktop_window_has_notes_saved_and_waits_for_the_answer():
 
 
 def test_a_save_says_what_it_was_written_over_and_stops_when_the_notes_changed_elsewhere():
-    assert "new URLSearchParams({ text, base: version, writer, sequence: number })" in NOTES_SCRIPT
+    assert "new URLSearchParams({ text, base: version, writer, sequence: number, taken })" in NOTES_SCRIPT
     assert "response.status === 409" in NOTES_SCRIPT and "changedElsewhere(" in NOTES_SCRIPT
     save = NOTES_SCRIPT.split("async function save(")[1].split("\n  }\n")[0]
     assert "if (stuck || !unsaved()) return;" in save                         # nothing more is written over them

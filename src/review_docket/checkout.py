@@ -168,6 +168,12 @@ def look(tree: Path, number: int, base_ref: str) -> tuple[str, str]:
     return _rev(tree, head) or "", _git(tree, "merge-base", base, head).strip()
 
 
+def fetch_commit(tree: Path, commit: str) -> None:
+    """Get one commit from GitHub, if this clone does not have it: one a force push took out of a pull request, perhaps."""
+    if not has_commit(tree, commit):
+        _git(tree, "fetch", "--no-tags", "--no-write-fetch-head", "--filter=blob:none", "origin", commit, timeout=FETCH_TIMEOUT)
+
+
 def hold(tree: Path, number: int, commit: str) -> None:
     """Keep the commit a tour of a pull request was made at, and those before it, for as long as this clone is there. After a
     force push nothing else might, and git clears out what nothing needs."""

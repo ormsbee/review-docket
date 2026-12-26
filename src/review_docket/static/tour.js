@@ -7,6 +7,10 @@
 // You can ask about a step, or about lines of it. The question goes to the session that made the tour, and what you asked
 // and were told comes from the server in one place, with the page. This puts each conversation under the lines it is about.
 //
+// What it says can go in your notes on the pull request, and you can write a review comment on lines of it, which goes in your
+// pending review on GitHub. The box for one says where on GitHub it would go before you can send it, and nothing is sent until
+// you press the button for it.
+//
 // A tour can be brought up to date with new commits. The one you have stays until that is done. Then this takes in the steps
 // that changed, and leaves you where you were, by the step and the line, even if steps have other numbers now.
 //
@@ -128,7 +132,7 @@
   root.addEventListener("click", (event) => {
     // A page of GitHub's that is not the pull request's, such as a file as it was at a commit, opens in a tab of your own
     // in the window, as a link Claude prints in a terminal does. The rest of the links app.js knows what to do with.
-    const link = event.target.closest("a[target='_blank']:not([data-beside], [data-terminal])");
+    const link = event.target.closest("a[target='_blank']:not([data-beside], [data-terminal], [data-notes])");
     if (link && inDesktop && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
       event.preventDefault();
       location.assign(`/shell/link?${new URLSearchParams({ id, url: link.href })}`);
@@ -152,6 +156,11 @@
     else if ("updateTour" in button.dataset) openUpdate();
     else if ("wholeFile" in button.dataset) openFile(button.closest(".tour-item"));
     else if ("askItem" in button.dataset) askAll(button.closest(".tour-item"));
+    else if ("toNotes" in button.dataset) toNotes(button);
+    else if ("comment" in button.dataset) commentFrom(button);
+    else if ("commentItem" in button.dataset) commentAll(button.closest(".tour-item"));
+    else if ("commentInstead" in button.dataset) commentInstead();
+    else if ("dismiss" in button.dataset) (button.closest(".tour-between") ?? button.closest(".tour-added")).remove();
     else if ("quick" in button.dataset) askQuickly(button);
     else if ("cancelQuestion" in button.dataset) closeBox();
     else if ("endTerminal" in button.dataset) {
@@ -349,11 +358,15 @@
     send(`${address}/marks`, { session: tour.dataset.session, questions: on ? "1" : "0" });
   }
 
-  // ------------------------------------------------- choosing lines to ask about
+  // ------------------------------------- choosing lines, to ask about or comment on
 
   const rowsOf = (item) => [...item.querySelectorAll("tr[data-row]")];
   const canAsk = () => "canAsk" in tour.dataset;
-  let box = null;              // the box to ask about lines with, while it is open
+  const canComment = (item) => "canComment" in tour.dataset && !("unchanged" in item.dataset);
+  const canChoose = (item) => canAsk() || canComment(item) || isComment(box);
+  const isComment = (form) => Boolean(form?.matches("[data-tour-comment]"));
+  const fieldOf = (form) => form.querySelector("textarea");
+  let box = null;              // the box to ask about lines with, or to comment on them, while it is open
   let picking = null;          // the lines being dragged over by their numbers
   let offer = null;            // the button by a selection in the code
 
@@ -380,26 +393,40 @@
     last.after(made);
   }
 
-  // Open the box under some lines, or move it there with what you have written in it.
+  const newBox = (name) => document.importNode(tour.querySelector(name).content.querySelector("form"), true);
+
+  // Open the box under some lines, or move it there with what you have written in it. It is the one to ask with, unless you
+  // have begun a comment, or can only comment.
   function openBox(item, first, last) {
     if (!box) {
-      box = document.importNode(tour.querySelector("#ask-lines").content.querySelector("form"), true);
+      box = newBox(canAsk() ? "#ask-lines" : "#comment-lines");
       setBusy();
     }
-    box.closest(".tour-between")?.remove();
+    takeOut(box);
     Object.assign(box.dataset, { step: item.closest(".tour-page").dataset.mark, item: item.dataset.item, first, last });
-    box.querySelector("[data-about]").textContent = `Ask about ${inWords(item, first, last)}`;
+    box.querySelector("[data-about]").textContent = `${isComment(box) ? "Review comment on" : "Ask about"} ${inWords(item, first, last)}`;
     refuse(box, "");
-    sayLater(box);
+    if (isComment(box)) sayWhere(box);
+    else {
+      sayLater(box);
+      box.querySelector("[data-comment-instead]")?.toggleAttribute("hidden", !canComment(item));
+    }
     insertUnder(rowsOf(item)[last], box);
     paint(item, first, last);
-    if (offer) offer.hidden = true;
-    box.scrollIntoView({ block: "nearest" });
-    box.elements.question.focus({ preventScroll: true });
+    showBox();
   }
 
+  function showBox() {
+    if (offer) offer.hidden = true;
+    size(fieldOf(box));
+    box.scrollIntoView({ block: "nearest" });
+    fieldOf(box).focus({ preventScroll: true });
+  }
+
+  const takeOut = (thing) => (thing.closest(".tour-between") ?? thing).remove();
+
   function closeBox() {
-    box?.closest(".tour-between")?.remove();
+    if (box) takeOut(box);
     box = null;
     paint();
   }
@@ -409,9 +436,13 @@
     if (!box || box.isConnected) return;
     const item = tour.querySelector(`.tour-item[data-item="${box.dataset.item}"]`);
     const [first, last] = [Number(box.dataset.first), Number(box.dataset.last)];
-    if (!item || !rowsOf(item)[last] || !canAsk()) {
+    if (isComment(box)) {
+      if (!("canComment" in tour.dataset)) return closeBox();
+      if (item && rowsOf(item)[last]) sayWhere(box);
+      else return putByStep(box);
+    } else if (!item || !rowsOf(item)[last] || !canAsk()) {
       // Its lines are not in the tour any more. What you wrote goes to the step's own box, if there is nothing in that.
-      const text = box.elements.question.value;
+      const text = fieldOf(box).value;
       const field = here()?.querySelector(":scope > .tour-question textarea");
       if (text && field && !field.value) field.value = text;
       return closeBox();
@@ -429,9 +460,9 @@
   root.addEventListener("pointerdown", (event) => {
     if (offer && !event.target.closest(".tour-offer")) offer.hidden = true;
     const cell = event.target.closest(".tour-item tr[data-row] > td:nth-child(-n+2)");
-    if (!cell || event.button !== 0 || !canAsk()) return;
+    const item = cell?.closest(".tour-item");
+    if (!item || event.button !== 0 || !canChoose(item)) return;
     event.preventDefault();                  // it is no selection of text
-    const item = cell.closest(".tour-item");
     const at = rowsOf(item).indexOf(cell.parentElement);
     const from = event.shiftKey && box?.isConnected && box.dataset.item === item.dataset.item ? Number(box.dataset.first) : at;
     picking = { item, from, to: at };
@@ -461,15 +492,15 @@
     keepBox();
   });
 
-  // By selecting code, as you would to copy it: a button by the end of the selection asks about the lines it is in.
+  // By selecting code, as you would to copy it: a button by the end of the selection is for the lines it is in.
   function offerSelected() {
     const selection = window.getSelection();
-    if (!canAsk() || !selection.rangeCount || selection.isCollapsed) return;
+    if (!selection.rangeCount || selection.isCollapsed) return;
     const range = selection.getRangeAt(0);
     const rowAt = (node) => (node instanceof Element ? node : node.parentElement)?.closest("tr[data-row]");
     const [start, end] = [rowAt(range.startContainer), rowAt(range.endContainer)];
     const item = start?.closest(".tour-item");
-    if (!item || item !== end?.closest(".tour-item")) return;
+    if (!item || item !== end?.closest(".tour-item") || !canChoose(item)) return;
     const rows = rowsOf(item);
     const first = rows.indexOf(start);
     const last = Math.max(first, rows.indexOf(end) - (range.endOffset === 0 && end !== start ? 1 : 0));
@@ -484,7 +515,7 @@
       root.append(offer);
     }
     offer.about = [item, first, last];
-    offer.textContent = `Ask about ${inWords(item, first, last)}`;
+    offer.textContent = `${isComment(box) || !canAsk() ? "Comment on" : "Ask about"} ${inWords(item, first, last)}`;
     offer.hidden = false;
     const at = rows[last].getBoundingClientRect();
     const code = item.querySelector(".tour-code").getBoundingClientRect();
@@ -560,13 +591,25 @@
   }
 
   root.addEventListener("input", (event) => {
+    if (event.target.matches(".tour-comment textarea")) return size(event.target);
     if (!event.target.matches(".tour-question textarea")) return;
     size(event.target);
     delete event.target.form.dataset.again;      // it is another question now
   });
 
   // Enter asks, and Shift+Enter begins a line, as in Claude Code. Escape puts the box away.
+  // In a comment Enter begins a line, and with Ctrl or Command it sends, as on GitHub.
   root.addEventListener("keydown", (event) => {
+    if (event.target.matches(".tour-comment textarea") && !event.isComposing) {
+      if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault();
+        addComment(event.target.form);
+      } else if (event.key === "Escape" && !isWritten(event.target.form)) {
+        event.preventDefault();
+        closeBox();
+      }
+      return;
+    }
     if (!event.target.matches(".tour-question textarea") || event.isComposing) return;
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
@@ -593,12 +636,188 @@
   // One thing at a time: while Claude answers a question or updates the tour, you can write the next one, and not send it.
   function setBusy() {
     const busy = "answering" in tour.dataset || "updating" in tour.dataset;
-    for (const form of [...tour.querySelectorAll(".tour-question"), ...(box ? [box] : [])]) {
+    for (const form of [...tour.querySelectorAll(".tour-question"), ...(box && !isComment(box) ? [box] : [])]) {
       for (const button of form.querySelectorAll("button[type=submit], [data-quick]")) {
         button.disabled = busy;
         button.title = !busy ? "" : "updating" in tour.dataset ? "Claude is updating the tour" : "Claude is still answering your last question";
       }
     }
+  }
+
+  // ------------------------------------------------- your notes, and your review
+
+  // Put something the tour says at the end of your notes. The button for it then goes to them. The page they are open in, if
+  // one is, hears of it, and shows it without being asked.
+  async function toNotes(button) {
+    button.disabled = true;
+    const { toNotes: what, mark } = button.dataset;
+    const step = button.closest(".tour-page").dataset.mark ?? "";
+    const done = await send(`${address}/note`, { session: tour.dataset.session, step, [what]: mark });
+    button.disabled = false;
+    if (!done) return;
+    const link = document.importNode(tour.querySelector("#in-notes").content.firstElementChild, true);
+    button.replaceWith(link);
+    link.focus({ preventScroll: true });
+    document.getElementById("told").textContent = "It is in your notes.";
+    const channel = new BroadcastChannel("review-docket-notes");
+    channel.postMessage(id);
+    channel.close();
+  }
+
+  // Whether you have written anything in a comment that would be lost with it.
+  const isWritten = (form) => isComment(form) && fieldOf(form).value.trim() !== (form.dataset.began ?? "").trim();
+
+  // Begin a comment with some text. One you are writing already is not put away for it.
+  function beginComment(text) {
+    if (isWritten(box)) {
+      const number = box.closest(".tour-page")?.dataset.step;
+      if (number && Number(number) !== wanted()) go(Number(number));
+      setTimeout(() => {
+        refuse(box, "You have begun this comment. Add it to your review, or cancel it, and then begin another.");
+        showBox();
+      }, 0);
+      return false;
+    }
+    closeBox();
+    box = newBox("#comment-lines");
+    const field = fieldOf(box);
+    field.value = box.dataset.began = text;
+    // To go on from the question, before the line that says whose it was.
+    const end = text.lastIndexOf("\n\n<sub>");
+    field.setSelectionRange(end < 0 ? text.length : end, end < 0 ? text.length : end);
+    return true;
+  }
+
+  // From a question: on the lines it is about. One about a whole step is on none until you choose them.
+  function commentFrom(button) {
+    if (!beginComment(button.dataset.starts)) return;
+    const talk = button.closest(".tour-talk[data-item]");
+    const item = button.closest(".tour-item");
+    box.dataset.step = button.closest(".tour-page").dataset.mark;
+    if (!item) putByStep(box);
+    else if (talk) openBox(item, Number(talk.dataset.first), Number(talk.dataset.last));
+    else openBox(item, 0, rowsOf(item).length - 1);
+  }
+
+  function commentAll(item) {
+    if ("closed" in item.dataset) toggle(item);
+    if (isComment(box) || beginComment("")) openBox(item, 0, rowsOf(item).length - 1);
+  }
+
+  // From the box to ask with, on the same lines and with what you have written there.
+  function commentInstead() {
+    const { item, first, last } = box.dataset;
+    const text = fieldOf(box).value;
+    const on = box.closest(".tour-item");
+    beginComment("");
+    fieldOf(box).value = text;
+    if (on?.dataset.item === item) openBox(on, Number(first), Number(last));
+  }
+
+  // A comment that is on no lines yet is over the step's code.
+  function putByStep(form) {
+    for (const name of ["item", "first", "last"]) delete form.dataset[name];
+    const section = tour.querySelector(`.tour-page[data-mark="${form.dataset.step}"]`) ?? here();
+    if (!section.dataset.mark) return closeBox();
+    form.querySelector("[data-about]").textContent = "Review comment";
+    section.querySelector("[data-whole]").after(form);
+    paint();
+    sayWhere(form);
+    showBox();
+  }
+
+  let looks = 0;
+
+  // Say where on GitHub the comment would go, which takes asking GitHub. It cannot be sent until that is known, and it goes
+  // there or nowhere.
+  async function sayWhere(form) {
+    const line = form.querySelector("[data-where]");
+    const look = ++looks;
+    delete form.dataset.seal;
+    form.querySelector("button[type=submit]").disabled = true;
+    line.hidden = false;
+    if (!form.dataset.item) {
+      line.textContent = "Which lines is it about? Drag over their numbers, in any step, and this box goes there.";
+      return;
+    }
+    line.textContent = "Looking at where on GitHub this can go…";
+    const { step, item, first, last } = form.dataset;
+    let found;
+    try {
+      const response = await fetch(`${address}/comment?${new URLSearchParams({ session: tour.dataset.session, step, item, first, last })}`, { headers: { "X-Requested-With": "fetch" } });
+      found = response.ok ? await response.json() : { says: (await response.text()).slice(0, 600) };
+    } catch {
+      found = { says: "Could not reach the app. Is it still running?" };
+    }
+    if (look === looks && form === box) goesOn(form, found);
+  }
+
+  // Where it cannot go on the lines themselves, it begins with a link to them, which you see as it will be sent. A link that
+  // was there for other lines goes.
+  function goesOn(form, { says, can = false, seal = "", link = null }) {
+    const field = fieldOf(form);
+    const had = form.dataset.link ? `${form.dataset.link}\n\n` : "";
+    const has = link ? `${link}\n\n` : "";
+    if (had !== has) {
+      const at = field.selectionStart;
+      const rest = had && field.value.startsWith(had) ? field.value.slice(had.length) : field.value;
+      const kept = field.value.length - rest.length;
+      field.value = has + rest;
+      if (form.dataset.began !== undefined) form.dataset.began = has + (form.dataset.began.startsWith(had) ? form.dataset.began.slice(had.length) : form.dataset.began);
+      field.setSelectionRange(Math.max(0, at - kept) + has.length, Math.max(0, at - kept) + has.length);
+      size(field);
+      if (link) form.dataset.link = link;
+      else delete form.dataset.link;
+    }
+    form.dataset.seal = seal;
+    form.querySelector("[data-where]").textContent = says;
+    form.querySelector("button[type=submit]").disabled = !can;
+    if (form.contains(document.activeElement)) form.scrollIntoView({ block: "nearest" });      // it is taller now
+  }
+
+  async function addComment(form) {
+    const field = fieldOf(form);
+    const button = form.querySelector("button[type=submit]");
+    if (button.disabled) return;
+    if (!field.value.trim()) return field.focus();
+    refuse(form, "");
+    button.disabled = true;
+    const { step, item, first, last, seal } = form.dataset;
+    try {
+      const response = await fetch(`${address}/comment`, {
+        method: "POST",
+        headers: { "X-Requested-With": "fetch", "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ session: tour.dataset.session, step, item, first, last, seal, body: field.value }),
+      });
+      if (response.status === 412) {
+        goesOn(form, await response.json());
+        return refuse(form, "Nothing was added yet: where this would go has changed since you opened this box. See where it goes now.");
+      }
+      if (!response.ok) refuse(form, (await response.text()).slice(0, 600) || `The server answered ${response.status}.`);
+      else return added(form, await response.json());
+    } catch {
+      refuse(form, "Could not reach the app, so there is no telling whether this was added. Look at your pending review on GitHub before you try again.");
+    }
+    button.disabled = false;
+  }
+
+  // In the box's place, that it is in your review, and the way there. The list is told, since the pull request's row says that
+  // you have begun one.
+  function added(form, { on, href }) {
+    const link = element("a", "button tour-item-act", "See it on GitHub");
+    Object.assign(link, { href, target: "_blank", rel: "noopener" });
+    link.dataset.beside = "exact";
+    const dismiss = element("button", "quiet", "Dismiss");
+    dismiss.type = "button";
+    dismiss.dataset.dismiss = "";
+    const said = element("p", "tour-added", element("span", "", `In your pending review, on ${on}. Only you can see it until you submit the review on GitHub.`), link, dismiss);
+    form.replaceWith(said);
+    if (form === box) box = null;
+    paint();
+    document.getElementById("told").textContent = "The comment is in your pending review.";
+    link.focus({ preventScroll: true });
+    const [repo, number] = tour.dataset.ref.split("#");
+    fetch("/refresh", { method: "POST", headers: { "X-Requested-With": "fetch" }, body: new URLSearchParams({ repo, number }) }).then(tellWindow, () => {});
   }
 
   // ------------------------------------------------- what you asked, in its place
@@ -809,6 +1028,10 @@
     if (form.matches("[data-tour-update]")) {
       event.preventDefault();
       return update(form);
+    }
+    if (form.matches("[data-tour-comment]")) {
+      event.preventDefault();
+      return addComment(form);
     }
     if (form.matches("[data-tour-question]")) {
       event.preventDefault();

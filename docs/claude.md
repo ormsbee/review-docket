@@ -130,6 +130,8 @@ to, and submit or discard.
 - **One pending review at a time.** GitHub allows you one per pull request. If you already
   have one there, the app leaves it alone and says so; submit or discard it, then choose
   **Post as a pending review** in the session's ⋯ menu, at the end of the Claude panel's bar.
+  A comment you add from [a guided tour](tours.md#commenting-on-the-pull-request) counts: it goes
+  in the pending review you have, or begins one.
 - **Changing it afterwards.** Edit the pending review on GitHub, or ask Claude in the
   terminal to change the file, discard the pending review on GitHub, and post again from
   the ⋯ menu.

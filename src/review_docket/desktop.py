@@ -253,6 +253,14 @@ OTHER = "(other)"          # the pane for anything that is not one pull request'
 START = "claude-start:"    # a pull request's Claude pane while it has no review: start one, or connect a session
 # Has a Notes page save what it has not yet saved, and says whether it did: see notes.js.
 FLUSH = "window.reviewDocketFlush ? window.reviewDocketFlush() : true"
+# Has a page go again to the part of it that its address names, once you have scrolled away: some lines on GitHub, say. A
+# browser does nothing for an address it is at already. So the part is taken off the address first, and put back by going
+# there, which GitHub takes as it takes any such link. The page is not loaded again, and what is half written in it stays.
+GO_AGAIN = """((address) => {
+  if (!location.hash) return;
+  history.replaceState(history.state, "", location.pathname + location.search);
+  location.replace(address);
+})(%s)"""
 FLUSH_WAIT = 3_000         # milliseconds: the longest the window waits on Notes pages to save as it closes
 STATUS_EVERY = 30_000      # how often, in milliseconds, the strip asks again where the pull request on show stands
 # How often, in milliseconds, the window asks whether any Claude session has changed, as the list does: while one is
@@ -2608,8 +2616,8 @@ class DocketWindow(QMainWindow):
 
         Naming a `panel` puts that one in front; otherwise the one you were last in comes to the
         front again. A pane that is already open is shown as it was left; that is the point of
-        keeping it. `exact` with an `address` is for a link to one particular comment on GitHub,
-        which is gone to even so.
+        keeping it. `exact` with an `address` is for a link to one particular comment on GitHub, or to
+        some lines, which is gone to even so, and again if the pane is at that address already.
         """
         panels = self.panels_of(row)
         asked = panel in panels
@@ -2627,6 +2635,8 @@ class DocketWindow(QMainWindow):
             view = self.pane(keys["github"], "github", row=row, tab="github", home=self._pane_of(row, "github")[1])
             if view.url().toString() != address:
                 view.setUrl(QUrl(address))
+            else:
+                view.page().runJavaScript(GO_AGAIN % json.dumps(address))
         else:
             self._open(row, front)
         # The page that offered to start a review or connect a session has done its work once there is one.

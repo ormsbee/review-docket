@@ -3,7 +3,7 @@
 import pytest
 
 from review_docket.config import parse_config
-from review_docket.notes import NotesChanged, notes_file, notes_path, read_notes, write_notes
+from review_docket.notes import NotesChanged, add_to_notes, joined, notes_file, notes_path, read_notes, write_notes
 
 REPO = "acme/widgets"
 
@@ -74,6 +74,63 @@ def test_a_page_may_save_again_before_its_last_save_is_answered_but_not_after_an
     second.path.write_text("theirs")
     with pytest.raises(NotesChanged):
         write_notes(config, REPO, 7, sensitive=False, text="abc", base=first.version, writer="page", sequence=3)
+
+
+def test_the_app_adds_at_the_end_and_leaves_what_is_there_as_it_is(config):
+    def add(said):
+        return add_to_notes(config, REPO, 7, sensitive=False, said=said)
+
+    assert add("> From the tour") and read_notes(config, REPO, 7, sensitive=False).text == "> From the tour\n"
+    path = read_notes(config, REPO, 7, sensitive=False).path
+    path.write_text("Mine, with no line break")
+    assert add("> From the tour") and path.read_text() == "Mine, with no line break\n\n> From the tour\n"
+    assert not add("> From the tour") and path.read_text().count("From the tour") == 1        # they have it already
+    assert joined("a\n", "b") == "a\n\nb\n" and joined("a\n\n\n", "b") == "a\n\n\nb\n"
+    path.write_text("x" * 999_990)
+    with pytest.raises(ValueError, match="too long to add to"):
+        add("> One more")
+
+
+def test_what_you_are_typing_and_what_the_app_adds_are_both_kept(config):
+    """The page is typing over the version it loaded, and has not heard of the addition."""
+    def save(text, base, sequence, taken=0, writer="page"):
+        return write_notes(config, REPO, 7, sensitive=False, text=text, base=base, writer=writer, sequence=sequence, taken=taken)
+
+    first = save("My tho", "", 1)
+    assert first.more == ()
+    add_to_notes(config, REPO, 7, sensitive=False, said="> One")
+    second = save("My thought", first.version, 2)
+    assert second.text == "My thought\n\n> One\n" and [said for _, said in second.more] == ["> One"]
+    # The next was sent before that answer came, so it names the version before and does not have the addition either.
+    third = save("My thoughts", first.version, 3)
+    assert third.text == "My thoughts\n\n> One\n" and [said for _, said in third.more] == ["> One"]
+    # Once the page has it, it is the page's to change or take out.
+    taken = third.more[-1][0]
+    assert read_notes(config, REPO, 7, sensitive=False).added == taken
+    fourth = save("My thoughts", second.version, 4, taken)
+    assert fourth.text == "My thoughts" and fourth.more == ()
+
+    add_to_notes(config, REPO, 7, sensitive=False, said="> Two")
+    add_to_notes(config, REPO, 7, sensitive=False, said="> Three")
+    fifth = save("Mine", fourth.version, 5, taken)
+    assert fifth.text == "Mine\n\n> Two\n\n> Three\n" and fifth.path.read_text() == fifth.text
+    late = save("Min", fourth.version, 3, taken)                              # after a later one: nothing is written
+    assert late.text == fifth.text and len(late.more) == 2
+
+
+def test_an_addition_does_not_let_a_page_write_over_what_someone_else_did(config):
+    first = write_notes(config, REPO, 7, sensitive=False, text="Mine", base="", writer="page", sequence=1)
+    first.path.write_text("Changed in my editor")
+    add_to_notes(config, REPO, 7, sensitive=False, said="> One")
+    with pytest.raises(NotesChanged) as refused:
+        write_notes(config, REPO, 7, sensitive=False, text="Mine, more", base=first.version, writer="page", sequence=2)
+    assert refused.value.current.text == "Changed in my editor\n\n> One\n"
+    # And another page of the same notes that is behind is refused as before, with an addition or without.
+    now = write_notes(config, REPO, 7, sensitive=False, text="a", base=refused.value.current.version, writer="other", sequence=1, taken=refused.value.current.added)
+    add_to_notes(config, REPO, 7, sensitive=False, said="> Two")
+    with pytest.raises(NotesChanged):
+        write_notes(config, REPO, 7, sensitive=False, text="b", base=first.version, writer="page", sequence=3)
+    assert now.path.read_text() == "a\n\n> Two\n"
 
 
 def test_notes_follow_a_pull_request_that_becomes_sensitive_but_never_back_out(config, tmp_path):

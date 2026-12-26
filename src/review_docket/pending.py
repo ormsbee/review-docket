@@ -1,6 +1,9 @@
 """Put a drafted review on GitHub as a pending review: one that only you can see until you submit it.
 
-Claude writes the review to a file, and this module reads that file and posts it.
+Claude writes the review to a file, and this module reads that file and posts it. It also puts a comment of
+your own there, one you wrote in a tour of the pull request (see tour_github.py): in the pending review you
+have, whoever began it, with nothing else in it touched, or in a new one.
+
 The session that wrote it is given no way to post anything itself. It reads code
 written by strangers, and whatever that code talks it into should not reach GitHub
 under your name. Here the worst a draft can do is say something odd in a review
@@ -35,6 +38,7 @@ class Comment:
     line: int | None = None           # None: a comment on the file as a whole
     side: str = "RIGHT"               # LEFT is the file as it was: a line the pull request removes
     start_line: int | None = None     # where it starts, for a comment on several lines
+    start_side: str | None = None     # and on which side, where that is not the same one
 
     @property
     def place(self) -> str:
@@ -118,13 +122,13 @@ def _comment(item, number: int) -> Comment:
 
 FIND_PENDING = """
 query($id: ID!) {
-  node(id: $id) { ... on PullRequest { reviews(states: PENDING, first: 1) { nodes { id } } } }
+  node(id: $id) { ... on PullRequest { headRefOid reviews(states: PENDING, first: 1) { nodes { id commit { oid } } } } }
 }
 """
 # No "event" is given, here or anywhere: that is what leaves the review pending.
 START_REVIEW = """
-mutation($pr: ID!, $body: String, $commit: GitObjectID) {
-  addPullRequestReview(input: {pullRequestId: $pr, body: $body, commitOID: $commit}) { pullRequestReview { id } }
+mutation($pr: ID!, $body: String, $commit: GitObjectID, $threads: [DraftPullRequestReviewThread]) {
+  addPullRequestReview(input: {pullRequestId: $pr, body: $body, commitOID: $commit, threads: $threads}) { pullRequestReview { id } }
 }
 """
 ADD_COMMENT = """
@@ -139,6 +143,44 @@ mutation($review: ID!, $body: String!) {
 """
 
 
+@dataclass(frozen=True)
+class Standing:
+    """A pull request as GitHub has it: its newest commit, and the pending review you have on it, if you have begun one."""
+
+    head: str = ""
+    review: str = ""
+    review_commit: str = ""           # the commit that review was begun at
+
+
+def standing(client, pr_id: str) -> Standing:
+    """Ask GitHub for a pull request's Standing. Nobody else's pending review is ever in the answer."""
+    pull = client.query(FIND_PENDING, {"id": pr_id}).data.get("node")
+    if not pull:
+        raise GitHubError("GitHub does not show this pull request to the account the app is signed in with.")
+    mine = next(iter((pull.get("reviews") or {}).get("nodes") or []), None)
+    head = pull.get("headRefOid") or ""
+    return Standing(head, mine["id"], (mine.get("commit") or {}).get("oid") or "") if mine else Standing(head)
+
+
+def add_comment(client, pr_id: str, comment: Comment, now: Standing) -> None:
+    """Put one comment in your pending review, or begin one with it. `now` is what `standing` just said, and what the
+    comment's lines were found by. Raises GitHubError if GitHub does not take it.
+    """
+    if now.review:
+        refused = _add(client, now.review, comment)
+    elif comment.line is None:
+        # A review cannot be begun with a comment on a file in it, so this takes two requests.
+        refused = _add(client, _start(client, pr_id, "", now.head), comment)
+        refused = refused and f"{refused}. A pending review was begun for it, and has nothing in it: you can discard that on GitHub"
+    else:
+        # Both at once: if GitHub refuses the comment, no empty review is left behind. At that commit, and no other.
+        given = {"pr": pr_id, "body": None, "commit": now.head, "threads": [_placed(comment)]}
+        _checked(client.query(START_REVIEW, given), "addPullRequestReview")
+        return
+    if refused:
+        raise GitHubError(refused)
+
+
 def post(client, pr_id: str, draft: Draft, commit: str | None = None) -> Outcome:
     """Post a draft to a pull request as a pending review, unless you already have one there.
 
@@ -149,11 +191,7 @@ def post(client, pr_id: str, draft: Draft, commit: str | None = None) -> Outcome
 
     Raises GitHubError if no pending review could be started at all.
     """
-    found = client.query(FIND_PENDING, {"id": pr_id})
-    pull = found.data.get("node")
-    if not pull:
-        raise GitHubError("GitHub does not show this pull request to the account the app is signed in with.")
-    if (pull.get("reviews") or {}).get("nodes"):
+    if standing(client, pr_id).review:
         return Outcome(
             False,
             "You already have a pending review on this pull request, so the draft was not posted. "
@@ -194,18 +232,23 @@ def _start(client, pr_id: str, body: str, commit: str | None) -> str:
 
 def _add(client, review: str, comment: Comment) -> str | None:
     """Add one comment to a pending review. Returns why not, if GitHub refuses it."""
-    given = {"pullRequestReviewId": review, "path": comment.path, "body": comment.body}
-    if comment.line is None:
-        given["subjectType"] = "FILE"
-    else:
-        given.update(line=comment.line, side=comment.side)
-        if comment.start_line:
-            given.update(startLine=comment.start_line, startSide=comment.side)
+    given = {"pullRequestReviewId": review, **_placed(comment)}
     try:
         data = _checked(client.query(ADD_COMMENT, {"input": given}), "addPullRequestReviewThread")
     except GitHubError as error:
         return str(error)
     return None if data.get("thread") else "GitHub gave no reason"
+
+
+def _placed(comment: Comment) -> dict:
+    """A comment as GitHub takes it, on its file or on its lines."""
+    given = {"path": comment.path, "body": comment.body}
+    if comment.line is None:
+        return {**given, "subjectType": "FILE"}
+    given.update(line=comment.line, side=comment.side)
+    if comment.start_line:
+        given.update(startLine=comment.start_line, startSide=comment.start_side or comment.side)
+    return given
 
 
 def _checked(result, name: str) -> dict:

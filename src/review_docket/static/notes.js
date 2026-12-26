@@ -22,9 +22,10 @@
   let answered = 0;
   let stuck = false;        // the file changed somewhere else: nothing more is saved until you choose what to keep
   let theirs = "";          // the version it changed to
+  let taken = Number(page.dataset.added) || 0;       // the latest addition of the app's own that is in the box, by its number
 
   const unsaved = () => box.value !== saved;
-  const fields = (text, number) => new URLSearchParams({ text, base: version, writer, sequence: number });
+  const fields = (text, number) => new URLSearchParams({ text, base: version, writer, sequence: number, taken });
 
   function show(words, bad = false) {
     state.textContent = words;
@@ -74,7 +75,7 @@
       if (!response.ok) throw new Error((await response.text()) || `The server answered ${response.status}.`);
       const answer = await response.json();
       answered = number;
-      took(text, answer.version);
+      took(text, answer);
     } catch (error) {
       if (number < answered) return;
       show(`Not saved: ${error.message}`, true);
@@ -82,10 +83,27 @@
     }
   }
 
-  function took(text, now) {
-    version = now;
-    saved = text;
+  function took(text, answer) {
+    version = answer.version;
+    saved = answer.text ?? text;
+    takeIn(answer.more ?? []);
     if (!stuck) show(unsaved() ? "Saving…" : "Saved");
+  }
+
+  // What the app put at the end of the notes while you were typing, as from the pull request's tour: the file has it after
+  // what this page sent, and now the box has it after what you have typed. Nothing moves where you are.
+  function takeIn(more) {
+    const fresh = more.filter(([number]) => number > taken);
+    if (!fresh.length) return;
+    taken = fresh.at(-1)[0];
+    const [start, end, way, top] = [box.selectionStart, box.selectionEnd, box.selectionDirection, box.scrollTop];
+    for (const [, said] of fresh) {
+      const gap = box.value ? "\n".repeat(Math.max(0, 2 - /\n*$/.exec(box.value)[0].length)) : "";       // as notes.py puts it
+      box.value += `${gap}${said}\n`;
+    }
+    box.setSelectionRange(start, end, way);
+    box.scrollTop = top;
+    paintNow();
   }
 
   // The desktop window has every Notes page save before it closes one, or itself. It waits for the answer, so
@@ -103,7 +121,7 @@
       request.send(fields(text, number));
       if (request.status !== 200) return false;
       answered = number;
-      took(text, JSON.parse(request.responseText).version);
+      took(text, JSON.parse(request.responseText));
       return true;
     } catch {
       return false;
@@ -270,6 +288,7 @@
     box.value = fresh.text;
     saved = fresh.text;
     version = fresh.version;
+    taken = fresh.added;
     box.setSelectionRange(Math.min(start, box.value.length), Math.min(end, box.value.length));
     box.scrollTop = top;
     paintNow();
@@ -314,6 +333,12 @@
   }
 
   // ------------------------------------------------------------ events
+
+  // The pull request's tour says that it has added to the notes. If you are typing, the save under way or the next one
+  // brings that.
+  new BroadcastChannel("review-docket-notes").addEventListener("message", (event) => {
+    if (event.data === page.dataset.id) lookAgain();
+  });
 
   box.addEventListener("input", () => {
     repaint();

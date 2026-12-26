@@ -8,7 +8,7 @@
 <header class="bar">
   <a href="/">Back to all pull requests</a>
 </header>
-<main class="notes-page" id="notes" data-id="{{ id }}"{% if notes %} data-version="{{ notes.version }}"{% endif %}>
+<main class="notes-page" id="notes" data-id="{{ id }}"{% if notes %} data-version="{{ notes.version }}" data-added="{{ notes.added }}"{% endif %}>
   <header class="notes-head">
     <h1 class="notes-ref">Notes on {{ ref }}</h1>
     {% if notes %}<p class="notes-state" id="notes-state">{{ "Saved" if notes.version else "" }}</p>{% endif %}

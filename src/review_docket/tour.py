@@ -1276,6 +1276,75 @@ def lines_said(rows: list) -> str:
     return said if now or not any(row[0] == "-" for row in rows) else f"removed {said}"
 
 
+# ------------------------------------------------- taking something out of it
+
+
+def ask_mark(ask: dict) -> str:
+    return item_mark("ask", ask["text"])
+
+
+def for_notes(kept: dict, entries: list[dict], *, step: str = "", why: str = "", ask: str = "", question: str = "") -> str | None:
+    """Something a tour says, in the form it takes in your notes: where it is from, and then who said what, as a quotation, to
+    tell it from what you write yourself. None if the tour has no such thing.
+
+    It is one of Claude's own questions with its answer (`why`) or a question for the author (`ask`), each by its mark and
+    that of its step, or a question of yours with its answer, by its ID, out of `entries`.
+    """
+    if question:
+        entry = next((each for each in entries if each.get("id") == question and each.get("answer")), None)
+        return None if entry is None else _noted(_where_asked(kept, entry), [("You", str(entry["question"])), ("Claude", str(entry["answer"]) + _drawn(entry.get("diagram")))])
+    for about, written in zip(kept["outline"]["steps"], kept["steps"], strict=True):
+        if about["mark"] != step or written is None:
+            continue
+        found = next((each for each in written["whys"] if why_mark(each) == why), None) if why else None
+        if found is not None:
+            return _noted(_where_shown(about, written, found["place"]), [("", found["question"]), ("Claude", found["answer"])])
+        found = next((each for each in written["asks"] if ask_mark(each) == ask), None) if ask else None
+        if found is not None:
+            return _noted(_where_shown(about, written, found["place"]), [("Claude, to ask the author", found["text"])])
+    return None
+
+
+def _noted(where: str, said: list[tuple[str, str]]) -> str:
+    parts = [f"**{who}:** {words}" if who else f"**{words}**" for who, words in said]
+    return where + "\n\n" + "\n".join(f"> {line}".rstrip() for line in "\n\n".join(parts).split("\n"))
+
+
+def _where_shown(about: dict, written: dict, at: int | None) -> str:
+    place = written["places"][at] if at is not None else None
+    lines = f"`{place['path']}`, {lines_said(place['rows'])}" if place else ""
+    return _in_step(lines, f"step {about['n']} of the tour, “{about['title']}”")
+
+
+def _where_asked(kept: dict, entry: dict) -> str:
+    about = next((each for each in kept["outline"]["steps"] if each["mark"] == entry["step"]), None)
+    apart = entry.get("apart") or {}
+    lines = f"`{entry['path']}`, {entry['words']}" + (", as it was" if apart else "") if entry.get("path") and entry.get("words") else ""
+    if about is not None:
+        return _in_step(lines, f"step {about['n']} of the tour, “{about['title']}”")
+    return _in_step(lines, f"“{apart['title']}”, a step the tour no longer has" if apart.get("title") else "a step the tour no longer has")
+
+
+def _in_step(lines: str, step: str) -> str:
+    return f"{lines} ({step})" if lines else step[0].upper() + step[1:]
+
+
+def _drawn(diagram: dict | None) -> str:
+    """A drawing in words, for where there can be none."""
+    rows = [" → ".join(row["boxes"]) for row in diagram["rows"]] if diagram else []
+    said = [f"{row['label']}: {boxes}" if row["label"] else boxes for row, boxes in zip(diagram["rows"], rows, strict=True)] if rows else []
+    return "".join(f"\n\n{line}" for line in said)
+
+
+# What the box for a review comment ends with when it begins with a question of Claude's. You see it there, and can take it out.
+FROM_CLAUDE = "<sub>Claude suggested this question.</sub>"
+
+
+def as_comment(question: str) -> str:
+    """What a review comment about a question of Claude's begins as."""
+    return f"{question}\n\n{FROM_CLAUDE}"
+
+
 def write_json(path: Path, value) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f".{path.name}.tmp")
@@ -1360,7 +1429,7 @@ def whole_file(kept: dict, item: str, files: Files, *, repo: str) -> dict | None
         "path": path, "words": lines_said([rows[index] for index in here]) if here else "", "first": here[0] if here else 0, "last": here[-1] if here else 0,
         "of": len(lines), "added": sum(row[0] == "+" for row in rows), "removed": sum(row[0] == "-" for row in rows),
         "changes": changes, "scopes": held, "is_new": all(row[0] == "+" for row in rows),
-        "href": f"https://github.com/{repo}/blob/{commit}/{quote(name)}#L{int(place['start'])}-L{int(place['end'])}" if REPO_NAME.fullmatch(repo) else None,
+        "href": file_on_github(repo, commit, name, place["start"], place["end"]),
         "rows": [
             {"line": row[1] if _side(row) == "old" else row[2], "kind": row[0].strip(), "code": code}
             for row, code in zip(rows, _in_colors(path, rows, files), strict=True)
@@ -1368,11 +1437,12 @@ def whole_file(kept: dict, item: str, files: Files, *, repo: str) -> dict | None
     }
 
 
-def shown(kept: dict, marked: Marks, *, repo: str, number: int, files: Files | None = None) -> dict:
+def shown(kept: dict, marked: Marks, *, repo: str, number: int, files: Files | None = None, to=None) -> dict:
     """A tour as its page's template takes it: words as text ready for a page, and addresses for its links.
 
     With `files`, code is colored by the whole of the files it is from. A tour kept by a version of the app that did not
-    note what its lines are inside of has that worked out from them, too.
+    note what its lines are inside of has that worked out from them, too. `to` says where GitHub shows the lines of a place
+    (see tour_github.Places), and without it they are taken to be in the diff as it is.
 
     `kept` is as_kept's. A step that is not written yet is there with `ready` false, by its title. Raises KeyError,
     TypeError or ValueError for a kept file that is not as this app wrote it.
@@ -1388,13 +1458,14 @@ def shown(kept: dict, marked: Marks, *, repo: str, number: int, files: Files | N
         mark = why_mark(item)
         return {
             "question": in_words(item["question"]), "answer": paragraphs(item["answer"]), "sources": sources(item["sources"]),
-            "mark": mark, "open": mark in marked.opened,
+            "mark": mark, "open": mark in marked.opened, "comment": as_comment(item["question"]),
         }
 
     def ask(item: dict) -> dict:
-        mark = item_mark("ask", item["text"])
-        return {"parts": paragraphs(item["text"]), "mark": mark, "open": mark not in marked.closed}
+        mark = ask_mark(item)
+        return {"parts": paragraphs(item["text"]), "mark": mark, "open": mark not in marked.closed, "comment": as_comment(item["text"])}
 
+    touched = changed_files(kept)
     steps = []
     for about, step in zip(outline["steps"], kept["steps"], strict=True):
         added, removed = int(about["added"]), int(about["removed"])
@@ -1421,8 +1492,8 @@ def shown(kept: dict, marked: Marks, *, repo: str, number: int, files: Files | N
                 places.append({
                     "mark": mark, "open": marked.open(mark, len(asks)), "closed": mark in marked.closed, "done": marked.is_done(view["mark"], mark),
                     "fresh": mark in update.get("items", ()) and not marked.is_done(view["mark"], mark),
-                    "path": str(place["path"]), "note": in_words(place["note"]), "href": lines_on_github(repo, number, place),
-                    "lines": f"line {start}" if start == end else f"lines {start} to {end}", "old": place["side"] == "old",
+                    "path": str(place["path"]), "note": in_words(place["note"]), "github": to(place) if to else in_the_diff(repo, number, place),
+                    "lines": _range_said(place), "old": place["side"] == "old", "unchanged": str(place["path"]) not in touched,
                     "within": [
                         {"line": line, "code": code} for (line, _), code in zip(
                             inside, _in_colors(place["path"], [(" ", *((line, None) if place["side"] == "old" else (None, line)), said) for line, said in inside], files), strict=True,
@@ -1456,6 +1527,13 @@ def shown(kept: dict, marked: Marks, *, repo: str, number: int, files: Files | N
         "missed": [{"words": f"{place_said(item)}{' (removed)' if item['side'] == 'old' else ''}", "href": lines_on_github(repo, number, item)} for item in outline["missed"]],
         "complete": all(step["ready"] for step in steps),
     }
+
+
+def changed_files(kept: dict) -> set[str]:
+    """The files that a pull request changes, as far as its tour says."""
+    outline = kept["outline"]
+    lines = [item for step in outline["steps"] for item in step.get("covers") or ()] + list(outline["left_out"]) + list(outline["missed"])
+    return {str(item["path"]) for item in lines} | {str(path) for path in outline["generated"]}
 
 
 def _linked(kept: dict, found: list, repo: str, number: int) -> list[dict]:
@@ -1563,12 +1641,36 @@ def item_mark(*said: str) -> str:
 
 def lines_on_github(repo: str, number: int, place: dict) -> str | None:
     """Where GitHub shows a place among the pull request's changed files, with its lines selected."""
-    if not REPO_NAME.fullmatch(repo):
-        return None
     side = "L" if place["side"] == "old" else "R"
     start, end = int(place["start"]), int(place["end"])
-    lines = f"{side}{start}" + (f"-{side}{end}" if end > start else "")
-    return f"https://github.com/{repo}/pull/{int(number)}/files#diff-{hashlib.sha256(place['path'].encode()).hexdigest()}{lines}"
+    file = changed_on_github(repo, number, place["path"])
+    return file and file + f"{side}{start}" + (f"-{side}{end}" if end > start else "")
+
+
+def changed_on_github(repo: str, number: int, path: str) -> str | None:
+    """Where GitHub shows a file among the pull request's changed files."""
+    if not REPO_NAME.fullmatch(repo):
+        return None
+    return f"https://github.com/{repo}/pull/{int(number)}/files#diff-{hashlib.sha256(path.encode()).hexdigest()}"
+
+
+def in_the_diff(repo: str, number: int, place: dict) -> dict | None:
+    """The same, as a step's page takes it: the address, what the button for it says it shows, and that it is a page of the
+    pull request's own."""
+    href = lines_on_github(repo, number, place)
+    return href and {"href": href, "says": f"Show {_range_said(place)} on GitHub", "on_pr": True}
+
+
+def _range_said(place: dict) -> str:
+    start, end = int(place["start"]), int(place["end"])
+    return f"line {start}" if start == end else f"lines {start} to {end}"
+
+
+def file_on_github(repo: str, commit: str, path: str, start: int, end: int) -> str | None:
+    """Where GitHub shows lines of a file as it is at a commit."""
+    if not REPO_NAME.fullmatch(repo) or not re.fullmatch(r"[0-9a-f]{40}", commit):
+        return None
+    return f"https://github.com/{repo}/blob/{commit}/{quote(path)}#L{int(start)}-L{int(end)}"
 
 
 def source_link(source: dict, repo: str, number: int, head: str, threads: list, comments: list, where: Iterable[str] = ()) -> tuple[str, str | None]:

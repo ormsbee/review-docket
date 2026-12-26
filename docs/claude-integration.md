@@ -45,7 +45,9 @@ figures, which are in `usage.py`.
 - **Post the review**: when a first pass ends, the app reads the file it wrote and posts it
   through GitHub's GraphQL API, signed in as the GitHub command-line tool is:
   `addPullRequestReview` with no `event`, which is what leaves a review pending, and then
-  `addPullRequestReviewThread` for each comment (`pending.py`).
+  `addPullRequestReviewThread` for each comment (`pending.py`). A comment you write in a tour goes
+  the same way, and takes nothing of Claude. If you have no pending review, it is in the request
+  that begins one, at the commit its lines were found at (`tour_github.py`).
 - **Carry on in a terminal**: `claude --resume <uuid> --model ... --effort ...
   --permission-mode ...`, with the same `--settings`, runs on a pseudo-terminal held by a
   small process of its own (`holder.py`), started detached for each session so that the

@@ -39,10 +39,39 @@ def listening():
 
     def start(answer: dict, code: int = 200) -> int:
         handler = type("Handler", (Answer,), {"body": json.dumps(answer).encode(), "code": code})
-        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)     # see bar_page
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)     # see served
         threading.Thread(target=server.serve_forever, daemon=True).start()
         servers.append(server)
         return server.server_address[1]
+
+    yield start
+    for server in servers:
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.fixture
+def served():
+    """Start a local server that answers every request with the given page, and return its address."""
+    servers = []
+
+    def start(page: bytes) -> str:
+        class Page(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):  # noqa: N802 (http.server's naming)
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+                self.end_headers()
+                self.wfile.write(page)
+
+            def log_message(self, *args):
+                pass
+
+        # A thread for each connection: the browser may open one ahead of time and say nothing on it, which would
+        # hold up a server that answers one at a time, and its shutting down with it.
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        servers.append(server)
+        return f"http://127.0.0.1:{server.server_address[1]}"
 
     yield start
     for server in servers:
@@ -2853,6 +2882,35 @@ def test_a_github_pane_is_only_sent_somewhere_new_by_a_link_to_one_particular_co
         assert window.tab() == "github" and window.visible() == ["github"]
         assert window.view().page().requestedUrl().toString() == github("PR2") + "?comment=3"
     finally:
+        window.release()
+
+
+TALL_PAGE = b"<!doctype html><body><div style='height: 4000px'></div><p id='there'>The lines</p><div style='height: 4000px'></div>"
+
+
+@needs_qt
+def test_a_link_to_lines_goes_to_them_again_once_you_have_scrolled_away(qt, tmp_path, served):
+    window = a_shown_window(qt, tmp_path)
+    try:
+        lines = served(TALL_PAGE) + "/files#there"
+        window.show_row("PR1", "github", address=lines, exact=True)
+        page = window.view().page()
+        assert wait_for(lambda: page.scrollPosition().y() > 1000 and page.url().toString() == lines)
+        there, said = page.scrollPosition().y(), []
+        page.runJavaScript("window.half = 'written'; window.scrollTo(0, 0)", 0, said.append)
+        assert wait_for(lambda: page.scrollPosition().y() == 0)
+        window.show_row("PR1", "github", address=lines, exact=True)
+        assert wait_for(lambda: page.scrollPosition().y() == there)
+        # It is the same page still, with what you had written in it, and its address is as it was.
+        page.runJavaScript("window.half", 0, said.append)
+        assert wait_for(lambda: said[-1:] == ["written"]) and page.url().toString() == lines
+        # Shown again without a link, it stays where you left it.
+        page.runJavaScript("window.scrollTo(0, 10)")
+        assert wait_for(lambda: page.scrollPosition().y() == 10)
+        window.show_row("PR1", "github")
+        assert not wait_for(lambda: page.scrollPosition().y() != 10, 300)
+    finally:
+        window.close()
         window.release()
 
 
@@ -5863,25 +5921,9 @@ BAR_PAGE = b"""<!doctype html><html><body style="margin:0; background:#1a1f26; c
 
 
 @pytest.fixture
-def bar_page():
+def bar_page(served):
     """A local server whose every page is BAR_PAGE. Returns its address."""
-    class Page(http.server.BaseHTTPRequestHandler):
-        def do_GET(self):  # noqa: N802 (http.server's naming)
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html")
-            self.end_headers()
-            self.wfile.write(BAR_PAGE)
-
-        def log_message(self, *args):
-            pass
-
-    # A thread for each connection: the browser may open one ahead of time and say nothing on it, which would
-    # hold up a server that answers one at a time, and its shutting down with it.
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    yield f"http://127.0.0.1:{server.server_address[1]}"
-    server.shutdown()
-    server.server_close()
+    return served(BAR_PAGE)
 
 
 @needs_qt

@@ -1296,16 +1296,17 @@ a.history-title:hover { text-decoration: underline; }
 .hl-t { color: var(--hl-class); }
 .hl-g { color: var(--hl-tag); }
 /* Lines you are choosing to ask about, by their numbers, and those you have asked about. */
-[data-can-ask] [data-row] td:nth-child(-n+2) { cursor: pointer; touch-action: none; }
-[data-can-ask] [data-row]:hover td:nth-child(1) { color: var(--ink); }
+:is([data-can-ask], [data-can-comment]) .tour-item [data-row] td:nth-child(-n+2) { cursor: pointer; touch-action: none; }
+:is([data-can-ask], [data-can-comment]) .tour-item [data-row]:hover td:nth-child(1) { color: var(--ink); }
 .tour-code .is-picked { background: var(--iris-wash); }
 .tour-code .is-asked td:first-child { box-shadow: inset 3px 0 0 var(--iris); }
 #tour { position: relative; }
 .tour-offer { position: absolute; z-index: 3; box-shadow: 0 2px 10px rgb(0 0 0 / 0.25); }
-.tour-item > header .tour-item-act, .file-acts a.button { display: inline-flex; align-items: center; gap: 0.35rem; }
+.tour-item-act, a.button.tour-item-act, .file-acts a.button { display: inline-flex; align-items: center; gap: 0.35rem; }
+.tour-item-act[hidden] { display: none; }
 .tour-item-act { flex: none; padding: 0.05rem 0.55rem; font-size: 0.93rem; color: var(--ink-2); }
 .tour-item-act:hover { color: var(--ink); }
-.tour-item > header a.tour-item-act { font-size: 0.93rem; }
+a.button.tour-item-act { padding: 0.05rem 0.55rem; font-size: 0.93rem; }
 :is(.tour-item-act, .file-acts .button) .icon { flex: none; width: 13px; height: 13px; }
 /* Whether you are done with an item. */
 .tour-tick > span { display: inline-grid; place-items: center; width: 1.05rem; height: 1.05rem; border: 1.5px solid var(--ink-3); border-radius: 4px; }
@@ -1367,7 +1368,7 @@ a.history-title:hover { text-decoration: underline; }
   position: sticky; left: 0; width: 100cqw; font: 1rem/1.45 var(--font);
   border: solid var(--rule); border-width: 1px 0; background: var(--surface);
 }
-.tour-talk, .tour-under > .tour-question { padding: 0.75rem 0.9rem 0.85rem; box-shadow: inset 3px 0 0 var(--iris); }
+.tour-talk, .tour-under > :is(.tour-question, .tour-comment, .tour-added) { padding: 0.75rem 0.9rem 0.85rem; box-shadow: inset 3px 0 0 var(--iris); }
 .tour-talk { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.8rem; }
 .tour-talk > .tour-folded { gap: 0.8rem; padding-left: 0; }
 /* What you asked after a question of Claude's, under its answer. */
@@ -1390,14 +1391,24 @@ div.tour-said > p { white-space: pre-line; }
 .tour-after > .quiet { font-size: inherit; }
 
 .tour-question { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 0.5rem; max-width: 100ch; }
-.tour-question label { display: grid; gap: 0.35rem; font-weight: 650; }
-.tour-question textarea {
+:is(.tour-question, .tour-comment) label { display: grid; gap: 0.35rem; font-weight: 650; }
+:is(.tour-question, .tour-comment) textarea {
   display: block; width: 100%; min-height: 2.25rem; max-height: 40vh; resize: none; padding: 0.35rem 0.7rem; font: inherit; font-weight: 400;
   color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: 6px;
 }
 .tour-question textarea::placeholder { color: var(--ink-3); }
 .tour-question-acts { display: flex; gap: 0.4rem; }
-.tour-question button[disabled] { opacity: 0.55; cursor: default; }
+:is(.tour-question, .tour-comment) button[disabled] { opacity: 0.55; cursor: default; }
+/* A review comment you are writing, and then that it is in your review. Its edge is amber, as a question for the author's is:
+   it is for other people, and not for Claude. */
+.tour-comment { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; max-width: 100ch; }
+.tour-comment textarea { min-height: 5rem; }
+.tour-under > :is(.tour-comment, .tour-added) { box-shadow: inset 3px 0 0 var(--amber); }
+.tour-page > :is(.tour-comment, .tour-added) {
+  padding: 0.75rem 0.9rem 0.85rem; border: 1px solid var(--rule); border-radius: 8px; background: var(--surface); box-shadow: inset 3px 0 0 var(--amber);
+}
+.tour-added { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.8rem; }
+.tour-added > span { max-width: 90ch; }
 .tour-quick, .tour-refused { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; }
 .tour-refused { color: var(--amber); }
 .tour-refused[hidden] { display: none; }

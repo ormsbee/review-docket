@@ -69,8 +69,9 @@ checks a pull request's commit messages (`.github/workflows/commitlint.yml`).
 | `sessions.py` | The list of review sessions, and the manager that starts and watches them |
 | `tour.py` | A guided tour: gather what Claude reads, check what it writes against the pull request, and keep the result |
 | `tour_since.py` | What new commits do to a tour, and the tour brought up to date with them |
+| `tour_github.py` | Where GitHub has the lines a tour shows: for links to them, and for a review comment on them |
 | `source.py` | Source files for a page: which class and function some lines are in, and how code is colored |
-| `pending.py` | Read the review a first pass drafted, and post it to GitHub as a pending review |
+| `pending.py` | Your pending review on GitHub: post the one a first pass drafted, or add a comment you wrote in a tour |
 | `usage.py` | The Claude usage meter: read Claude Code's figures, check for fresh ones, and say them |
 | `synclog.py` | The log of recent syncs, fetches, and readings, the top bar's age, and the panel it opens |
 | `terminal.py` | Claude Code on a pseudo-terminal, for the terminal beside the list: starting each one's holder, and joining it |

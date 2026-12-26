@@ -210,8 +210,9 @@ other row with panes kept open carries a fainter one.
   right-click it, and choose **Remove "XBlock" from your dictionary**. Your words are in
   `words.txt` in `data_dir`, one to a line. You can edit that file yourself, to add many at
   once, say: the window reads it as it opens.
-- **A link to one comment** (in a pull request's details) brings its GitHub panel to the
-  front and takes it to the comment. Nothing else moves a GitHub page that is already open.
+- **A link to one comment** (in a pull request's details), or to some lines (in its tour), brings
+  its GitHub panel to the front and takes it there, and does so again if you have scrolled away
+  since. Nothing else moves a GitHub page that is already open.
 
 ## Tabs of your own
 
@@ -417,6 +418,9 @@ Markdown, as you like: it is kept as you typed it.
 - **Claude can read them, and is told not to change them.** Every review's prompt ends by
   saying where your notes are, so you can say "see my notes" in its terminal: see [Your
   notes in a review](claude.md#your-notes-in-a-review).
+- **A guided tour can add to them.** **Add to notes** in the Tour panel puts an answer or a question
+  at the end, with where it is from: see [Adding to your notes](tours.md#adding-to-your-notes). If
+  you are typing in your notes at that moment, both are kept.
 - **Nothing written elsewhere is written over.** If the file changes while the panel has it
   open (in your editor, by Claude, or from another machine your notes folder is shared
   with), the panel shows the change when you next come back to it. If you had typed in the

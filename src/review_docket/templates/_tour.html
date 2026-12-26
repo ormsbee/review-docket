@@ -14,6 +14,13 @@
 <button type="button" class="tour-closer" {{ does }} aria-expanded="{{ 'true' if item.open else 'false' }}"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="tour-name">{{ name }}</span></button>
 {%- endmacro %}
 
+{# What you can do with something the tour says: put it in your notes, or begin a review comment with the question in it.
+   tour.js does both. #}
+{% macro take(what, mark, starts) -%}
+<button type="button" class="tour-item-act" data-to-notes="{{ what }}" data-mark="{{ mark }}" title="Put this at the end of your notes on the pull request, with where it is from">{{ icon("note") }}Add to notes</button>
+{%- if page.can_comment and starts %}<button type="button" class="tour-item-act" data-comment data-starts="{{ starts }}" title="Draft a review comment that begins with this question. It goes in your pending review on GitHub, which only you can see until you submit it.">{{ icon("comment") }}Comment</button>{% endif %}
+{%- endmacro %}
+
 {# A question Claude answered as it made the tour. It is closed until you open it, unlike one you asked. What you ask after
    it goes under its answer: tour.js puts it there, and counts it beside the question. #}
 {% macro why(item, step) -%}
@@ -21,14 +28,16 @@
   {% set name %}<span>{{ item.question }}</span><span class="tour-more" data-follow-ups></span>{% endset %}
   <h3>{{ closer(item, name, "data-open-fold") }}</h3>
   <div class="tour-folded">{% for part in item.answer %}<p>{{ part }}</p>{% endfor %}{{ sources(item.sources) }}
+    <p class="tour-after">{{ take("why", item.mark, item.comment) }}</p>
     <div data-following></div>
     {% if not page.why_not_ask %}{{ question_box("Ask a follow-up", step=step.mark, hint="Ask a follow-up", why=item.mark) }}{% endif %}
   </div>
 </div>
 {%- endmacro %}
 
-{% macro on_github(href, title, exact=True) -%}
-<a class="button tour-item-act" href="{{ href }}" target="_blank" rel="noopener"{% if exact %} data-beside="exact"{% endif %} title="{{ title }}">{{ icon("external") }}GitHub</a>
+{# To the lines among the pull request's changed files, or, where they are not there, to the file itself. #}
+{% macro on_github(place) -%}
+<a class="button tour-item-act" href="{{ place.href }}" target="_blank" rel="noopener"{% if place.on_pr %} data-beside="exact"{% endif %} title="{{ place.says }}">{{ icon("external") }}GitHub</a>
 {%- endmacro %}
 
 {# A few boxes from left to right, the last colored by how it turns out. #}
@@ -45,9 +54,20 @@
   <label><span{% if hint %} class="visually-hidden"{% endif %} data-about>{{ label }}</span>
     <textarea name="question" rows="1" maxlength="4000" placeholder="{{ hint or 'Your question' }}"></textarea></label>
   <span class="tour-question-acts"><button type="submit"{% if not hint %} class="primary"{% endif %}>{{ name }}</button>{% if cancel %}<button type="button" class="quiet" data-cancel-question>Cancel</button>{% endif %}</span>
-  {% if quick %}<p class="tour-quick">{% for asked in ("Why is it done this way?", "What would break without it?", "Draw this") %}<button type="button" data-quick="{{ asked }}">{{ asked }}</button>{% endfor %}</p>{% endif %}
+  {% if quick %}<p class="tour-quick">{% for asked in ("Why is it done this way?", "What would break without it?", "Draw this") %}<button type="button" data-quick="{{ asked }}">{{ asked }}</button>{% endfor %}{% if page.can_comment %}<button type="button" class="tour-item-act" data-comment-instead title="Draft a review comment on these lines instead. It goes in your pending review on GitHub, which only you can see until you submit it.">{{ icon("comment") }}Comment</button>{% endif %}</p>{% endif %}
   <p class="tour-refused" role="alert" hidden></p>
   <p class="fine tour-later" hidden></p>
+</form>
+{%- endmacro %}
+
+{# Where you write a review comment on lines of a step. It says where on GitHub that goes before it can be sent. #}
+{% macro comment_box() -%}
+<form class="tour-comment" data-tour-comment>
+  <label><span data-about>Review comment</span>
+    <textarea name="body" rows="3" maxlength="60000"></textarea></label>
+  <p class="fine" data-where role="status"></p>
+  <p class="tour-refused" role="alert" hidden></p>
+  <p class="tour-question-acts"><button type="submit" class="primary" disabled>Add to pending review</button><button type="button" class="quiet" data-cancel-question>Cancel</button></p>
 </form>
 {%- endmacro %}
 
@@ -66,7 +86,7 @@
     {% for part in turn.answer %}<p>{{ part }}</p>{% endfor %}
     {% if turn.diagram %}{{ drawing(turn.diagram) }}{% endif %}
     {{ sources(turn.sources) }}
-    <p class="tour-after fine">{% if turn.took %}{{ turn.took }}{% if turn.cost %}, about {{ "under $0.01" if turn.cost < 0.01 else "$%.2f" | format(turn.cost) }}{% endif %}{% endif %}{% if turn.before %}<span>Asked before the tour was updated</span>{% endif %}<button type="button" class="quiet" data-remove-question title="Take this question and its answer out of the tour. The session you asked it in keeps both.">Remove</button></p>
+    <p class="tour-after fine">{% if turn.took %}{{ turn.took }}{% if turn.cost %}, about {{ "under $0.01" if turn.cost < 0.01 else "$%.2f" | format(turn.cost) }}{% endif %}{% endif %}{% if turn.before %}<span>Asked before the tour was updated</span>{% endif %}{{ take("question", turn.id, "" if talk.apart else turn.question) }}<button type="button" class="quiet" data-remove-question title="Take this question and its answer out of the tour. The session you asked it in keeps both.">Remove</button></p>
     {% endif %}
   </div>
 </div>
@@ -108,7 +128,8 @@
 <div class="tour-ask tour-fold" data-ask data-fold="{{ item.mark }}"{% if not item.open %} data-closed{% endif %}>
   {% set name %}Worth asking the author<span class="tour-first">{{ item.parts[0] }}</span>{% endset %}
   <h3>{{ closer(item, name, "data-open-fold") }}</h3>
-  <div class="tour-folded">{% for part in item.parts %}<p>{{ part }}</p>{% endfor %}</div>
+  <div class="tour-folded">{% for part in item.parts %}<p>{{ part }}</p>{% endfor %}
+    <p class="tour-after">{{ take("ask", item.mark, item.comment) }}</p></div>
 </div>
 {%- endmacro %}
 
@@ -167,7 +188,7 @@
 </div>
 {%- endmacro %}
 
-<div class="tour" data-version="{{ page.version }}"{% if making %} data-making{% endif %}{% if tour %} data-session="{{ tour.session }}" data-asked="{{ page.asked }}" data-commit="{{ tour.commit }}"{% if tour.updated_from %} data-updated-from="{{ tour.updated_from }}"{% endif %}{% if tour.questions %} data-questions{% endif %}{% if not page.why_not_ask %} data-can-ask{% endif %}{% if page.later %} data-later="{{ page.later[0] }}" data-later-cost="{{ page.later[1] }}"{% endif %}{% if page.answering %} data-answering{% endif %}{% if page.updating %} data-updating{% endif %}{% if page.news and not page.news.known and not page.news.error %} data-looking{% endif %}{% endif %}>
+<div class="tour" data-version="{{ page.version }}"{% if making %} data-making{% endif %}{% if tour %} data-session="{{ tour.session }}" data-asked="{{ page.asked }}" data-commit="{{ tour.commit }}"{% if tour.updated_from %} data-updated-from="{{ tour.updated_from }}"{% endif %}{% if page.can_comment %} data-can-comment data-ref="{{ page.ref }}"{% endif %}{% if tour.questions %} data-questions{% endif %}{% if not page.why_not_ask %} data-can-ask{% endif %}{% if page.later %} data-later="{{ page.later[0] }}" data-later-cost="{{ page.later[1] }}"{% endif %}{% if page.answering %} data-answering{% endif %}{% if page.updating %} data-updating{% endif %}{% if page.news and not page.news.known and not page.news.error %} data-looking{% endif %}{% endif %}>
 {% if page.hidden %}
   <div class="page"><p>A tour of a sensitive pull request is hidden while sensitive pull requests are masked.</p></div>
 {% elif not tour %}
@@ -282,8 +303,8 @@
     {% for place in step.places %}
     {% set path %}<span class="tour-path">{{ place.path }}{% if place.old %} <span class="tag">as it was</span>{% endif %}{% if since and place.mark in since["items"] %} <span class="tag tour-hard">Changed since</span>{% elif place.fresh %} <span class="tag tour-hard tour-fresh">Updated</span>{% endif %}</span>{% endset %}
     {# One that the questions on show opened, though you had closed it, says so: they close it again as they go. #}
-    <section class="tour-item" data-item="{{ place.mark }}"{% if not place.open %} data-closed{% elif place.closed %} data-reopened{% endif %}{% if place.asks %} data-has-ask{% endif %}{% if place.done %} data-done{% endif %} aria-label="{{ place.path }}, {{ place.lines }}">
-      <header>{{ closer(place, path) }}{% if page.whole %}<button type="button" class="tour-item-act" data-whole-file title="Show the whole file, with these lines and what the pull request changes marked">Show in file</button>{% endif %}{% if not page.why_not_ask %}<button type="button" class="tour-item-act" data-ask-item title="Ask Claude about these lines. For some of them, select those, or drag over their numbers.">Ask</button>{% endif %}{% if place.href %}{{ on_github(place.href, "Show " ~ place.lines ~ " on GitHub") }}{% endif %}<button type="button" class="tour-item-act tour-tick" data-tick aria-pressed="{{ 'true' if place.done else 'false' }}" title="You are done with this, and need not come back to it. Press again if you do."><span aria-hidden="true"></span>Done</button></header>
+    <section class="tour-item" data-item="{{ place.mark }}"{% if not place.open %} data-closed{% elif place.closed %} data-reopened{% endif %}{% if place.asks %} data-has-ask{% endif %}{% if place.done %} data-done{% endif %}{% if place.unchanged %} data-unchanged{% endif %} aria-label="{{ place.path }}, {{ place.lines }}">
+      <header>{{ closer(place, path) }}{% if page.whole %}<button type="button" class="tour-item-act" data-whole-file title="Show the whole file, with these lines and what the pull request changes marked">Show in file</button>{% endif %}{% if not page.why_not_ask %}<button type="button" class="tour-item-act" data-ask-item title="Ask Claude about these lines. For some of them, select those, or drag over their numbers.">Ask</button>{% elif page.can_comment and not place.unchanged %}<button type="button" class="tour-item-act" data-comment-item title="Draft a review comment on these lines. For some of them, select those, or drag over their numbers.">{{ icon("comment") }}Comment</button>{% endif %}{% if place.github %}{{ on_github(place.github) }}{% endif %}<button type="button" class="tour-item-act tour-tick" data-tick aria-pressed="{{ 'true' if place.done else 'false' }}" title="You are done with this, and need not come back to it. Press again if you do."><span aria-hidden="true"></span>Done</button></header>
       {% if place.note %}<p class="tour-see">{{ place.note }}</p>{% endif %}
       <div class="tour-inside">
       <div class="tour-code" tabindex="0"><table><tbody>
@@ -322,5 +343,7 @@
   {# What tour.js puts where it belongs, and a box to ask about lines with. #}
   <div class="tour-asked" hidden>{% for talk in page.talks %}{{ conversation(talk) }}{% endfor %}</div>
   <template id="ask-lines">{{ question_box("", quick=True, cancel=True) }}</template>
+  {% if page.can_comment %}<template id="comment-lines">{{ comment_box() }}</template>{% endif %}
+  <template id="in-notes"><a class="button tour-item-act" href="/pr/{{ page.id | urlencode }}/notes" target="_blank" rel="noopener" data-notes title="Go to your notes on this pull request">{{ icon("noted") }}In your notes</a></template>
 {% endif %}
 </div>

@@ -31,6 +31,26 @@ nothing else. A socket's path can only be about 100 characters long, so when `da
 too deep for that, the sockets go in a folder of yours in the system's temporary folder
 instead, `review-docket-<your user ID>/`.
 
+## What is sent to GitHub
+
+The app reads from GitHub when it syncs, and when you open something that needs the latest. It
+changes something there only when you press a button for it: to ask for your own review or take
+yourself off a pull request's reviewers, and to put comments in your pending review. The one
+exception is the review that a Claude first pass drafted, which goes there as a pending review once
+the pass has finished, unless `post_reviews = false` is set (see [The pending
+review](claude.md#the-pending-review)). Nobody but you can see a pending review, and the app has no
+way to submit one.
+
+Of a review comment that you write in a guided tour:
+
+- **Opening the box for one sends nothing you have written.** The app asks GitHub for the pull
+  request's newest commit and for your pending review on it, to say where the comment can go. If it
+  lacks that commit, it fetches it into its own clone.
+- **Add to pending review sends the text in the box, as you see it there,** with the file and lines
+  it goes on. Nothing else of the tour is sent, and Claude is not asked for any of it.
+
+Your notes are never sent to GitHub, and what you add to them from a tour stays in their file.
+
 ## Sensitive pull requests
 
 Pull requests in private repositories (and any repositories you list under `[sensitive]`)

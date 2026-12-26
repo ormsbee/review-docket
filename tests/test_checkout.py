@@ -3,7 +3,7 @@ import subprocess
 
 import pytest
 
-from review_docket.checkout import CheckoutError, has_commit, hold, is_at, look, prepare, set_apart
+from review_docket.checkout import CheckoutError, ask_git, fetch_commit, has_commit, hold, is_at, look, prepare, set_apart
 
 
 def git(directory, *args):
@@ -173,6 +173,19 @@ def test_looking_for_new_commits_moves_nothing(upstream):
     assert has_commit(clone, newest)
     with pytest.raises(CheckoutError, match="unusual name"):
         look(tree, 7, "--upload-pack=evil")
+
+
+def test_a_commit_that_a_force_push_took_away_can_still_be_fetched(upstream):
+    check_out, push, _ = upstream
+    tree = check_out().path
+    missed = push("Rewritten", "print('three')\n", force=True)
+    newest = push("And again", "print('four')\n", force=True)
+    look(tree, 7, "main")
+    fetch_commit(tree, missed)
+    assert ask_git(tree, "show", f"{missed}:app.py") == "print('three')\n"
+    assert git(tree, "rev-parse", "HEAD") not in (missed, newest)                # and nothing has moved
+    with pytest.raises(CheckoutError):
+        fetch_commit(tree, "0" * 39 + "1")
 
 
 def test_a_tree_set_apart_goes_to_the_commit_asked_for_and_is_used_again(upstream, tmp_path):

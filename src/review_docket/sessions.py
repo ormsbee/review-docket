@@ -50,7 +50,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import checkout as checkouts
-from . import claude, db, notes, pending, tour, tour_since
+from . import claude, db, notes, pending, tour, tour_github, tour_since
 from .config import EFFORTS, MODEL_NAME, Config, Environment, Profile
 from .github import GitHubClient, GitHubError, find_token
 
@@ -1287,6 +1287,38 @@ class SessionManager:
         with self._lock:
             if key in self._looked:
                 self._looked[key] = found
+
+    def comment_spot(self, kept: dict, repo: str, number: int, base_ref: str, about: dict, now: pending.Standing) -> tour_github.Spot:
+        """Where a review comment about some lines of a tour can go (see tour_github.py). `about` is tour.asked_about's, and
+        `now` how the pull request stands on GitHub at this moment. It can take git to GitHub for commits the clone lacks."""
+        path = about["path"]
+        away = tour_github.Spot(path, why=tour_github.AWAY) if path in tour.changed_files(kept) else tour_github.Spot("", why=tour_github.UNCHANGED)
+        files = self.tour_files(kept, repo, number)
+        commits = dict.fromkeys((now.head, now.review_commit) if now.review else (now.head,))
+        if files is None or not all(re.fullmatch(r"[0-9a-f]{40}", commit) for commit in commits):
+            return away
+        spots = []
+        try:
+            for commit in commits:
+                base = files.base if commit == files.head else self._base_at(files.tree, repo, number, base_ref, commit)
+                spots.append(tour_github.find(files, path, about["rows"], base=base, head=commit))
+        except checkouts.CheckoutError:
+            return away                      # which lines these are now cannot be said, so it is not
+        return tour_github.agreed(spots)
+
+    def _base_at(self, tree: Path, repo: str, number: int, base_ref: str, commit: str) -> str:
+        """Where a pull request left the branch it targets, as of one of its commits, which is fetched if need be."""
+        with self._lock:
+            known = [found.since.now for found in self._looked.values() if found.since is not None]
+        base = next((change.base for change in known if change.head == commit), None)
+        if base is not None:
+            return base
+        with self._repo_lock(repo):
+            head, base = self._look(tree, number, base_ref)
+            if head == commit:
+                return base
+            checkouts.fetch_commit(tree, commit)
+            return checkouts.ask_git(tree, "merge-base", base, commit).strip()
 
     def looked_stamp(self, pr_id: str) -> str:
         """Changes whenever more is known of a pull request's new commits. "" while nobody has asked."""

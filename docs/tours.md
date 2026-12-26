@@ -69,7 +69,10 @@ code that the pull request does not change, when that is what explains it.
   changes are. The arrows go from one change to the next, and Esc closes it. It is only for
   looking around: there is nothing in it to comment on. It needs the commit the tour was made
   at, so it is not there on a machine that has no clone with that commit.
-- **GitHub** goes to those lines in the pull request's GitHub tab.
+- **GitHub** goes to those lines in the pull request's GitHub tab, selected. If new commits have
+  moved them, it goes by the numbers they have now. GitHub shows only the lines that changed and
+  a few around them, so for others it goes to the file in the list of changed files, and for a file
+  that the pull request does not change, to that file at the tour's commit, in a tab of your own.
 
 **At the foot of a step** is the way on. **Done with this step** marks all of its items done and
 goes to the next step, which it names. If you have marked some items and not others, it says how
@@ -126,6 +129,53 @@ questions and the answers are kept with the tour, and the start page lists them 
 
 You can ask only on the machine the tour was made on, while its session is in the pull request's
 list. Elsewhere you can read what was asked and answered, and the tour says why you cannot ask.
+
+## Adding to your notes
+
+**Add to notes** is under every answer of Claude's, to its own questions and to yours, and under
+each question for the author. It puts that at the end of [your
+notes](desktop-window.md#your-notes) on the pull request, as a quotation that says who said
+what, under a line with the file, the lines, and the step it is from. What you have in your
+notes stays as it is, even if you are typing there at that moment. Afterwards the button says
+**In your notes** and goes to them.
+
+This works for a pull request that has merged or closed, too, and for a tour that can no longer be
+asked about.
+
+## Commenting on the pull request
+
+You can write a review comment while you read, and add it to your pending review on GitHub. That is
+GitHub's own draft of a review: nobody else sees it, or the comments in it, until you submit it
+there. The app never submits one. If you have no pending review on the pull request, the first
+comment begins one. If you have, the comment is added and the rest of the review is left alone,
+whether you began it on GitHub or it came from [a Claude review](claude.md#the-pending-review).
+
+- **From a question**: **Comment** is beside **Add to notes**. The comment begins as that question,
+  for you to change as you like. None of Claude's answer goes in it. If the question was Claude's,
+  the comment ends with a line that says so, *Claude suggested this question.* You can take that
+  out.
+- **On lines you choose**: drag over their numbers, and press **Comment** in the box that opens.
+  What you have written in the box comes along. Where the tour cannot be asked about, the box is
+  for a comment to begin with.
+- **To put it on other lines**, drag over their numbers while the box is open, in any step. The box
+  goes there, with what is in it. A question about a whole step is on no lines until you do.
+- **Add to pending review** sends it, and so does Ctrl+Enter (⌘Enter on a Mac). Until then nothing
+  you write leaves the app. **See it on GitHub** then goes to it.
+
+The box says where on GitHub the comment will go before you can add it. GitHub takes comments only
+on lines that the pull request's diff shows, so this is not always the lines themselves:
+
+- **If new commits only moved the lines**, the comment goes on them by the numbers they have now.
+- **If new commits changed them, or the diff does not show them**, the comment goes on the file as a
+  whole. It then begins with a link to the lines as the tour has them.
+- **If you began your pending review at another commit**, where the lines have other numbers, the
+  comment goes on the file as well. GitHub does not say which of the two commits it would count by.
+- **If the pull request does not change the file**, GitHub takes no comment on it. Drag over lines of
+  one it does change.
+
+If that turns out to have changed by the time you add the comment, nothing is sent. The box says
+where it would go now, and you can add it again. A pull request that has merged or closed takes no
+comments from here.
 
 ## When there are new commits
 

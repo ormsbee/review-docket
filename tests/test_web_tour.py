@@ -10,10 +10,14 @@ from fastapi.testclient import TestClient
 
 from review_docket import db, tour
 from review_docket.config import parse_config
+from review_docket.github import GitHubError
 from review_docket.history import Recorder
+from review_docket.notes import read_notes
+from review_docket.pending import ADD_COMMENT, FIND_PENDING, START_REVIEW
 from review_docket.state import StateStore
 from review_docket.web import create_app
 
+from .test_pending import FakeGitHub
 from .test_tour_sessions import TourWorld, said
 from .test_web_sessions import FETCH, _site, lane, only_session
 from .tour_case import BIGGER, LOOKUP, as_written, git, rebase, write_tour
@@ -819,3 +823,281 @@ def test_nothing_of_new_commits_shows_while_a_sensitive_pull_request_is_masked(s
     assert "New commits" not in page(client, "PR4") and "cache.py" not in page(client, "PR4") and world.looked == []
     client.cookies.set("show_sensitive", "1")
     assert "Changed since" in page(client, "PR4")
+
+
+# ------------------------------------------------------ what you take from a tour
+
+CORE = "openedx/openedx-core"
+
+
+def note(client, session, **what):
+    return client.post("/pr/PR2/tour/note", data={"session": session, **what}, headers=FETCH)
+
+
+def notes_of(world, number=2, repo=CORE, sensitive=False):
+    return read_notes(world.config, repo, number, sensitive=sensitive).text
+
+
+def folds(shown, kind, number=2):
+    return re.findall(rf'<div class="tour-{kind} tour-fold"[^>]*data-fold="(\w+)"', section(shown, f"step-{number}"))
+
+
+def test_what_a_tour_says_can_go_in_your_notes_with_where_it_is_from(site):
+    client, world = site
+    session, question = toured(client, world)
+    client.post("/pr/PR2/tour/ask", data=question, headers=FETCH)
+    world.answered(session)
+    shown = page(client)
+    step = question["step"]
+    asked_id = re.search(r'data-question="(\w+)"', asked_part(shown))[1]
+    assert shown.count('data-to-notes="why"') == 3 and 'data-to-notes="ask"' in shown and f'data-to-notes="question" data-mark="{asked_id}"' in shown
+
+    assert note(client, session, step=step, why=folds(shown, "why")[0]).json() == {"added": True}
+    assert notes_of(world) == (
+        "`libraries/cache.py`, lines 9 to 17 (step 2 of the tour, “What the cache keeps, and for how long”)\n\n"
+        "> **Why is there a limit?**\n>\n> **Claude:** The first version had none. @me pointed out that it grew forever, and @alice chose 500.\n"
+    )
+    assert note(client, session, step=step, ask=folds(shown, "ask")[0]).status_code == 200
+    assert "`libraries/errors.py`, lines 1 to 2 (step 2" in notes_of(world) and "> **Claude, to ask the author:** A key with no library" in notes_of(world)
+    assert note(client, session, question=asked_id).status_code == 200
+    mine = notes_of(world).split("lines 11 to 12 (step 2")[1]
+    assert "> **You:** Why move it to the end?\n>\n> **Claude:** The first look" in mine and "> Asked for again → Moves to the end → Stays" in mine
+    # Once is enough.
+    before = notes_of(world)
+    assert note(client, session, question=asked_id).json() == {"added": False} and notes_of(world) == before
+
+
+def test_only_what_is_in_the_tour_can_go_in_your_notes(site):
+    client, world = site
+    session, question = toured(client, world)
+    why = folds(page(client), "why")[0]
+    for wrong in ({}, {"why": why}, {"step": question["step"]}, {"step": question["step"], "why": "f" * 20}, {"step": question["step"], "ask": why}, {"question": "abc"}):
+        assert note(client, session, **wrong).status_code == 404, wrong
+    assert note(client, "0" * 36, step=question["step"], why=why).status_code == 404
+    assert note(client, "00000000-0000-4000-8000-000000000000", step=question["step"], why=why).status_code == 409
+    assert client.post("/pr/NONE/tour/note", data={"session": session}, headers=FETCH).status_code == 404
+    assert notes_of(world) == ""
+
+
+def test_a_tour_being_written_and_one_whose_session_is_gone_have_things_for_your_notes_too(site):
+    client, world = site
+    make(client)
+    session = only_session(world).id
+    outline, steps = as_written(world.tree)
+    write_tour(world.config.tours_dir / session / "tour", outline, {1: steps[1]})
+    shown = page(client)
+    step, _ = marks(shown, 1)
+    assert note(client, session, step=step, why=folds(shown, "why", 1)[0]).json() == {"added": True}
+    world.tour_written(session, outline, steps)
+    world.finish(session)
+    client.post(f"/session/{session}/remove", data={"pr": "PR2"}, headers=FETCH)
+    shown = page(client)
+    assert " data-can-ask" not in shown
+    step, _ = marks(shown)
+    assert note(client, session, step=step, why=folds(shown, "why")[0]).json() == {"added": True}
+    assert "Why wrap `find`" in notes_of(world) and "Why is there a limit?" in notes_of(world)
+
+
+def test_a_sensitive_pull_requests_tour_adds_to_the_notes_that_stay_on_this_machine(site):
+    client, world = site
+    session = finished(client, world, "PR4")
+    client.cookies.set("show_sensitive", "1")
+    shown = page(client, "PR4")
+    step, _ = marks(shown)
+    sent = {"session": session, "step": step, "why": folds(shown, "why")[0]}
+    assert client.post("/pr/PR4/tour/note", data=sent, headers=FETCH).status_code == 200
+    kept = read_notes(world.config, "openedx/openedx-core-ghsa-1234-abcd", 1, sensitive=True)
+    assert "Why is there a limit?" in kept.text and kept.path.is_relative_to(world.config.data_dir)
+
+
+# ........................................................ a review comment
+
+
+class Review(FakeGitHub):
+    """GitHub, with the pull request where the tests' own checkout has it, and what is in your pending review."""
+
+    def __init__(self, tree, **how):
+        super().__init__(**how)
+        self.tree, self.at, self.down = tree, "", False
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc_info):
+        pass
+
+    def query(self, query, variables=None):
+        if self.down:
+            raise GitHubError("Could not reach GitHub")
+        found = super().query(query, variables)
+        if query == FIND_PENDING and found.data["node"]:
+            found.data["node"]["headRefOid"] = git(self.tree, "rev-parse", "HEAD")
+            for mine in found.data["node"]["reviews"]["nodes"]:
+                mine["commit"]["oid"] = self.at or found.data["node"]["headRefOid"]
+        return found
+
+
+@pytest.fixture
+def reviewing(tmp_path):
+    world = TourWorld(tmp_path)
+    review = Review(world.tree)
+    client, world = _site(tmp_path, world, review=review)
+    session, question = toured(client, world)
+    del question["question"]
+    return client, world, review, question
+
+
+def where(client, lines, pr_id="PR2"):
+    return client.get(f"/pr/{pr_id}/tour/comment", params=lines, headers=FETCH)
+
+
+def comment(client, lines, words, pr_id="PR2", **more):
+    seal = more.pop("seal", None) or where(client, lines, pr_id).json()["seal"]
+    return client.post(f"/pr/{pr_id}/tour/comment", data={**lines, "body": words, "seal": seal, **more}, headers=FETCH)
+
+
+def test_a_comment_on_lines_of_a_tour_goes_where_the_page_says_it_will(reviewing):
+    client, world, review, lines = reviewing
+    said = where(client, lines).json()
+    assert said["can"] and said["link"] is None and said["says"] == (
+        "This goes on lines 11 to 12 of cache.py, in a new pending review. Only you can see it until you submit the review on GitHub."
+    )
+    assert [query for query, _ in review.sent] == [FIND_PENDING]                    # which only asks
+    done = comment(client, lines, "Is this\r\nmeant?  ")
+    assert done.status_code == 200 and done.json()["on"] == "lines 11 to 12 of cache.py"
+    assert re.fullmatch(r"https://github.com/openedx/openedx-core/pull/2/files\?added=\w{8}#diff-[0-9a-f]{64}R11-R12", done.json()["href"])
+    (sent,) = review.of(START_REVIEW)
+    assert sent["commit"] == git(world.tree, "rev-parse", "HEAD") and sent["body"] is None
+    assert sent["threads"] == [{"path": "libraries/cache.py", "body": "Is this\nmeant?", "line": 12, "side": "RIGHT", "startLine": 11, "startSide": "RIGHT"}]
+
+    review.pending = True
+    assert "of cache.py, in the pending review you have begun. Only you" in where(client, lines).json()["says"]
+    assert comment(client, {**lines, "last": 2}, "One line").json()["on"] == "line 11 of cache.py"
+    assert review.of(ADD_COMMENT)[0]["input"]["pullRequestReviewId"] == "REVIEW0" and len(review.of(START_REVIEW)) == 1
+
+
+def test_nothing_is_added_where_the_page_did_not_say_it_would_be(reviewing):
+    client, world, review, lines = reviewing
+    seal = where(client, lines).json()["seal"]
+    # Two more lines at the top of the file since: the comment would be on lines with other numbers.
+    world.push({"libraries/cache.py": "# One.\n# Two.\n" + git(world.tree, "show", "HEAD:libraries/cache.py") + "\n"})
+    refused = comment(client, lines, "Is this meant?", seal=seal)
+    assert refused.status_code == 412 and refused.json()["says"].startswith("This goes on lines 13 to 14 of cache.py, as the newest commit numbers them, in a new")
+    assert not review.of(START_REVIEW) and not review.of(ADD_COMMENT)
+    assert comment(client, lines, "Is this meant?", seal=refused.json()["seal"]).status_code == 200
+    assert review.of(START_REVIEW)[0]["threads"][0]["line"] == 14
+    # Someone else's word for where it goes is no good, and neither is none.
+    for seal in ("f" * 20, "x"):
+        assert comment(client, lines, "Hm.", seal=seal).status_code == 412
+
+
+def test_lines_that_changed_since_send_the_comment_to_the_file_with_a_link_to_them(reviewing):
+    client, world, review, lines = reviewing
+    head = git(world.tree, "rev-parse", "HEAD")
+    world.push({"libraries/cache.py": git(world.tree, "show", "HEAD:libraries/cache.py").replace("move_to_end(key)", "move_to_end(key, True)") + "\n"})
+    said = where(client, lines).json()
+    assert said["says"].startswith("New commits have changed these lines. So this goes on cache.py as a whole, in a new pending review, with a link to the lines.")
+    assert said["link"] == f"https://github.com/{CORE}/blob/{head}/libraries/cache.py#L11-L12"
+    assert comment(client, lines, f"{said['link']}\n\nHm.").json()["on"] == "cache.py"
+    (sent,) = review.of(ADD_COMMENT)
+    assert sent["input"]["subjectType"] == "FILE" and "line" not in sent["input"]
+
+
+def test_a_pending_review_begun_at_an_older_commit_takes_a_comment_on_lines_only_where_both_number_them_alike(reviewing):
+    client, world, review, lines = reviewing
+    review.pending, review.at = True, git(world.tree, "rev-parse", "HEAD")
+    world.push({"libraries/lookup.py": "# Another file.\n" + git(world.tree, "show", "HEAD:libraries/lookup.py") + "\n"})
+    assert "This goes on lines 11 to 12 of cache.py, in the pending review you have begun." in where(client, lines).json()["says"]
+    world.push({"libraries/cache.py": "# One.\n" + git(world.tree, "show", "HEAD:libraries/cache.py") + "\n"})
+    said = where(client, lines).json()
+    assert "You began your pending review at another commit, where these lines have other numbers" in said["says"] and "cache.py as a whole" in said["says"]
+
+
+def test_a_pending_review_at_a_commit_github_does_not_name_takes_it_on_the_file(reviewing):
+    client, world, review, lines = reviewing
+    review.pending, review.at = True, "not a commit"
+    said = where(client, lines).json()
+    assert said["link"] and "So this goes on cache.py as a whole, in the pending review you have begun" in said["says"]
+
+
+def test_a_file_the_pull_request_does_not_change_takes_no_comment(reviewing):
+    client, world, review, lines = reviewing
+    item = re.findall(r'data-item="(\w+)"[^>]*data-unchanged aria-label="libraries/errors.py', section(page(client), "step-2"))[0]
+    lines = {**lines, "item": item, "first": 0, "last": 1}
+    said = where(client, lines).json()
+    assert not said["can"] and "The pull request does not change errors.py, so GitHub takes no comment on it." in said["says"]
+    assert comment(client, lines, "Hm.").status_code == 412 and not review.of(ADD_COMMENT) and not review.of(START_REVIEW)
+
+
+def test_with_no_clone_of_the_tours_commit_a_comment_goes_on_the_file(reviewing):
+    client, world, review, lines = reviewing
+    review.tree = world.tree.with_name("elsewhere")
+    world.tree.rename(review.tree)
+    said = where(client, lines).json()
+    assert said["can"] and said["link"].endswith("/libraries/cache.py#L11-L12")
+    assert said["says"].startswith("This computer does not have the commits it takes to say where these lines are in the diff now. So this goes on cache.py")
+
+
+def test_only_lines_of_the_tour_take_a_comment_and_only_one_with_something_in_it(reviewing):
+    client, world, review, lines = reviewing
+    for wrong in ({"item": "f" * 20}, {"item": ""}, {"step": "f" * 20}, {"first": 5, "last": 40}, {"first": "x"}, {"session": "0" * 36}):
+        assert where(client, {**lines, **wrong}).status_code == 404, wrong
+    assert where(client, lines, "NONE").status_code == 404
+    seal = where(client, lines).json()["seal"]
+    assert comment(client, lines, "  \n", seal=seal).status_code == 422
+    assert comment(client, lines, "x" * 60_001, seal=seal).status_code == 413
+    long = "Line.\n" * 5_000                                              # more than a form is read of elsewhere
+    assert comment(client, lines, long, seal=seal).status_code == 200
+    assert review.of(START_REVIEW)[0]["threads"][0]["body"] == long.strip()
+    other = client.post("/pr/PR2/tour/comment", data=lines, headers={"Origin": "https://example.com"})
+    assert other.status_code == 403
+
+
+def test_what_github_says_is_said_in_the_box(reviewing):
+    client, _, review, lines = reviewing
+    review.refuse_lines = {12}
+    refused = comment(client, lines, "Hm.")
+    assert refused.status_code == 502 and refused.text == "GitHub did not take the comment: line must be part of the diff."
+    seal = where(client, lines).json()["seal"]
+    review.down = True
+    assert where(client, lines).status_code == 502 and "GitHub could not be asked where this can go. Could not reach GitHub" in where(client, lines).text
+    assert comment(client, lines, "Hm.", seal=seal).status_code == 502
+
+
+def test_a_finished_pull_request_takes_notes_and_no_comment_and_a_masked_one_neither_shows_nor_says(reviewing):
+    client, world, review, lines = reviewing
+    assert " data-can-comment" in page(client) and "data-comment " in page(client) and 'id="comment-lines"' in page(client)
+
+    def change(**values):
+        conn = db.connect(world.config.cache_db_path)
+        for column, value in values.items():
+            conn.execute(f"UPDATE pull_requests SET {column} = ? WHERE id = 'PR2'", (value,))
+        conn.commit()
+        conn.close()
+
+    change(state="MERGED")
+    shown = page(client)
+    assert " data-can-comment" not in shown and "data-comment " not in shown and 'id="comment-lines"' not in shown and 'data-to-notes="why"' in shown
+    assert where(client, lines).status_code == 409 and note(client, lines["session"], step=lines["step"], why=folds(shown, "why")[0]).status_code == 200
+    change(state="OPEN", is_sensitive=1)
+    assert where(client, lines).status_code == 404 and "data-comment " not in page(client)
+    assert comment(client, lines, "Hm.", seal="f" * 20).status_code == 404 and not review.of(START_REVIEW)
+
+
+def test_a_comment_from_claudes_words_says_so_and_one_from_yours_does_not(reviewing):
+    client, world, _, lines = reviewing
+    client.post("/pr/PR2/tour/ask", data={**lines, "question": "Why move <it>?"}, headers=FETCH)
+    world.answered(lines["session"], "Because.")
+    shown = page(client)
+    starts = [html_text.unescape(each) for each in re.findall(r'data-starts="([^"]*)"', shown)]
+    mine = [each for each in starts if "Claude suggested" not in each]
+    assert mine == ["Why move <it>?"] and "Because" not in "".join(starts)
+    assert "Why is there a limit?\n\n<sub>Claude suggested this question.</sub>" in starts and "chose 500" not in "".join(starts)
+    assert 'data-starts="Why move &lt;it&gt;?"' in shown
+
+
+def test_on_a_machine_that_cannot_ask_lines_still_take_a_comment(reviewing):
+    client, world, _, lines = reviewing
+    client.post(f"/session/{lines['session']}/remove", data={"pr": "PR2"}, headers=FETCH)
+    step = section(page(client), "step-2")
+    assert "data-ask-item" not in step and step.count("data-comment-item") == 1       # not on the file that is not in the diff
