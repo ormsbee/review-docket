@@ -225,6 +225,15 @@ class MentionsConfig:
 
 
 @dataclass(frozen=True)
+class TourConfig:
+    """How a guided tour of a pull request is made, unless you choose otherwise as you make one. Nothing caps its cost."""
+
+    model: str = "opus"
+    effort: str = "high"
+    instructions: str = ""   # added to the end of what Claude is asked, in your own words
+
+
+@dataclass(frozen=True)
 class DesktopConfig:
     keep_open: int = 20      # how many pull requests keep their panes in the desktop window
 
@@ -242,6 +251,7 @@ class Config:
     ai: AiConfig = field(default_factory=AiConfig)
     desktop: DesktopConfig = field(default_factory=DesktopConfig)
     mentions: MentionsConfig = field(default_factory=MentionsConfig)
+    tour: TourConfig = field(default_factory=TourConfig)
 
     @property
     def cache_db_path(self) -> Path:
@@ -262,6 +272,11 @@ class Config:
         """History: where each pull request moved, day by day. Kept apart from the cache, which can be thrown away
         and rebuilt from GitHub, where History cannot. Never synced: each machine keeps its own."""
         return self.data_dir / "history.db"
+
+    @property
+    def tours_dir(self) -> Path:
+        """Where tours are made, each in a folder of its session's own. Finished ones are kept with your notes."""
+        return self.data_dir / "tours"
 
     @property
     def session_logs_dir(self) -> Path:
@@ -398,7 +413,7 @@ def parse_config(raw: dict, base_dir: Path, *, environ: Mapping[str, str] | None
     Relative paths in it are read from base_dir, the configuration file's folder.
     """
     known_sections = {
-        "github", "track", "sensitive", "paths", "status", "server", "sessions", "profiles", "environments", "prices",
+        "github", "track", "sensitive", "paths", "status", "server", "sessions", "profiles", "environments", "prices", "tour",
         "ai", "desktop", "mentions",
     }
     unknown = set(raw) - known_sections
@@ -469,7 +484,16 @@ def parse_config(raw: dict, base_dir: Path, *, environ: Mapping[str, str] | None
         ai=_ai(raw),
         desktop=_desktop(raw),
         mentions=_mentions(raw),
+        tour=_tour(raw),
     )
+
+
+def _tour(raw: dict) -> TourConfig:
+    section = _section(raw, "tour", {"model": str, "effort": str, "instructions": str})
+    _check_model(section.get("model", TourConfig.model), "[tour] model")
+    if section.get("effort", TourConfig.effort) not in EFFORTS:
+        raise ConfigError(f"[tour] effort must be one of: {', '.join(EFFORTS)}")
+    return TourConfig(**section)
 
 
 def _mentions(raw: dict) -> MentionsConfig:

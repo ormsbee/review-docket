@@ -33,6 +33,8 @@ USER_URL = "https://api.github.com/user"
 GH_INSTALL = "Install the GitHub CLI (https://cli.github.com), then run: gh auth login"
 # On Linux, handing a session to the Claude desktop app takes this Claude Code or later.
 DESKTOP_HANDOFF = (2, 1, 335)
+# What holds a tour to reading. Without them Claude Code would refuse to start one: see claude.tour_command.
+TOUR_OPTIONS = ("--restricted", "--safe-mode", "--strict-mcp-config", "--tools")
 # What the desktop window is made of: Qt's web view, and the docking library.
 DESKTOP_MODULES = ("PySide6.QtWebEngineWidgets", "PySide6QtAds")
 REPOSITORY = "https://github.com/ormsbee/review-docket"
@@ -346,6 +348,15 @@ def _claude(config: Config | None, machine: Machine) -> list[Finding]:
             findings.append(Finding(WARN, "Desktop hand-off",
                                     f"Opening a session in the Claude desktop app needs Claude Code {needed} or later, and this is {said}.",
                                     "claude update"))
+    if config is not None and config.sessions.notes_dir is not None:
+        missing = _options_missing(machine, found, claude.child_env(dict(machine.environ)))
+        if missing:
+            findings.append(Finding(
+                WARN, "Tours",
+                f"Making a tour of a pull request holds Claude Code to reading, with {_and(missing)}, and Claude Code"
+                f" {said or 'of this version'} does not know {'it' if len(missing) == 1 else 'them'}. No tour can be made without.",
+                "claude update",
+            ))
     if uses:
         findings.append(Finding(
             NOTE, "Claude sign-in",
@@ -424,6 +435,15 @@ def _version(machine: Machine, command: list[str], env: dict[str, str] | None = 
         return None
     found = re.search(r"\d+(?:\.\d+)+", result.stdout or "")
     return found.group(0) if result.returncode == 0 and found else None
+
+
+def _options_missing(machine: Machine, command: str, env: dict[str, str]) -> list[str]:
+    """Which of the options that hold a tour to reading (see claude.tour_command) this Claude Code does not list."""
+    try:
+        result = machine.run([command, "--help"], capture_output=True, text=True, timeout=30, check=False, env=env)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return [option for option in TOUR_OPTIONS if option not in (result.stdout or "")] if result.returncode == 0 else []
 
 
 def _shown(path: Path) -> str:

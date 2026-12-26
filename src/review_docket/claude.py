@@ -218,12 +218,41 @@ def resume_command(
     return command
 
 
-def session_name(repo: str, number: int, title: str, *, sensitive: bool) -> str:
-    """The name the session carries in Claude's own lists.
+# All that Claude may use as it makes a tour, or answers a question about one.
+READING = ("Read", "Grep", "Glob")
+
+
+def tour_command(
+    claude: str, *, session_id: str, name: str, model: str, effort: str, checkout: Path, resume: bool = False,
+) -> list[str]:
+    """The command that has Claude make a tour of a pull request, or, with `resume`, go on with one it is making.
+
+    It is held to less than a review is, since nobody watches it work and it needs so little. It can read two folders:
+    the one it runs in, and the checkout, which the settings name (see working_in). It can write under tour/ in the
+    first and nowhere else. It has no tool that runs a command, so nothing the pull request holds can be run.
+    `--restricted` holds the file tools to those folders, `--safe-mode` leaves out every setting, skill and instruction
+    but these, and "dontAsk" refuses what is not allowed instead of waiting for an answer nobody will give. A Claude
+    Code that does not know these options refuses to start, so a tour is never made with more than this.
+    """
+    command = [claude, "-p", "--resume" if resume else "--session-id", session_id]
+    if not resume:
+        command += ["--name", name]
+    return [
+        *command, "--model", model, "--effort", effort,
+        "--permission-mode", "dontAsk", "--restricted", "--safe-mode", "--strict-mcp-config",
+        "--output-format", "stream-json", "--verbose",
+        *working_in((checkout,)),
+        "--tools", ",".join((*READING, "Write")),
+        "--allowedTools", *READING, "Edit(tour/**)",       # which goes for every tool that changes a file
+    ]
+
+
+def session_name(repo: str, number: int, title: str, *, sensitive: bool, what: str = "Review") -> str:
+    """The name the session carries in Claude's own lists. `what` it is comes first.
 
     A sensitive pull request's title can describe the flaw it fixes, so it is left out.
     """
-    name = f"Review {repo.split('/')[-1]}#{number}"
+    name = f"{what} {repo.split('/')[-1]}#{number}"
     if not sensitive and title.strip():
         name += f": {title}"
     name = "".join(char if char.isprintable() else " " for char in name)

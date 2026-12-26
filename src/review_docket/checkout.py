@@ -114,6 +114,22 @@ def prepare(
     return Checkout(tree, newest, moved)
 
 
+def as_on_github(tree: Path, number: int) -> bool:
+    """Whether a working tree holds its pull request as GitHub had it when last fetched, with nothing changed in it."""
+    return (
+        _rev(tree, "HEAD") == _rev(tree, f"refs/remotes/origin/pr/{number}")
+        and not _git(tree, "status", "--porcelain", "--untracked-files=no").strip()
+    )
+
+
+def set_apart(tree: Path, number: int, path: Path) -> Checkout:
+    """Make another working tree beside `tree`, at `path`, of the pull request as GitHub has it: for when `tree` has work in it."""
+    newest = f"refs/remotes/origin/pr/{number}"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _git(tree, "worktree", "add", "--force", "--detach", str(path), newest, timeout=FETCH_TIMEOUT)
+    return Checkout(path, _rev(path, "HEAD") or "")
+
+
 def _checked_out_at(clone: Path, branch: str) -> Path | None:
     """The working tree of `clone` that has `branch` checked out, if one does and it is still there."""
     listed = _git(clone, "worktree", "list", "--porcelain")

@@ -16,7 +16,10 @@ def on_path(*missing):
     return found.get
 
 
-def runner(*, claude="2.1.346 (Claude Code)", gh_signed_in=True):
+OPTIONS = "  --restricted  --safe-mode  --strict-mcp-config  --tools <tools...>"
+
+
+def runner(*, claude="2.1.346 (Claude Code)", gh_signed_in=True, knows=OPTIONS):
     """Stands in for the commands doctor runs, and notes how each was run."""
     def run(command, **options):
         run.calls.append((command, options))
@@ -25,6 +28,8 @@ def runner(*, claude="2.1.346 (Claude Code)", gh_signed_in=True):
         if command[1:] == ["--version"]:
             said = {"git": "git version 2.53.0", "claude": claude}[Path(command[0]).name]
             return subprocess.CompletedProcess(command, 0, stdout=said + "\n")
+        if command == ["/usr/bin/claude", "--help"]:
+            return subprocess.CompletedProcess(command, 0, stdout=knows)
         raise AssertionError(f"doctor ran something unexpected: {command}")
     run.calls = []
     return run
@@ -238,6 +243,14 @@ def test_an_old_claude_code_on_linux_cannot_hand_sessions_to_the_desktop_app(env
     assert found["Desktop hand-off"].status == NOTE
 
     assert "Desktop hand-off" not in by_topic(diagnose(machine=a_machine(env, run=old, platform="darwin")))
+
+
+def test_a_claude_code_that_cannot_be_held_to_reading_makes_no_tours(env, configure, tmp_path):
+    configure(f'[sessions]\nnotes_dir = "{tmp_path}"\n')
+    assert "Tours" not in by_topic(diagnose(machine=a_machine(env)))
+    found = by_topic(diagnose(machine=a_machine(env, run=runner(knows="  --strict-mcp-config  --tools"))))
+    assert found["Tours"].status == WARN and found["Tours"].fix == "claude update"
+    assert "with --restricted and --safe-mode, and Claude Code 2.1.346 does not know them" in found["Tours"].said
 
 
 def test_claude_code_is_asked_its_version_as_the_app_would_start_it(env, configure):

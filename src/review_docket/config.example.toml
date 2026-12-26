@@ -231,6 +231,16 @@ summarize what you found.
 # /app/.claude/review-docket/pr-{number} in it. Run its tests from there with docker exec.
 # """
 
+[tour]
+# A guided tour of a pull request, made from its Tour tab: a map, an order to read in, and
+# a stop for each part, with why the code is as it is. These are what the tab offers to
+# begin with; you can choose another model and effort for each tour there. Nothing limits
+# what one costs. The tab shows what it has cost as it is made, with a button to stop it.
+model = "opus"
+effort = "high"
+# Anything you want of every tour, in your own words, added to what Claude is asked.
+# instructions = "Assume I know Django well. Say more about the JavaScript."
+
 # The first pass reports its exact cost. Turns you take later in the desktop app are
 # estimated from token counts and list prices, which are built in for current models.
 # Add or correct a price here, in dollars per million tokens:
