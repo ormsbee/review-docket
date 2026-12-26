@@ -1,0 +1,105 @@
+# Guided tours
+
+A tour is a way through a large pull request. Claude reads the change once, and writes a map of
+its parts, an order to read them in, and a stop for each. A stop shows the lines that
+matter, says why they are the way they are, and leaves the rest of the diff to GitHub.
+
+Each pull request has a **Tour** tab in the desktop window, after Details. Press `t` in the
+list to open it. In a browser, `t` opens the tour in a window of its own.
+
+![The Tour tab beside the list, with a tour's map and its first stops.](pictures/tour.png)
+
+## Making one
+
+A tour is made only when you ask. Choose a model and an effort, and press **Make a tour**.
+The two start at what `[tour]` in `config.toml` says: Opus at high effort, unless you change
+it. Tours need `notes_dir` set under `[sessions]`, as reviews do.
+
+- **It takes some minutes, and you can start before it is done.** The map and the order come
+  first, and then the stops, one by one. For a pull request with 2,000 changed lines, Opus at
+  high effort had the order ready after 4 minutes and the whole tour after 6.
+- **Nothing limits what a tour costs.** That one came to $2.87. Once you have made some, the form says
+  what your latest ones with the model and effort you have chosen came to. While a tour is
+  being made, the tab says about how much it has cost so far, with a **Stop** button beside it. Stop one partway and what is written of it is kept.
+- **It counts as starting a review.** The pull request moves from Not started or Stalled to
+  Your turn, as it does when Claude reviews it: see [A Claude session in
+  hand](lanes.md#a-claude-session-in-hand). A tour that fails, or that you stop, moves nothing.
+- **It can be made while a review runs,** and a review can be started while a tour is made.
+  Both count toward `max_running`.
+
+The row in the list says **Making a tour**, and then **Tour ready** until you look at the
+tour. Its **Tour** button opens the tab.
+
+## Reading one
+
+**The start page** says what the change does, draws how its parts fit together, and lists the
+stops in the order to read them, with why each comes where it does. One stop may be marked
+**Hardest part**. **Mostly moved** marks one where most of the code only changed its place, and
+the stop says what else changed.
+
+**A stop** opens with what that part does. Under that are the lines to look at, each with what
+to see in them, and then the reasons for them. A stop can show code that the pull request does
+not change, when that is what explains it. A few stops have a diagram.
+
+- **Every explanation says where it comes from**: a commit, a review thread, the
+  description, a comment in the code, or the code itself. Each of those is a link.
+  **Claude's inference**, in a dotted outline, means that nobody wrote the reason down, and
+  Claude worked it out.
+- **Open on GitHub** goes to those lines in the pull request's GitHub tab.
+- **Mark as read and go on** ticks a stop off and shows the next one. Your ticks are kept with
+  the tour.
+
+**Author questions**, in the bar at the top, shows what Claude found worth asking the author.
+It is off for each new tour, because a tour is there to explain the change, and you may want
+to form your own view first. The number on it is how many the stop you are at has. Turn it on
+and each question shows right under the lines it is about, and what you are looking at does not
+move. It stays as you leave it for that tour.
+
+## How far to trust one
+
+The app checks a tour before you see it. Claude names lines and never copies code, so the
+code in a stop is always the pull request's own. A file, line, commit, or review thread that
+does not exist is found out, and so is a changed line that no stop covers. Claude gets one
+chance to correct what does not hold. Whatever is still wrong is left out, and lines still in no
+stop are listed on the start page. Lock files and others that tools write are not counted.
+
+What the app cannot check is whether an explanation is right. The links are there so that you
+can.
+
+A tour covers the commit it was made at. When the pull request has newer ones, the start page
+says so. **Make it again**, at the foot of that page, makes a new one, which takes the old one's
+place once it is written, with nothing in it read.
+
+## What Claude may do
+
+Less than in a review, since a tour needs less and nobody watches it work. Claude can read the
+checkout and what the app wrote out for it: the diff, the commits, and the conversation. It can
+write the tour, and nothing else. It has no way to run a command, so it cannot run the pull
+request's code. Your own Claude Code settings, skills, and instructions are left out, and so are
+any that the pull request brings.
+
+If your Claude Code is too old to be held to this, no tour is made, and the tab says why.
+`review-docket doctor` checks for it.
+
+The code and the conversation were written by other people, and Claude reads all of it. So the
+app shows what Claude wrote as text only, and puts together every link and drawing itself.
+
+The session is in the pull request's Claude tab with its others, to watch as it works or to
+carry on in a terminal once the tour is done. There it is an ordinary session, and Claude asks
+before it runs anything.
+
+## Settings
+
+```toml
+[tour]
+model = "opus"
+effort = "high"
+# Added to what Claude is asked, for every tour.
+instructions = "Assume I know Django well. Say more about the JavaScript."
+```
+
+A finished tour is kept beside your notes on the pull request, in `pr-<number>-tour/` in
+`notes_dir`, with the lines it shows. So it can be read on another machine that shares that
+folder, and after a force push. A sensitive pull request's tour never leaves this machine, and is
+hidden while names are masked: see [Sensitive pull
+requests](data-and-privacy.md#sensitive-pull-requests).

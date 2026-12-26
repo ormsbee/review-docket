@@ -33,6 +33,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 ROW = "parse dates in the importer"            # the demo's row in Your turn, with a conversation to show
+TOURED = "D1"                                  # the demo's pull request that has a tour
 SCALE = 2                                      # device pixels to each of the window's, for sharp text
 ALONE = (1180, 1400)                           # the window with the list alone, tall enough for every lane
 BESIDE = (1600, 960)                           # and with a pull request beside the list
@@ -53,7 +54,7 @@ LEGEND = {
     "checks-disabled": ("checks", "disabled"),
 }
 CELL = (30, 26)                                # the room each of them is given, in the page's pixels
-PICTURES = ("list.png", "row.png", "window.png", *(f"legend/{name}.png" for name in LEGEND))
+PICTURES = ("list.png", "row.png", "window.png", "tour.png", *(f"legend/{name}.png" for name in LEGEND))
 
 LEGEND_PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="/static/app.css">
@@ -182,6 +183,11 @@ def take(base: str, home: Path, out: Path, dark: bool = True) -> int:
 
     def beside() -> None:
         save(window.grab(), "window.png")
+        window.show_row(TOURED, "tour")
+        QTimer.singleShot(SETTLE, tour)
+
+    def tour() -> None:
+        save(window.grab(), "tour.png")
         window.close()
         legend.resize(640, 240)
         legend.show()

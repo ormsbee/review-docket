@@ -26,8 +26,8 @@ uv run --extra desktop python -m tests.demo_pictures
 ```
 
 It opens the app's own window over a demo server of its own, without drawing it on any
-screen, and writes `list.png`, `row.png`, and `window.png` to `docs/pictures/`. They show
-the app as it is on a dark desktop, or on a light one with `--light`. The GitHub panel is
+screen, and writes `list.png`, `row.png`, `window.png`, and `tour.png` to `docs/pictures/`.
+They show the app as it is on a dark desktop, or on a light one with `--light`. The GitHub panel is
 in none of them: the demo's pull requests are made up, so GitHub's page for one of their
 numbers would be some other pull request's.
 

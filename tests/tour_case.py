@@ -11,56 +11,56 @@ import json
 import subprocess
 from pathlib import Path
 
-PARSER = '''\
-"""Read widgets from their text form."""
+LOOKUP = '''\
+"""Find content libraries."""
 
-from .errors import ParseError
+from .errors import LibraryNotFound
 
 
-def parse(text):
-    """Turn a widget's text into a dictionary."""
-    fields = {}
-    for line in text.splitlines():
-        name, found, value = line.partition(":")
-        if not found:
-            raise ParseError(line)
-        fields[name.strip()] = value.strip()
-    return fields
+def find(key):
+    """A library by its key, as a dictionary."""
+    with open("catalog.txt") as catalog:
+        for line in catalog:
+            name, _, title = line.partition(" ")
+            if name == key:
+                return {"key": key, "title": title.strip()}
+
+    raise LibraryNotFound(key)
 '''
-PARSER_AFTER = '''\
-"""Read widgets from their text form."""
+LOOKUP_AFTER = '''\
+"""Find content libraries."""
 
 from .cache import remembered
-from .errors import ParseError
+from .errors import LibraryNotFound
 
 
 @remembered
-def parse(text):
-    """Turn a widget's text into a dictionary."""
-    fields = {}
-    for line in text.splitlines():
-        name, found, value = line.partition(":")
-        if not found:
-            raise ParseError(line)
-        fields[name.strip()] = value.strip()
-    return fields
+def find(key):
+    """A library by its key, as a dictionary."""
+    with open("catalog.txt") as catalog:
+        for line in catalog:
+            name, _, title = line.partition(" ")
+            if name == key:
+                return {"key": key, "title": title.strip()}
+
+    raise LibraryNotFound(key)
 '''
 CACHE_FIRST = '''\
-"""Remember what has been parsed."""
+"""Remember what has been looked up."""
 
 _seen = {}
 
 
-def remembered(parse):
-    def parse_once(text):
-        if text not in _seen:
-            _seen[text] = parse(text)
-        return _seen[text]
+def remembered(find):
+    def find_once(key):
+        if key not in _seen:
+            _seen[key] = find(key)
+        return _seen[key]
 
-    return parse_once
+    return find_once
 '''
 CACHE = '''\
-"""Remember what has been parsed."""
+"""Remember what has been looked up."""
 
 from collections import OrderedDict
 
@@ -68,39 +68,39 @@ MOST = 500
 _seen = OrderedDict()
 
 
-def remembered(parse):
-    def parse_once(text):
-        if text in _seen:
-            _seen.move_to_end(text)
+def remembered(find):
+    def find_once(key):
+        if key in _seen:
+            _seen.move_to_end(key)
         else:
-            _seen[text] = parse(text)
+            _seen[key] = find(key)
             if len(_seen) > MOST:
                 _seen.popitem(last=False)
-        return dict(_seen[text])
+        return dict(_seen[key])
 
-    return parse_once
+    return find_once
 '''
 TESTS = '''\
-from widgets import cache
-from widgets.parser import parse
+from libraries import cache
+from libraries.lookup import find
 
 
-def test_a_widget_is_parsed_once():
-    first = parse("size: 3")
-    assert parse("size: 3") == first and len(cache._seen) == 1
+def test_a_library_is_looked_up_once():
+    first = find("lib:math")
+    assert find("lib:math") == first and len(cache._seen) == 1
 
 
 def test_a_caller_cannot_change_what_is_remembered():
-    parse("size: 4")["size"] = "9"
-    assert parse("size: 4") == {"size": "4"}
+    find("lib:art")["title"] = "Mine"
+    assert find("lib:art")["title"] == "Art"
 '''
 # A removed line that began "-- " prints as the name of a file does, and so does an added one that began "++ ".
-SCHEMA = "-- widgets, one to a row\nCREATE TABLE widgets (id INTEGER, body TEXT);\n"
-SCHEMA_AFTER = "CREATE TABLE widgets (id INTEGER, body TEXT);\n++ not SQL either, but it begins as the name of a file does\n"
+SCHEMA = "-- libraries, one to a row\nCREATE TABLE libraries (id INTEGER, body TEXT);\n"
+SCHEMA_AFTER = "CREATE TABLE libraries (id INTEGER, body TEXT);\n++ not SQL either, but it begins as the name of a file does\n"
 
 TALK = {
-    "title": "perf: remember parsed widgets",
-    "body": "Parsing the same widget again and again is most of the time a page takes. This remembers the last 500.",
+    "title": "feat: add a cache for content libraries",
+    "body": "Adds a small cache in front of the library lookups. A page looks the same library up again and again, which is most of the time it takes.",
     "author": {"login": "alice"},
     "comments": {"nodes": [
         {"author": {"__typename": "User", "login": "alice"}, "createdAt": "2030-01-01T09:00:00Z", "body": "The page is four times as fast."},
@@ -111,10 +111,10 @@ TALK = {
          "body": "One worry, inline."},
     ]},
     "reviewThreads": {"nodes": [
-        {"path": "widgets/cache.py", "line": None, "originalLine": 3, "isResolved": False, "comments": {"nodes": [
+        {"path": "libraries/cache.py", "line": None, "originalLine": 3, "isResolved": False, "comments": {"nodes": [
             {"author": {"__typename": "Bot", "login": "lint"}, "body": "Missing docstring.", "url": "https://github.com/acme/widgets/pull/7#discussion_r1"},
         ]}},
-        {"path": "widgets/cache.py", "line": 6, "originalLine": 3, "isResolved": True, "comments": {"nodes": [
+        {"path": "libraries/cache.py", "line": 6, "originalLine": 3, "isResolved": True, "comments": {"nodes": [
             {"author": {"__typename": "User", "login": "me"}, "body": "This grows forever. Can it have a limit?",
              "url": "https://github.com/acme/widgets/pull/7#discussion_r2"},
             {"author": {"__typename": "User", "login": "alice"}, "body": "Yes: 500, and the oldest goes first.",
@@ -124,26 +124,26 @@ TALK = {
 }
 
 OUTLINE = {
-    "summary": "Pages parse the same widgets many times over. This remembers the 500 parsed last, so that each is parsed once.",
+    "summary": "Finding a library reads the whole catalog, and a page looks the same few up many times. This remembers the 500 used last, so that each is looked up once.",
     "map": {
-        "groups": [{"id": "callers", "label": "What asks"}, {"id": "parsing", "label": "Parsing"}],
+        "groups": [{"id": "callers", "label": "What asks"}, {"id": "finding", "label": "Finding libraries"}],
         "nodes": [
-            {"id": "page", "group": "callers", "label": "A page", "note": "Asks for its widgets", "stop": 1},
-            {"id": "parse", "group": "parsing", "label": "parse", "note": "Now wrapped, otherwise as it was", "stop": 1},
-            {"id": "cache", "group": "parsing", "label": "remembered", "note": "Keeps the last 500", "stop": 2},
+            {"id": "page", "group": "callers", "label": "A page", "note": "Asks for its libraries", "stop": 1},
+            {"id": "find", "group": "finding", "label": "find", "note": "Now wrapped, otherwise as it was", "stop": 1},
+            {"id": "cache", "group": "finding", "label": "remembered", "note": "Keeps the last 500", "stop": 2},
         ],
         "edges": [
-            {"from": "page", "to": "parse", "label": "a widget's text"},
-            {"from": "parse", "to": "cache", "label": "every call goes through it"},
+            {"from": "page", "to": "find", "label": "a library's key"},
+            {"from": "find", "to": "cache", "label": "every call goes through it"},
         ],
     },
     "order_why": "It starts where callers come in, and then follows a call into the new code.",
     "stops": [
-        {"n": 1, "title": "Parsing goes through a cache", "why_here": "It is the one line that turns the rest on.", "tag": "", "covers": [
-            {"path": "widgets/parser.py", "side": "new", "start": 1, "end": 8},
+        {"n": 1, "title": "Every lookup goes through a cache", "why_here": "It is the one line that turns the rest on.", "tag": "", "covers": [
+            {"path": "libraries/lookup.py", "side": "new", "start": 1, "end": 8},
         ]},
         {"n": 2, "title": "What the cache keeps, and for how long", "why_here": "This is the new code.", "tag": "Hardest part", "covers": [
-            {"path": "widgets/cache.py", "side": "new", "start": 1, "end": 19},
+            {"path": "libraries/cache.py", "side": "new", "start": 1, "end": 19},
             {"path": "tests/test_cache.py", "side": "new", "start": 1, "end": 12},
         ]},
     ],
@@ -155,34 +155,34 @@ OUTLINE = {
 STOPS = {
     1: {
         "n": 1,
-        "explain": "`parse` is wrapped by `remembered`, and nothing else in it changes.\n\nEvery caller gets the cache without asking.",
-        "sources": [{"kind": "code", "ref": "widgets/parser.py:7"}, {"kind": "description", "ref": ""}],
-        "places": [{"path": "widgets/parser.py", "side": "new", "start": 3, "end": 9, "note": "The decorator is the whole change here."}],
-        "whys": [{"question": "Why wrap `parse` and not have callers ask the cache?", "place": 0,
+        "explain": "`find` is wrapped by `remembered`, and nothing else in it changes.\n\nEvery caller gets the cache without asking.",
+        "sources": [{"kind": "code", "ref": "libraries/lookup.py:7"}, {"kind": "description", "ref": ""}],
+        "places": [{"path": "libraries/lookup.py", "side": "new", "start": 3, "end": 9, "note": "The decorator is the whole change here."}],
+        "whys": [{"question": "Why wrap `find` and not have callers ask the cache?", "place": 0,
                   "answer": "Nobody says. It keeps every caller as it was.", "sources": [{"kind": "inference", "ref": ""}]}],
         "diagram": None,
         "ask_author": [],
     },
     2: {
         "n": 2,
-        "explain": "The cache is an ordered dictionary, by the widget's text. Using an entry moves it to the end, so the first is the "
+        "explain": "The cache is an ordered dictionary, by the library's key. Using an entry moves it to the end, so the first is the "
                    "one unused for longest.",
         "sources": [{"kind": "commit", "ref": "SECOND"}],
         "places": [
-            {"path": "widgets/cache.py", "side": "new", "start": 9, "end": 17, "note": "A hit, a miss, and the limit."},
-            {"path": "widgets/errors.py", "side": "new", "start": 1, "end": 2, "note": "Existing code: a widget that does not parse raises this."},
+            {"path": "libraries/cache.py", "side": "new", "start": 9, "end": 17, "note": "A hit, a miss, and the limit."},
+            {"path": "libraries/errors.py", "side": "new", "start": 1, "end": 2, "note": "Existing code: a key with no library raises this."},
         ],
         "whys": [
             {"question": "Why is there a limit?", "answer": "The first version had none. The reviewer pointed out that it grew forever.",
              "place": 0, "sources": [{"kind": "thread", "ref": "1"}, {"kind": "commit", "ref": "SECOND"}]},
-            {"question": "Why return a copy?", "answer": "A caller that changed its widget would otherwise change everyone's.",
+            {"question": "Why return a copy?", "answer": "A caller that changed its library would otherwise change everyone's.",
              "place": 0, "sources": [{"kind": "code", "ref": "tests/test_cache.py:10-12"}]},
         ],
         "diagram": {"title": "What a second call finds", "rows": [
-            {"label": "The first version", "steps": ["A page parses 600 widgets", "All 600 are kept", "Memory grows without end"], "end": "bad"},
-            {"label": "Now", "steps": ["A page parses 600 widgets", "The oldest 100 go", "The last 500 are kept"], "end": "good"},
+            {"label": "The first version", "steps": ["Pages look 600 libraries up", "All 600 are kept", "Memory grows without end"], "end": "bad"},
+            {"label": "Now", "steps": ["Pages look 600 libraries up", "The oldest 100 go", "The last 500 are kept"], "end": "good"},
         ]},
-        "ask_author": [{"text": "A widget that fails to parse is not remembered, so it is parsed, and fails, every time. Is that meant?", "place": 1}],
+        "ask_author": [{"text": "A key with no library is not remembered, so the whole catalog is read for it every time. Is that meant?", "place": 1}],
     },
 }
 
@@ -205,16 +205,16 @@ def make_tree(tree: Path) -> Path:
 
     tree.mkdir(parents=True, exist_ok=True)
     git(tree, "init", "--quiet", "--initial-branch=main")
-    write(widgets__parser_dot_py=PARSER, widgets__errors_dot_py="class ParseError(Exception):\n    pass\n", uv_dot_lock="version = 1\n",
+    write(libraries__lookup_dot_py=LOOKUP, libraries__errors_dot_py="class LibraryNotFound(Exception):\n    pass\n", uv_dot_lock="version = 1\n",
           schema_dot_sql=SCHEMA)
     git(tree, "add", ".")
     git(tree, "commit", "--quiet", "-m", "Start")
     git(tree, "update-ref", "refs/remotes/origin/main", "HEAD")
     git(tree, "checkout", "--quiet", "-b", "pr-7")
-    write(widgets__parser_dot_py=PARSER_AFTER, widgets__cache_dot_py=CACHE_FIRST, uv_dot_lock="version = 2\n", schema_dot_sql=SCHEMA_AFTER)
+    write(libraries__lookup_dot_py=LOOKUP_AFTER, libraries__cache_dot_py=CACHE_FIRST, uv_dot_lock="version = 2\n", schema_dot_sql=SCHEMA_AFTER)
     git(tree, "add", ".")
-    git(tree, "commit", "--quiet", "-m", "perf: remember parsed widgets")
-    write(widgets__cache_dot_py=CACHE, tests__test_cache_dot_py=TESTS)
+    git(tree, "commit", "--quiet", "-m", "feat: add a cache for content libraries")
+    write(libraries__cache_dot_py=CACHE, tests__test_cache_dot_py=TESTS)
     git(tree, "add", ".")
     git(tree, "commit", "--quiet", "-m", "fix: keep only the last 500")
     return tree

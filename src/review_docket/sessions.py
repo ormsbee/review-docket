@@ -874,6 +874,17 @@ class SessionManager:
         except (OSError, ValueError, KeyError):
             return tour.Draft()                # its folder has gone, or is not one of this version's
 
+    def tour_so_far(self, session: Session) -> dict | None:
+        """A tour that is being made, in the form a finished one is kept in. None until its outline is written."""
+        draft = self.tour_draft(session)
+        if draft.outline is None:
+            return None
+        return tour.as_kept({"session": session.id}, self._working[session.id].change, draft)
+
+    def tour_stamp(self, session: Session) -> str:
+        """Changes whenever Claude writes more of a tour."""
+        return tour.Working(Path(session.cwd)).stamp() if session.cwd else ""
+
     def tours_of(self, pr_id: str) -> list[Session]:
         """The sessions that made a tour of a pull request, or are making one, newest first."""
         return [session for session in self.store.for_pr(pr_id) if session.profile == TOUR]
@@ -912,12 +923,11 @@ class SessionManager:
         folder = tour.tour_folder(self.config, session.repo, session.number, sensitive=session.is_sensitive)
         before = tour.kept_tour(folder)
         if draft.complete or before is None or before.get("session") == session.id or not before.get("complete"):
-            change = tour.Change.load(self._working[session.id].change_path)
             tour.keep(folder, {
                 "session": session.id, "repo": session.repo, "number": session.number, "made_at": self._now(),
                 "model": session.resolved_model or session.model, "effort": session.effort, "cost": cost,
                 "complete": draft.complete, "state": state,
-            }, change, draft)
+            }, self._working[session.id].change, draft)
         return True
 
     # ........................................................ getting ready

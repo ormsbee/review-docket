@@ -104,6 +104,7 @@ box.
 | `g` | Show its GitHub page |
 | `c` | Show its Claude review, or the ways to start one |
 | `d` | Show its details |
+| `t` | Show the guided tour of it, or the way to have Claude make one |
 | `n` | Show your notes on it |
 | `e` | Open its checkout in your editor |
 | `p` | Pin it to the top of its lane, or unpin it |

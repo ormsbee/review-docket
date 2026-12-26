@@ -60,7 +60,7 @@ def serve(home: Path, port: int) -> int:
         base_dir=home,
     )
     if not config.cache_db_path.exists():
-        seed(config)
+        seed(config, head=seed_tour(config, home / "tour"))
     print(f"Demo data in {home}")
     return cli.run_serve(config, port=port, background_sync=False, usage=demo_usage(config))
 
@@ -107,7 +107,29 @@ def demo_figures(*, claimed: bool) -> dict:
     }
 
 
-def seed(config, now: datetime | None = None) -> None:
+def seed_tour(config, folder: Path) -> str:
+    """Keep a tour of the first pull request, as though Claude had made one two hours ago, with one of its stops read.
+    Says which commit it is of."""
+    from review_docket import tour
+
+    from .tour_case import as_written, make_tree, talk, write_tour
+
+    tree = make_tree(folder / "checkout")
+    working = tour.Working(folder / "work")
+    change = working.prepare(tree, "main", talk())
+    write_tour(working.written, *as_written(tree))
+    draft = working.read(tree)
+    kept = tour.tour_folder(config, CORE, 101, sensitive=False)
+    tour.keep(kept, {
+        "session": "00000000-0000-4000-8000-000000000101", "repo": CORE, "number": 101, "complete": True, "state": "finished",
+        "made_at": (datetime.now(timezone.utc) - timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "model": "claude-opus-5-6", "effort": "high", "cost": 1.12,
+    }, change, draft)
+    tour.set_marks(kept, "00000000-0000-4000-8000-000000000101", mark=draft.outline["stops"][0]["mark"])
+    return change.head
+
+
+def seed(config, now: datetime | None = None, *, head: str = "sha-101") -> None:
     """Fill the demo's cache with a sync of made-up pull requests, one or more in each lane.
 
     Recently finished takes two: a sync while three of them are open on the list, and another once two have merged and
@@ -127,7 +149,7 @@ def seed(config, now: datetime | None = None) -> None:
     me = {"__typename": "User", "login": "me"}
     github = FakeGitHub(viewer="me")
     github.add_pr(
-        pr_node("D1", CORE, 101, title="feat: add a cache for content libraries", author={"login": "alice"},
+        pr_node("D1", CORE, 101, title="feat: add a cache for content libraries", author={"login": "alice"}, headRefOid=head,
                 createdAt=ago(1), updatedAt=ago(1), reviewRequests={"nodes": [{"requestedReviewer": me}]},
                 body="Adds a small cache in front of the library lookups.\n\nCloses #90."),
         "review-requested:@me",

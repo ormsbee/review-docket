@@ -166,10 +166,10 @@ repository or epic is taken off in the configuration file, not here.
 
 A pull request with a Claude session in hand counts as begun: it moves from Not started
 (or Stalled) to Your turn, and stays there for as long as the session has been touched
-within `stalled_after_days`. A session in hand is a review started here, a session of
-yours that GitHub names: in one of your reviews, or in the description of a pull request
-you opened (see [Sessions found on GitHub](claude.md#sessions-found-on-github)), a
-session you connected to it yourself (see
+within `stalled_after_days`. A session in hand is a review started here, a guided tour made
+here (see [Guided tours](tours.md)), a session of yours that GitHub names: in one of your
+reviews, or in the description of a pull request you opened (see [Sessions found on
+GitHub](claude.md#sessions-found-on-github)), a session you connected to it yourself (see
 [Connecting a session you have](claude.md#connecting-a-session-you-have)), or one
 `review-docket match` matched to it as a review. One it matched as work on the pull
 request, such as the session that opened it, is not a review in hand, and leaves the lane
@@ -177,6 +177,7 @@ as it was (see [Matching the sessions you have](claude.md#matching-the-sessions-
 A row that a session moves says what its session is doing ("Claude finished a first pass
 10m ago"), except when the session is the one your own pull request's description names.
 That row keeps the status the rules give it, such as "Your draft. It is not in review yet."
+A tour or a review that failed, or that you stopped, moves nothing.
 When Claude's reading has already moved your own pull request out of Not started, because
 you asked someone in a comment to look at it, the session leaves it in Their turn.
 

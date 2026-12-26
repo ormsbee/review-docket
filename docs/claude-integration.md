@@ -22,6 +22,14 @@ figures, which are in `usage.py`.
   --system-prompt ... --model haiku --output-format stream-json --verbose
   --no-session-persistence --tools ""`, with a one-word prompt on standard input. Checked
   against 2.1.351.
+- **Make a tour**: `claude -p --session-id <uuid> --name ... --model ... --effort ...
+  --permission-mode dontAsk --restricted --safe-mode --strict-mcp-config --settings
+  '{"permissions": {"additionalDirectories": ["<checkout>"]}}' --tools Read,Grep,Glob,Write
+  --allowedTools Read Grep Glob "Edit(tour/**)"` runs in a folder made for it under
+  `data_dir/tours/`. Checked against 2.1.358: it can read that folder and the checkout, and
+  nothing else, and write only under `tour/`. A correction is the same command with
+  `--resume <uuid>` in place of the ID and name. The `total_cost_usd` of a resumed run
+  includes the runs before it.
 - **Post the review**: when a first pass ends, the app reads the file it wrote and posts it
   through GitHub's GraphQL API, signed in as the GitHub command-line tool is:
   `addPullRequestReview` with no `event`, which is what leaves a review pending, and then

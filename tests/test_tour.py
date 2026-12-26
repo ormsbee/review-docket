@@ -33,12 +33,12 @@ def checker(tree):
 
 def test_the_diff_is_read_with_its_line_numbers(tree):
     change = read_change(tree, "main")
-    assert list(change.files) == ["schema.sql", "tests/test_cache.py", "uv.lock", "widgets/cache.py", "widgets/parser.py"]
-    parser = change.files["widgets/parser.py"]
-    assert [(old, new, text) for kind, old, new, text in parser.rows if kind == "+"] == [
+    assert list(change.files) == ["libraries/cache.py", "libraries/lookup.py", "schema.sql", "tests/test_cache.py", "uv.lock"]
+    lookup = change.files["libraries/lookup.py"]
+    assert [(old, new, text) for kind, old, new, text in lookup.rows if kind == "+"] == [
         (None, 3, "from .cache import remembered"), (None, 7, "@remembered"),
     ]
-    assert (" ", 6, 8, "def parse(text):") in parser.rows
+    assert (" ", 6, 8, "def find(key):") in lookup.rows
     assert change.head == git(tree, "rev-parse", "HEAD") and change.base == git(tree, "rev-parse", "origin/main")
     assert len(change.commits) == 2 and git(tree, "rev-parse", "HEAD").startswith(change.commits[-1])
 
@@ -47,7 +47,7 @@ def test_a_line_that_looks_like_a_files_name_is_a_line(tree):
     """A removed line that began "-- " prints as "--- ", and an added one that began "++ " as "+++ "."""
     schema = read_change(tree, "main").files["schema.sql"]
     assert [row for row in schema.rows if row[0] in "+-"] == [
-        ("-", 1, None, "-- widgets, one to a row"), ("+", None, 2, "++ not SQL either, but it begins as the name of a file does"),
+        ("-", 1, None, "-- libraries, one to a row"), ("+", None, 2, "++ not SQL either, but it begins as the name of a file does"),
     ]
 
 
@@ -63,14 +63,14 @@ def test_files_that_tools_write_are_no_part_of_a_tour(tree):
 
 
 def test_a_renamed_file_keeps_its_old_name_for_its_old_lines(tree):
-    git(tree, "mv", "widgets/errors.py", "widgets/problems.py")
-    (tree / "widgets" / "problems.py").write_text("class ParseError(Exception):\n    \"\"\"It did not parse.\"\"\"\n")
+    git(tree, "mv", "libraries/errors.py", "libraries/problems.py")
+    (tree / "libraries" / "problems.py").write_text("class LibraryNotFound(Exception):\n    \"\"\"There is none.\"\"\"\n")
     git(tree, "commit", "--quiet", "-am", "Rename the errors")
     change = read_change(tree, "main")
-    assert change.files["widgets/problems.py"].old_path == "widgets/errors.py" and "widgets/errors.py" not in change.files
-    assert "=== widgets/problems.py  (was widgets/errors.py)  +1 -1" in tour.numbered(change)
+    assert change.files["libraries/problems.py"].old_path == "libraries/errors.py" and "libraries/errors.py" not in change.files
+    assert "=== libraries/problems.py  (was libraries/errors.py)  +1 -1" in tour.numbered(change)
     checker = Checker(tree, change)
-    assert checker.file("widgets/problems.py", "old")[1] == "    pass" and checker.file("widgets/problems.py")[1] != "    pass"
+    assert checker.file("libraries/problems.py", "old")[1] == "    pass" and checker.file("libraries/problems.py")[1] != "    pass"
 
 
 def test_names_with_spaces_and_files_without_a_last_line_break():
@@ -103,7 +103,7 @@ def test_a_change_survives_being_written_down(tree, tmp_path):
 
 def test_claude_is_given_the_diff_the_commits_and_what_people_said(working):
     material = working.folder / "material"
-    assert "=== widgets/cache.py  +19 -0" in (material / "diff.txt").read_text()
+    assert "=== libraries/cache.py  +19 -0" in (material / "diff.txt").read_text()
     assert "\n            7 + @remembered\n" in (material / "diff.txt").read_text()
     patches = sorted(path.name for path in (material / "commits").iterdir())
     assert len(patches) == 2 and patches[0].startswith("001-") and patches[1].startswith("002-")
@@ -111,7 +111,7 @@ def test_claude_is_given_the_diff_the_commits_and_what_people_said(working):
     said = (material / "conversation.md").read_text()
     assert "@alice, 2030-01-01:\nThe page is four times as fast." in said
     assert "@me reviewed (changes requested), 2030-01-01:\nOne worry, inline." in said
-    assert "## Thread 1: widgets/cache.py line 6 (resolved)" in said and "This grows forever" in said
+    assert "## Thread 1: libraries/cache.py line 6 (resolved)" in said and "This grows forever" in said
     assert "All checks passed" not in said and "Missing docstring" not in said          # what bots said
     # Kept beside the folder Claude runs in, where it does not look.
     assert working.change_path.exists() and working.folder not in working.change_path.parents
@@ -133,8 +133,8 @@ def test_a_good_tour_has_nothing_wrong_with_it(working, tree):
     draft = working.read(tree)
     assert draft.problems == {} and draft.complete and working.to_repair(draft) == ""
     first, second = draft.outline["stops"]
-    assert (first["added"], first["removed"], first["files"]) == (2, 0, ["parser.py"])
-    assert (second["added"], second["files"]) == (31, ["test_cache.py", "cache.py"])
+    assert (first["added"], first["removed"], first["files"]) == (2, 0, ["lookup.py"])
+    assert (second["added"], second["files"]) == (31, ["cache.py", "test_cache.py"])
     assert draft.outline["missed"] == [] and draft.outline["generated"] == ["uv.lock"]
     assert draft.outline["left_out"] == [
         {"path": "schema.sql", "count": 1, "reason": "a comment"}, {"path": "schema.sql", "count": 1, "reason": "a comment"},
@@ -148,7 +148,7 @@ def test_the_code_a_stop_shows_comes_from_git(working, tree):
     assert [row[3] for row in shown[0]["rows"]] == CACHE.split("\n")[8:17]
     assert {row[0] for row in shown[0]["rows"]} == {"+"}
     # Existing code, which the diff does not show.
-    assert shown[1]["rows"] == [[" ", None, 1, "class ParseError(Exception):"], [" ", None, 2, "    pass"]]
+    assert shown[1]["rows"] == [[" ", None, 1, "class LibraryNotFound(Exception):"], [" ", None, 2, "    pass"]]
 
 
 def test_a_place_the_diff_shows_has_the_removed_lines_among_its_own(checker):
@@ -160,7 +160,7 @@ def test_a_place_the_diff_shows_has_the_removed_lines_among_its_own(checker):
 
 
 def test_a_place_partly_outside_the_diff_marks_what_was_added(tree, checker):
-    raw = {"explain": "x", "places": [{"path": "widgets/parser.py", "side": "new", "start": 6, "end": 14, "note": ""}]}
+    raw = {"explain": "x", "places": [{"path": "libraries/lookup.py", "side": "new", "start": 6, "end": 14, "note": ""}]}
     rows = checker.stop(raw, 1)[0]["places"][0]["rows"]
     assert [row[0] for row in rows] == [" ", "+", *" " * 7] and [row[2] for row in rows] == list(range(6, 15))
 
@@ -181,7 +181,7 @@ def test_changed_lines_in_no_stop_are_found(checker, tree):
 
 def test_a_line_that_two_stops_cover_counts_in_the_first(checker, tree):
     outline, _ = as_written(tree)
-    outline["stops"][1]["covers"].append({"path": "widgets/parser.py", "side": "new", "start": 1, "end": 20})
+    outline["stops"][1]["covers"].append({"path": "libraries/lookup.py", "side": "new", "start": 1, "end": 20})
     found, problems = checker.outline(outline)
     assert [stop["added"] for stop in found["stops"]] == [2, 31] and problems == []
 
@@ -189,14 +189,14 @@ def test_a_line_that_two_stops_cover_counts_in_the_first(checker, tree):
 @pytest.mark.parametrize("change, said", [
     ({"sources": [{"kind": "commit", "ref": "deadbeef"}]}, "a source that does not exist"),
     ({"sources": [{"kind": "thread", "ref": "2"}]}, "a source that does not exist"),
-    ({"sources": [{"kind": "comment", "ref": "widgets/cache.py:900"}]}, "a source that does not exist"),
+    ({"sources": [{"kind": "comment", "ref": "libraries/cache.py:900"}]}, "a source that does not exist"),
     ({"sources": [{"kind": "code", "ref": "../../etc/passwd:1"}]}, "a source that does not exist"),
     ({"sources": [{"kind": "rumor", "ref": ""}]}, "a source that does not exist"),
-    ({"places": [{"path": "widgets/cache.py", "start": 1, "end": 900}]}, "lines that do not exist"),
+    ({"places": [{"path": "libraries/cache.py", "start": 1, "end": 900}]}, "lines that do not exist"),
     ({"places": [{"path": "nowhere.py", "start": 1, "end": 2}]}, "lines that do not exist"),
     ({"places": [{"path": "/etc/passwd", "start": 1, "end": 1}]}, "lines that do not exist"),
-    ({"places": [{"path": "widgets", "start": 1, "end": 1}]}, "lines that do not exist"),
-    ({"places": [{"path": "widgets/cache.py", "start": 9, "end": 3}]}, "lines that do not exist"),
+    ({"places": [{"path": "libraries", "start": 1, "end": 1}]}, "lines that do not exist"),
+    ({"places": [{"path": "libraries/cache.py", "start": 9, "end": 3}]}, "lines that do not exist"),
     ({"places": []}, "it shows no lines"),
     ({"whys": [{"question": "Why?", "answer": "So.", "place": 5}]}, 'names a "place" the stop does not have'),
     ({"ask_author": [{"text": "Is it?", "place": True}]}, 'names a "place" the stop does not have'),
@@ -288,7 +288,7 @@ def test_a_tour_is_kept_with_the_lines_it_shows(working, tree, tmp_path):
     saved = kept(working, tree, tmp_path / "pr-7-tour")
     found = tour.kept_tour(tmp_path / "pr-7-tour")
     assert found == json.loads(json.dumps(saved)) and found["session"] == "s1" and found["head"] == git(tree, "rev-parse", "HEAD")
-    assert found["stops"][1]["places"][0]["rows"][0][3] == "def remembered(parse):"
+    assert found["stops"][1]["places"][0]["rows"][0][3] == "def remembered(find):"
 
 
 @pytest.mark.parametrize("held", ["", "[]", "{}", '{"version": 99}', '{"version": 1, "stops": [], "outline": {"stops": [1]}, "session": "x"}'])

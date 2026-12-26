@@ -153,7 +153,10 @@ in a narrow list) words that say what the session is doing:
 | Idle | The session is there to carry on, nothing is going on in it, and there is nothing new to look at: you have looked at what Claude last finished, it is a blank session, it is a session of yours from elsewhere, or you said one that read Stuck? was not. Point at **Claude** to see which. |
 | Stopped, Failed | Nothing is waiting. Click **Claude** on a failed one for why. |
 
-Review ready, Input needed, and Finished are in your theme's highlight color, and so is the
+A session that makes a [guided tour](tours.md) says **Making a tour**, then **Tour ready**, and
+its row's button is **Tour**, which opens the pull request's Tour tab.
+
+Review ready, Tour ready, Input needed, and Finished are in your theme's highlight color, and so is the
 outline of the **Claude** button beside them. They count toward "ready for you" over the list.
 When a pull request has several sessions, the row shows one that is in motion first, then one
 that is waiting on you or that you have not looked at, then the newest.
@@ -166,7 +169,7 @@ what all the pull request's sessions have cost together: "$3.20" as Claude Code 
 tell from GitHub or the details when to switch. A mark before the tab's name pulses while Claude
 is at work (Checking out, Reviewing, Working). It is a dot in the row's highlight color for
 Review ready, Input needed, and Finished, an amber ring for Stuck?, and a red dot for Failed. Idle
-and Stopped have none. While you can see the Claude panel, it does not pulse, since the terminal
+and Stopped have none. A session that makes a tour marks the Tour tab instead. While you can see the Claude panel, it does not pulse, since the terminal
 shows Claude at work. Point at the tab for the row's words. The tab hears of a change within a
 few seconds while a session is at work, and within 15 seconds otherwise.
 

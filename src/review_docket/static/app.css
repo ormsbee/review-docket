@@ -1130,6 +1130,155 @@ a.history-title:hover { text-decoration: underline; }
 .local-note { color: var(--iris); }
 .local-session.on-branch { box-shadow: inset 3px 0 0 var(--iris); padding-left: 0.75rem; }
 
+/* ---------------------------------------------------------------- tour */
+
+/* A guided tour of a pull request, or the way to make one. Its words are held to a width that reads well, and its code
+   has all the room there is. */
+.tour-page, .tour-progress { max-width: 72rem; margin: 0 auto; padding: 0 1.4rem; }
+.tour-page { padding-top: 1.2rem; padding-bottom: 3.5rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
+.tour-page[hidden] { display: none; }
+.tour-page h1, .tour-none h1 { font-size: 1.5rem; line-height: 1.25; font-weight: 720; letter-spacing: -0.015em; margin-top: 0.2rem; overflow-wrap: anywhere; }
+.tour-page h2, .tour-none h2 { font-size: 1.1rem; font-weight: 700; margin-bottom: 0.5rem; }
+.tour-page .ref { color: var(--ink-2); }
+.tour-page .tag { font-size: 0.85rem; font-weight: 400; letter-spacing: 0; vertical-align: 0.15em; }
+.tour-page .tour-hard { color: var(--amber); border-color: currentColor; }
+.tour-prose, .tour-order { max-width: 72ch; }
+.tour-prose, .tour-why, .tour-ask { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.6rem; }
+.tour-prose h2 { margin-bottom: 0; }
+.tour-prose p, .tour-why p, .tour-ask p { overflow-wrap: anywhere; }
+.tour-order { color: var(--ink-2); margin-bottom: 0.6rem; }
+.tour-note { max-width: 72ch; color: var(--amber); overflow-wrap: anywhere; }
+.tour-none { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.1rem; }
+.tour-none p { max-width: 72ch; }
+.tour-make { margin-top: 0.9rem; }
+
+/* Which stop you are at, and the ways to the others. It stays at the top as a stop scrolls. */
+.tour-bar {
+  position: sticky; top: var(--bar); z-index: 4;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem 0.7rem;
+  min-height: var(--bar); padding: 6px 1.4rem;
+  background: var(--paper); border-bottom: 1px solid var(--rule);
+}
+.in-desktop .tour-bar { top: 0; }
+.tour-bar > .quiet { margin-left: -0.6rem; }
+.tour-steps { flex: 1 1 auto; display: flex; justify-content: center; flex-wrap: wrap; gap: 0.15rem; }
+.tour-step { border: 0; background: none; padding: 0.15rem; }
+/* A stop's number in a circle: hollow until you have read it, then a tick; filled where you are. */
+.tour-step > span, .tour-n {
+  display: inline-grid; place-items: center; flex: none; width: 1.7rem; height: 1.7rem;
+  border: 1.5px solid var(--ink-3); border-radius: 50%; color: var(--ink-2); font-size: 0.9rem; font-weight: 700; line-height: 1;
+}
+.tour-step:hover > span { border-color: var(--ink); color: var(--ink); }
+.is-read > span:first-child, .is-read > .tour-n { border-color: var(--green); color: var(--green); }
+.tour-step.is-read > span, .tour-stop.is-read > .tour-n > span, .tour-node.is-read > .tour-n > span { font-size: 0; }
+.tour-step.is-read > span::before, .tour-stop.is-read > .tour-n::before, .tour-node.is-read > .tour-n::before { content: "✓"; font-size: 0.95rem; }
+.tour-step.is-coming > span { border-style: dotted; color: var(--ink-3); }
+.tour-step[aria-current] > span { background: var(--iris); border-color: var(--iris); border-style: solid; color: var(--paper); }
+.tour-at { display: none; color: var(--ink-2); font-weight: 600; }
+.tour-turn { display: flex; gap: 0.4rem; }
+.tour-bar button[disabled] { cursor: default; }
+.tour-questions .count { display: inline-block; min-width: 1.35em; padding: 0 0.3em; border-radius: 1em; background: var(--rule); color: var(--ink); font-size: 0.86rem; text-align: center; }
+.tour-questions.has-none .count { background: none; color: var(--ink-3); }
+.tour-questions[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); }
+
+.tour-progress { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 0.8rem; padding-top: 0.8rem; }
+.tour-none .tour-progress { padding: 0; margin: 0; }
+.tour-progress p { flex: 1 1 18rem; }
+.tour-pulse { width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--iris); animation: tour-pulse 1.6s ease-in-out infinite; }
+@keyframes tour-pulse { 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .tour-pulse { animation: none; } }
+
+/* The stops, in the order to read them. */
+.tour-stops { border-bottom: 1px solid var(--rule); }
+.tour-stop {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.8rem; align-items: start; width: 100%;
+  padding: 0.6rem 0.5rem; border: 0; border-top: 1px solid var(--rule); border-radius: 0; background: none; text-align: left;
+}
+.tour-stop:hover { background: var(--surface); }
+.tour-what b { font-weight: 650; }
+.tour-why-here { display: block; color: var(--ink-2); }
+.tour-size { color: var(--ink-3); font-size: 0.93rem; text-align: right; max-width: 18rem; overflow-wrap: anywhere; }
+
+/* Where an explanation comes from. */
+.tour-sources { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.4rem; color: var(--ink-3); font-size: 0.93rem; }
+.tour-sources a, .tour-sources span + span, .tour-sources a + span { border: 1px solid var(--rule); border-radius: 1em; padding: 0 0.6em; color: var(--ink-2); text-decoration: none; overflow-wrap: anywhere; }
+.tour-sources a:hover { border-color: var(--ink-3); color: var(--ink); }
+.tour-sources .is-ours { border: 1px dotted var(--ink-3); }
+
+/* Lines of code, with what to see in them above and why they are so below. */
+.tour-place, .tour-whole { border: 1px solid var(--rule); border-radius: 8px; overflow: clip; }
+.tour-place > header { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding: 0.45rem 0.9rem; background: var(--surface); border-bottom: 1px solid var(--rule); }
+.tour-path { font: 0.93rem/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+.tour-place > header a { flex: none; font-size: 0.93rem; }
+.tour-see { padding: 0.55rem 0.9rem; background: var(--surface); border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; }
+.tour-code { overflow-x: auto; font: 0.9rem/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; tab-size: 4; }
+.tour-code table { border-collapse: collapse; min-width: 100%; }
+.tour-code td { padding: 0; white-space: pre; }
+.tour-code td:nth-child(1) { width: 1%; padding: 0 0.8em 0 1em; color: var(--ink-3); text-align: right; user-select: none; }
+.tour-code td:nth-child(2) { width: 1%; padding-right: 0.7em; color: var(--ink-3); user-select: none; }
+.tour-code td:nth-child(3) { padding-right: 1em; }
+.tour-code .is-new { background: color-mix(in srgb, var(--green) 14%, transparent); }
+.tour-code .is-old { background: color-mix(in srgb, var(--red) 14%, transparent); }
+.tour-code .is-comment { color: var(--ink-2); }
+.tour-why, .tour-ask { padding: 0.75rem 0.9rem; background: var(--surface); }
+.tour-place > .tour-why, .tour-place > .tour-ask { border-top: 1px solid var(--rule); }
+.tour-why h3, .tour-ask h3 { margin: 0; font-size: 1rem; font-weight: 700; }
+.tour-why p, .tour-ask p { max-width: 90ch; }
+.tour-ask { box-shadow: inset 3px 0 0 var(--amber); }
+.tour:not([data-questions]) [data-ask] { display: none; }
+
+.tour-foot { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.6rem 1.2rem; }
+.tour-foot > .fine { flex: 1 1 20rem; }
+.tour-done { justify-content: flex-end; }
+.tour-again summary { cursor: pointer; }
+
+/* A few steps from left to right, the last colored by how it turns out. */
+.tour-diagram { display: grid; gap: 0.9rem; }
+.tour-diagram h2 { margin: 0; }
+.tour-flow p { margin-bottom: 0.3rem; color: var(--ink-2); }
+.tour-flow ol { display: flex; flex-wrap: wrap; gap: 0.7rem 1.9rem; }
+.tour-flow li {
+  position: relative; flex: 1 1 8.5rem; display: flex; align-items: center; min-height: 3.6rem;
+  padding: 0.5rem 0.8rem; border: 1px solid var(--ink-3); border-radius: 8px; background: var(--surface); line-height: 1.35;
+}
+.tour-flow li:not(:last-child)::after {
+  content: ""; position: absolute; left: calc(100% + 0.35rem); top: calc(50% - 5px); width: 1.2rem; height: 10px; background: var(--ink-3);
+  clip-path: polygon(0 40%, 60% 40%, 60% 0, 100% 50%, 60% 100%, 60% 60%, 0 60%);
+}
+.tour-flow .is-good { border-color: var(--green); color: var(--green); font-weight: 650; }
+.tour-flow .is-bad { border-color: var(--red); color: var(--red); font-weight: 650; }
+
+/* The map: drawn by the page's script where there is room, and otherwise a list of its arrows. */
+.tour-map { overflow-x: auto; }
+.is-drawn > .tour-arrows { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.tour-arrows { padding-left: 1.2rem; display: grid; gap: 0.25rem; color: var(--ink-2); }
+.tour-drawn { position: relative; margin: 0 auto; }
+.tour-drawn svg { position: absolute; inset: 0; overflow: visible; }
+.tour-line { fill: none; stroke: var(--ink-3); stroke-width: 1.5; }
+.tour-tip { fill: var(--ink-3); }
+.tour-drawn text { fill: var(--ink-2); font-size: 12.5px; paint-order: stroke; stroke: var(--paper); stroke-width: 5px; stroke-linejoin: round; }
+.tour-band { position: absolute; border: 1px solid var(--rule); border-radius: 10px; background: color-mix(in srgb, var(--surface) 60%, transparent); }
+.tour-band span { position: absolute; left: 0.8rem; top: 0.4rem; color: var(--ink-3); font-size: 0.93rem; font-weight: 600; }
+.tour-node {
+  position: absolute; display: flex; align-items: center; gap: 0.6rem; padding: 0.3rem 0.6rem;
+  border-color: var(--ink-3); border-radius: 8px; font-size: 0.93rem; line-height: 1.25; text-align: left;
+}
+.tour-node:hover { border-color: var(--ink); }
+.tour-node b { display: block; }
+.tour-node.is-next { border-color: var(--iris); background: var(--iris-wash); }
+
+@media (max-width: 40rem) {
+  .tour-steps { display: none; }
+  .tour-at { display: inline; flex: 1; text-align: center; }
+  .tour-size { display: none; }
+  .tour-stop { grid-template-columns: auto minmax(0, 1fr); }
+  .tour-page, .tour-progress { padding-left: 1rem; padding-right: 1rem; }
+  .tour-bar { padding-left: 1rem; padding-right: 1rem; }
+  .tour-flow ol { flex-direction: column; flex-wrap: nowrap; gap: 1.5rem; }
+  .tour-flow li { flex: none; min-height: 0; }
+  .tour-flow li:not(:last-child)::after { left: calc(50% - 0.6rem); top: calc(100% + 0.45rem); transform: rotate(90deg); }
+}
+
 /* ---------------------------------------------- a pull request's notes */
 
 /* Your own notes on a pull request, its Notes tab: a box that takes all the room the page has, with a line over it

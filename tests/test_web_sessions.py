@@ -28,8 +28,8 @@ def site(tmp_path):
     return _site(tmp_path)
 
 
-def _site(tmp_path, **settings):
-    world = World(tmp_path, **settings)
+def _site(tmp_path, world=None, **settings):
+    world = world or World(tmp_path, **settings)
     github = FakeGitHub()
     # Asked for the day before the fake world's own time, so that neither has been quiet long enough to stall.
     recent = {"createdAt": "2029-12-31T09:00:00Z", "updatedAt": "2029-12-31T09:00:00Z"}

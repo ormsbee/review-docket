@@ -373,7 +373,7 @@ def tab_order(window, panel: str = "github") -> list[str]:
     return [dock.property("panel") for dock in area.openedDockWidgets()]
 
 
-ALL = ["github", "claude", "details", "notes"]
+ALL = ["github", "claude", "details", "tour", "notes"]
 EXTRAS = [f"extra-{number}" for number in range(1, 9)]
 
 
@@ -426,7 +426,7 @@ def has_keyboard(window, widget) -> bool:
     return focused is not None and (focused is widget or widget.isAncestorOf(focused))
 
 
-ALL_ZOOMS_AT_REST = {"list": 1.0, "github": 1.0, "claude": 1.0, "details": 1.0, "notes": 1.0}
+ALL_ZOOMS_AT_REST = {"list": 1.0, "github": 1.0, "claude": 1.0, "details": 1.0, "tour": 1.0, "notes": 1.0}
 
 
 @needs_qt
@@ -1267,10 +1267,10 @@ def test_a_panel_let_go_on_a_row_of_tabs_goes_in_where_the_pointer_is(qt, tmp_pa
     try:
         window.show_row("PR1")
         drop(window, "claude", ads.DockWidgetArea.RightDockWidgetArea, onto="github")
-        assert tab_order(window) == ["github", "details", "notes"]
+        assert tab_order(window) == ["github", "details", "tour", "notes"]
         on_details = window.docks["details"].tabWidget()
         drag(window, window.docks["claude"].tabWidget(), on_details.mapToGlobal(on_details.rect().center()))
-        assert tab_order(window) == ["github", "claude", "details", "notes"]
+        assert tab_order(window) == ["github", "claude", "details", "tour", "notes"]
         assert window.tab() == "claude" and in_front(window) == ["claude"]
     finally:
         window.close()
@@ -1299,11 +1299,11 @@ def test_a_place_dragged_by_its_strip_goes_whole_with_the_same_tab_in_front(qt, 
         assert in_front(window) == ["github", "details"]
         # Into GitHub's place, after its tabs.
         drag(window, strip("claude"), zone_point(window, "github", side.CenterDockWidgetArea))
-        assert tab_order(window) == ["github", "notes", "claude", "details"] and in_front(window) == ["details"]
+        assert tab_order(window) == ["github", "tour", "notes", "claude", "details"] and in_front(window) == ["details"]
         # The first place, which keeps the tabs of your own this pull request does not have, closed: they go with it, still closed.
         drop(window, "notes", side.RightDockWidgetArea, onto="github")
         drag(window, strip("github"), zone_point(window, "notes", side.RightDockWidgetArea))
-        assert beside(window, "notes", "github") and tab_order(window) == ["github", "claude", "details"]
+        assert beside(window, "notes", "github") and tab_order(window) == ["github", "tour", "claude", "details"]
         assert on_show(window) == ALL and all(window.docks[panel].dockAreaWidget() is window.docks["github"].dockAreaWidget() for panel in EXTRAS)
         assert not window.dock_manager.floatingWidgets()
     finally:
@@ -1413,7 +1413,7 @@ def test_each_panel_has_a_tab_with_its_name_readable_whatever_the_theme(qt, tmp_
 
 
 @needs_qt
-def test_none_of_the_four_panels_can_be_closed_by_a_button_or_a_middle_click(qt, tmp_path):
+def test_none_of_the_five_panels_can_be_closed_by_a_button_or_a_middle_click(qt, tmp_path):
     import PySide6QtAds as ads
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QCursor
@@ -1586,7 +1586,7 @@ def test_what_a_window_from_before_the_panels_wrote_down_keeps_its_zoom_and_noth
     )
     window = a_window(tmp_path)
     try:
-        assert window.zoom == {"list": 1.25, "github": 1.1, "claude": 1.0, "details": 1.5, "notes": 1.5}
+        assert window.zoom == {"list": 1.25, "github": 1.1, "claude": 1.0, "details": 1.5, "tour": 1.5, "notes": 1.5}
         assert window.arrangements == {}
         # The list was put away when the window last closed. Nothing is beside it now, so it is on show.
         assert not window.list.isHidden() and window.list_toggle.isChecked()
@@ -1821,7 +1821,7 @@ def plus_of(window, panel: str):
 
 
 def cross_of(window, panel: str):
-    """The cross on a panel's tab, which closes it. None for the four panels every pull request has."""
+    """The cross on a panel's tab, which closes it. None for the five panels every pull request has."""
     from PySide6.QtWidgets import QToolButton
 
     return window.docks[panel].tabWidget().findChild(QToolButton, "closeTab")
@@ -1861,7 +1861,7 @@ def test_a_places_plus_opens_a_tab_of_your_own_as_its_last_with_the_keyboard_in_
         tab.address.setText("docs.openedx.org/en/latest/")
         tab.address.returnPressed.emit()
         assert view.page().requestedUrl().toString() == "https://docs.openedx.org/en/latest/" and has_keyboard(window, view)
-        # Only it has a cross, to close it: the four panels never do.
+        # Only it has a cross, to close it: the five panels never do.
         assert cross_of(window, "extra-1").isVisible() and not any(cross_of(window, panel) for panel in ALL)
         assert not cross_of(window, "extra-1").icon().isNull()
 
@@ -1877,7 +1877,7 @@ def test_a_places_plus_opens_a_tab_of_your_own_as_its_last_with_the_keyboard_in_
         window.panes["github:PR1"].setFocus()
         qt.processEvents()
         window.new_tab_action.trigger()
-        assert tab_order(window) == ["github", "claude", "notes", "extra-1", "extra-3"] and window.tab() == "extra-3"
+        assert tab_order(window) == ["github", "claude", "tour", "notes", "extra-1", "extra-3"] and window.tab() == "extra-3"
         # With the keyboard in no panel, in the place of the panel in front.
         window.show_row("PR1", "details")
         window.list.setFocus()
@@ -1980,7 +1980,7 @@ def test_a_tab_of_your_own_closes_by_its_cross_or_a_middle_click_and_the_tab_you
         qt.processEvents()
         assert window.tab() == "github" and window.extras == {}
         window.close_tab("extra-1")                    # asked again, nothing happens
-        window.close_tab("github")                     # nor to one of the four
+        window.close_tab("github")                     # nor to one of the five
         assert on_show(window) == ALL
     finally:
         window.close()
@@ -1989,7 +1989,7 @@ def test_a_tab_of_your_own_closes_by_its_cross_or_a_middle_click_and_the_tab_you
 
 @needs_qt
 def test_ctrl_w_closes_the_tab_of_your_own_you_are_in_and_nothing_anywhere_else(qt, tmp_path):
-    """A hand used to closing a browser's tab with Ctrl+W closes a tab of your own with it. In the four panels or the list
+    """A hand used to closing a browser's tab with Ctrl+W closes a tab of your own with it. In the five panels or the list
     it does nothing at all: the panels are put away with Shift+F9, or the button at the strip's far right."""
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
@@ -2020,7 +2020,7 @@ def test_ctrl_w_closes_the_tab_of_your_own_you_are_in_and_nothing_anywhere_else(
         qt.processEvents()
         assert window.extras == {} and window.row == "PR1"
 
-        # In one of the four panels, or the list, it is no key of the window's: the page has it, and nothing closes.
+        # In one of the five panels, or the list, it is no key of the window's: the page has it, and nothing closes.
         window.new_tab()
         for somewhere in (lambda: window.show_row("PR1", "github"), lambda: window.list.setFocus()):
             somewhere()
@@ -2213,7 +2213,7 @@ def test_a_tab_of_your_own_is_named_yourself_with_a_double_click(qt, tmp_path):
         QTest.keyClick(name_box(window, "extra-1"), Qt.Key.Key_Return)
         assert window.tab_titles == {}
 
-        # The four panels keep their own names.
+        # The five panels keep their own names.
         for panel in ALL:
             QTest.mouseDClick(window.docks[panel].tabWidget(), Qt.MouseButton.LeftButton)
             assert name_box(window, panel) is None and window.docks[panel].windowTitle() == desktop_panels()[panel]
@@ -3915,13 +3915,13 @@ def test_on_a_mac_the_tabs_of_a_place_are_drawn_as_safaris(qt, tmp_path, monkeyp
         def lines():
             return [tab.property("divided") for tab in tabs]
 
-        assert lines() == ["false", "true", "true", "false"]          # GitHub in front: no line after it, nor after the last
+        assert lines() == ["false", "true", "true", "true", "false"]          # GitHub in front: no line after it, nor after the last
         window.docks["details"].setAsCurrentTab()
         qt.processEvents()
-        assert lines() == ["true", "false", "false", "false"]
+        assert lines() == ["true", "false", "false", "true", "false"]
         window.docks["notes"].toggleView(False)                      # a tab that goes: the one before it is the last now
         window._place_tabs()
-        assert lines()[:3] == ["true", "false", "false"]
+        assert lines()[:4] == ["true", "false", "false", "false"]
         sheet = window.dock_manager.styleSheet().split(desktop.OWN_STYLE)[-1]
         assert 'divided="false"' in sheet and ":hover" in sheet and "font-weight: normal" in sheet
         window.reset_arrangement()                                   # ADS lays the bar out anew: the tabs still fill it
@@ -4472,7 +4472,7 @@ def test_details_have_a_zoom_of_their_own_that_starts_at_the_lists(qt, tmp_path)
     (tmp_path / "desktop").mkdir()
     (tmp_path / "desktop" / "window.json").write_text('{"zoom": {"list": 1.25, "github": 1.1, "claude": 1.0}}')
     window = a_window(tmp_path)                     # as saved before the details had a zoom to save
-    assert window.zoom == {"list": 1.25, "github": 1.1, "claude": 1.0, "details": 1.25, "notes": 1.25}
+    assert window.zoom == {"list": 1.25, "github": 1.1, "claude": 1.0, "details": 1.25, "tour": 1.25, "notes": 1.25}
     window.show_row("PR1", "details")
     assert window.view().zoomFactor() == pytest.approx(1.25)
     assert window.zoom_side() == "details"          # with nothing clicked yet, the zoom keys act on the panel in front
@@ -6141,6 +6141,86 @@ def test_a_pull_requests_notes_are_a_panel_of_their_own_with_the_keys_of_the_det
         assert window.zoom_side() == "notes"
         window.step_zoom(1)
         assert window.zoom["notes"] == 1.1 and window.zoom["details"] == 1.0      # a zoom of their own
+    finally:
+        window.close()
+        window.release()
+
+
+@needs_qt
+def test_a_pull_requests_tour_is_a_panel_of_its_own_and_takes_the_keyboard_when_asked_for(qt, tmp_path):
+    window = a_window(tmp_path)
+    try:
+        window.show()
+        window.activateWindow()
+        asking(window.list.page())("row", id="PR1", tab="tour")
+        qt.processEvents()
+        assert (window.row, window.tab(), window.side(), window.current) == ("PR1", "tour", "tour", "tour:PR1")
+        assert window.view().page().requestedUrl().toString() == f"{BASE}/pr/PR1/tour"
+        assert together(window, "github", "tour") and tab_order(window) == ALL and window.docks["tour"].windowTitle() == "Tour"
+        assert has_keyboard(window, window.view())            # to scroll with, and so that the tour counts as looked at
+        assert [key.toString() for key in window.reload.shortcuts()] == [] and window.zoom_side() == "tour"
+        # Its links: a place in the pull request goes to its GitHub panel, and any other page to a tab of your own.
+        window.addresses["PR1"] = "https://github.com/acme/widgets/pull/1"
+        guard = offline(window)
+        ask = asking(window.view().page(), qt)
+        ask("link", id="PR1", url="https://github.com/acme/widgets/blob/abc/a.py#L3")
+        assert wait_for(lambda: window.tab() == "extra-1")
+        assert window.view().page().requestedUrl().toString() == "https://github.com/acme/widgets/blob/abc/a.py#L3"
+        ask("row", id="PR1", tab="github", exact="1", github=github("PR1") + "?files=1#diff-0R3")
+        assert wait_for(lambda: window.view().page().requestedUrl().toString() == github("PR1") + "?files=1#diff-0R3")
+        assert window.tab() == "github"
+    finally:
+        window.close()
+        window.release()
+        del guard
+
+
+@needs_qt
+def test_a_tour_being_made_marks_the_tour_tab_and_not_claudes(qt, tmp_path):
+    window = a_shown_window(qt, tmp_path)
+    try:
+        window.show_row("PR1", "github")
+        def told(**claude):
+            window._show_status({"reason": "r", "said": "s", "claude": claude})
+
+        told(kind="running", label="Making a tour", sentence="Claude started on a tour.", panel="tour")
+        tour, claude = window.docks["tour"], window.docks["claude"]
+        assert not tour.icon().isNull() and claude.icon().isNull() and window._marked == "busy"
+        assert tour.tabWidget().toolTip() == "Making a tour. Claude started on a tour."
+        # A review that comes to matter more takes the mark to its own tab.
+        told(kind="ready", label="Review ready", sentence="Done.", panel="claude")
+        assert tour.icon().isNull() and not claude.icon().isNull()
+        assert tour.tabWidget().toolTip() == "" and claude.tabWidget().toolTip() == "Review ready. Done."
+        # In view, a tour being written says as much itself.
+        window.show_row("PR1", "tour")
+        told(kind="running", label="Making a tour", sentence="Claude started on a tour.", panel="tour")
+        assert tour.icon().isNull() and claude.icon().isNull()
+    finally:
+        window.close()
+        window.release()
+
+
+@needs_qt
+def test_an_arrangement_from_before_the_tour_puts_it_with_githubs_tab(qt, tmp_path):
+    import base64
+    import re
+
+    from PySide6.QtCore import QByteArray, qUncompress
+
+    window = a_shown_window(qt, tmp_path)
+    try:
+        window.show_row("PR1", "details")
+        drop(window, "details", 8, onto="github")                 # under GitHub: a place of its own
+        window.show_row("PR2")
+        # As a window with four panels wrote it down. ADS reads its record unpacked as well as packed.
+        record = bytes(qUncompress(QByteArray.fromBase64(window.arrangement_of("PR1").encode()))).decode()
+        record = re.sub(r'<Widget Name="panel-tour"[^>]*/>', "", record)
+        assert "panel-tour" not in record and "panel-notes" in record
+        window.arrangements["PR1"] = base64.b64encode(record.encode()).decode()
+        window.show_row("PR1")
+        qt.processEvents()
+        assert under(window, "github", "details") and together(window, "github", "tour")
+        assert on_show(window) == ALL and tab_order(window)[-1] == "tour" and not window.dock_manager.floatingWidgets()
     finally:
         window.close()
         window.release()

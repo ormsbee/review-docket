@@ -720,6 +720,18 @@ class Working:
         change.save(self.change_path)
         return change
 
+    @property
+    def change(self) -> Change:
+        return self._checker.change if self._checker is not None else Change.load(self.change_path)
+
+    def stamp(self) -> str:
+        """Changes whenever Claude writes something more of the tour, without reading any of it."""
+        try:
+            found = sorted((path.name, path.stat().st_mtime_ns) for path in self.written.iterdir())
+        except OSError:
+            found = []
+        return hashlib.sha256(repr(found).encode()).hexdigest()[:12]
+
     def read(self, tree: Path) -> Draft:
         """What Claude has written so far, checked. A file is checked again only once it has changed."""
         with self._lock:
@@ -789,12 +801,18 @@ def tour_folder(config: Config, repo: str, number: int, *, sensitive: bool) -> P
     return beside_notes(config, repo, number, sensitive=sensitive, suffix=SUFFIX)
 
 
-def keep(folder: Path, about: dict, change: Change, draft: Draft) -> dict:
-    """Keep a tour beside your notes, with the lines it shows. `about` is what the session knows of how it was made."""
-    kept = {
+def as_kept(about: dict, change: Change, draft: Draft) -> dict:
+    """A tour in the form it is kept in, which is also what the page is made from while it is still being written.
+    `about` is what the session knows of how it was made."""
+    return {
         "version": VERSION, **about, "base": change.base, "head": change.head, "threads": list(change.threads),
         "outline": draft.outline, "stops": [draft.stops.get(stop["n"]) for stop in draft.outline["stops"]],
     }
+
+
+def keep(folder: Path, about: dict, change: Change, draft: Draft) -> dict:
+    """Keep a tour beside your notes, with the lines it shows."""
+    kept = as_kept(about, change, draft)
     _write(folder / "tour.json", kept)
     return kept
 
@@ -856,6 +874,64 @@ def paragraphs(text: str) -> list[Markup]:
 
 def is_comment(text: str) -> bool:
     return _COMMENT.match(text) is not None
+
+
+def shown(kept: dict, marked: Marks, *, repo: str, number: int) -> dict:
+    """A tour as its page's template takes it: words as text ready for a page, and addresses for its links.
+
+    `kept` is as_kept's. A stop that is not written yet is there with `ready` false, by its title. Raises KeyError,
+    TypeError or ValueError for a kept file that is not as this app wrote it.
+    """
+    outline, head, threads = kept["outline"], str(kept["head"]), kept["threads"]
+
+    def sources(found: list) -> list[dict]:
+        links = [(source, *source_link(source, repo, number, head, threads)) for source in found]
+        return [{"words": words, "href": href, "on_pr": bool(href) and "/blob/" not in href, "ours": href is None} for _, words, href in links]
+
+    def why(item: dict) -> dict:
+        return {"question": in_words(item["question"]), "answer": paragraphs(item["answer"]), "sources": sources(item["sources"])}
+
+    stops = []
+    for about, stop in zip(outline["stops"], kept["stops"], strict=True):
+        added, removed = int(about["added"]), int(about["removed"])
+        files = [str(name) for name in about["files"]]
+        view = {
+            "n": int(about["n"]), "title": in_words(about["title"]), "plain": str(about["title"]).replace("`", ""), "why_here": in_words(about["why_here"]),
+            "tag": about["tag"], "mark": str(about["mark"]), "read": about["mark"] in marked.read, "ready": stop is not None,
+            "size": " ".join(filter(None, (f"+{added:,}" if added else "", f"−{removed:,}" if removed else ""))),
+            "files": ", ".join(files) if len(files) < 4 else f"{len(files)} files", "all_files": ", ".join(files), "asks": 0,
+        }
+        if stop is not None:
+            places = []
+            for index, place in enumerate(stop["places"]):
+                start, end = int(place["start"]), int(place["end"])
+                places.append({
+                    "path": str(place["path"]), "note": in_words(place["note"]), "href": lines_on_github(repo, number, place),
+                    "lines": f"line {start}" if start == end else f"lines {start} to {end}", "old": place["side"] == "old",
+                    "rows": [
+                        {"line": old if kind == "-" or new is None else new, "kind": kind.strip(), "text": text, "comment": is_comment(text)}
+                        for kind, old, new, text in place["rows"]
+                    ],
+                    "whys": [why(item) for item in stop["whys"] if item["place"] == index],
+                    "asks": [paragraphs(item["text"]) for item in stop["asks"] if item["place"] == index],
+                })
+            view.update(
+                explain=paragraphs(stop["explain"]), sources=sources(stop["sources"]), diagram=stop["diagram"], places=places,
+                whys=[why(item) for item in stop["whys"] if item["place"] is None],
+                whole=[paragraphs(item["text"]) for item in stop["asks"] if item["place"] is None], asks=len(stop["asks"]),
+            )
+        stops.append(view)
+    left = sum(int(item["count"]) for item in outline["left_out"])
+    missed = sum(int(item["end"]) - int(item["start"]) + 1 for item in outline["missed"])
+    return {
+        "session": str(kept["session"]), "head": head[:7], "commit": head, "summary": paragraphs(outline["summary"]),
+        "order_why": in_words(outline["order_why"]), "map": outline["map"], "stops": stops, "questions": marked.questions,
+        "asks": sum(stop["asks"] for stop in stops), "read": sum(stop["read"] for stop in stops),
+        "total": int(outline["total"]), "left_out": left, "left_why": ", ".join(dict.fromkeys(str(item["reason"]) for item in outline["left_out"] if item["reason"])),
+        "missed_count": missed, "generated": outline["generated"],
+        "missed": [{"words": f"{_place(item)}{' (removed)' if item['side'] == 'old' else ''}", "href": lines_on_github(repo, number, item)} for item in outline["missed"]],
+        "complete": all(stop["ready"] for stop in stops),
+    }
 
 
 def lines_on_github(repo: str, number: int, place: dict) -> str | None:

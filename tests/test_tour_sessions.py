@@ -19,8 +19,8 @@ class TourWorld(World):
     def __init__(self, tmp_path, **settings):
         super().__init__(tmp_path, **settings)
         self.tree = make_tree(tmp_path / "tree")
-        git(self.tree, "update-ref", "refs/remotes/origin/pr/7", "HEAD")
-        git(self.tree, "update-ref", "refs/remotes/origin/pr/2", "HEAD")
+        for number in (1, 2, 7):             # the pull requests of these tests, and of the web app's
+            git(self.tree, "update-ref", f"refs/remotes/origin/pr/{number}", "HEAD")
         self.asked = []
         self.manager._converse = self.converse
 
@@ -223,11 +223,11 @@ def test_tours_count_toward_how_many_may_run(tmp_path):
 
 
 def test_a_checkout_with_work_in_it_is_left_alone_and_the_tour_gets_its_own(world):
-    (world.tree / "widgets" / "cache.py").write_text("# half done\n")
+    (world.tree / "libraries" / "cache.py").write_text("# half done\n")
     session = world.manager.start_tour(PR)
     apart = world.config.tours_dir / f"{session.id}.checkout"
-    assert world.get(session.id).checkout == str(apart) and "OrderedDict" in (apart / "widgets" / "cache.py").read_text()
-    assert (world.tree / "widgets" / "cache.py").read_text() == "# half done\n"
+    assert world.get(session.id).checkout == str(apart) and "OrderedDict" in (apart / "libraries" / "cache.py").read_text()
+    assert (world.tree / "libraries" / "cache.py").read_text() == "# half done\n"
     world.tour_written(session.id)
     world.finish(session.id)
     assert world.kept()["complete"]

@@ -20,14 +20,16 @@ on Windows.
   Their turn, Blocked, Not started, and Stalled. Each row says in a sentence why it is where
   it is. Plain rules over GitHub's record decide, so this part needs no AI. What merged or
   closed lately stays at the foot of the list for a day.
-- In its desktop window, a pull request's GitHub page, its Claude session, its details, and
-  your notes each have a tab beside the list, and each comes back as you left it. The same
+- In its desktop window, a pull request's GitHub page, its Claude session, its details, a
+  guided tour of it, and your notes each have a tab beside the list, and each comes back as you left it. The same
   list is a web page and a terminal command too.
 - It groups pull requests by epic, stack, security advisory, label, or repository.
 - It can use Claude, which is off until you turn it on. Claude then reads each conversation
   to correct a lane where the rules could not tell, and drafts a first pass of a review from
   a prompt you write. The draft reaches GitHub as a pending review that only you can see,
   and nothing is submitted for you.
+- For a large pull request, Claude can make a guided tour: a map of the change, an order to
+  read it in, and a stop for each part, with why the code is as it is.
 - It lists where you were mentioned, on pull requests and issues the lanes do not show. It
   keeps a day-by-day history of where your pull requests moved, and shows how close you are
   to the limits of your Claude plan.
@@ -65,9 +67,11 @@ adding it to your list of applications.
   are found and grouped into epics, stacks, and advisories, syncing, mentions, History, and
   the web app in a browser.
 - [The desktop window](docs/desktop-window.md): a pull request's GitHub page, Claude
-  review, details, and your notes beside the list, and the window on a Mac.
+  review, details, tour, and your notes beside the list, and the window on a Mac.
 - [Claude in Review Docket](docs/claude.md): Claude's readings of conversations, and
   starting, watching, carrying on, and connecting Claude review sessions.
+- [Guided tours](docs/tours.md): having Claude make a way through a large pull request, and
+  reading one.
 - [Data and privacy](docs/data-and-privacy.md): where everything is kept, and how
   sensitive pull requests are kept to this machine.
 - [How the Claude integration works](docs/claude-integration.md): the Claude Code commands
@@ -206,7 +210,8 @@ second `serve` says which one is serving and stops.
 ## License
 
 Review Docket is licensed under the [Apache License, Version 2.0](LICENSE). It ships
-[xterm.js](https://xtermjs.org) in `src/review_docket/static/vendor/xterm/`, which is under
-the MIT license that comes with it there, and a US English dictionary in
+[xterm.js](https://xtermjs.org) and [dagre](https://github.com/dagrejs/dagre) in
+`src/review_docket/static/vendor/`, each under the MIT license that comes with it there, and
+a US English dictionary in
 `src/review_docket/dictionaries/`, whose words are from [SCOWL](http://wordlist.aspell.net),
 under the license that comes with it there.

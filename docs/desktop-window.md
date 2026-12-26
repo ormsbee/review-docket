@@ -12,7 +12,7 @@ itself again.
 
 ## The panels
 
-**Each pull request has four panels of its own** on the right, as tabs of one place to
+**Each pull request has five panels of its own** on the right, as tabs of one place to
 begin with, in this order, with GitHub in front:
 
 | Panel | What it shows |
@@ -20,12 +20,13 @@ begin with, in this order, with GitHub in front:
 | GitHub | The pull request's page on GitHub. |
 | Claude | Its Claude review: the first pass as Claude works, then the session carried on in a terminal. See [Watching the first pass](claude.md#watching-the-first-pass) and [Carrying a review on](claude.md#carrying-a-review-on). Before it has one, the panel offers to start a review or a blank session, or to connect a session you already have: see [Connecting a session you have](claude.md#connecting-a-session-you-have). A pull request with several sessions has a list of them over the terminal, to switch between them or to start or connect another, or start a blank session: see [Several sessions on one pull request](claude.md#several-sessions-on-one-pull-request) and [Blank sessions](claude.md#blank-sessions). |
 | Details | Where it stands and why, Claude's reading, and its recent activity. Its Claude sessions are the Claude panel's. |
+| Tour | A guided tour of it that Claude made, one part at a time, or the way to have one made: see [Guided tours](tours.md). |
 | Notes | Your own notes on it, in plain text or Markdown, saved as you type: see [Your notes](#your-notes) below. |
 
-None of the four can be closed, and every pull request has all four. To read the code and
+None of the five can be closed, and every pull request has all five. To read the code and
 talk to Claude at once, drag Claude's tab out beside GitHub, and drag the divider between
 them to share out the room. A pull request can have browser tabs of your own as well, after
-the four: see [Tabs of your own](#tabs-of-your-own) below.
+the five: see [Tabs of your own](#tabs-of-your-own) below.
 
 **A panel's page is made the first time you see it**, not before: when its tab comes to the
 front, or when it has a place of its own in the arrangement you left. A tab behind another
@@ -34,7 +35,8 @@ waits. This matters most for Claude, whose page resumes the review's session in 
 **The keys bring a panel to the front.** With the list in focus, `g` shows the selected row
 with its GitHub panel in front, `c` with its Claude panel in front (and the keyboard in it:
 the terminal of the session it showed you last, or the offer to start or connect a session),
-`d` with its details in front, and `n` with your notes in front (and the keyboard in them).
+`d` with its details in front, `t` with its tour in front, and `n` with your notes in front
+(and the keyboard in them).
 Moving up and down the list with `j` and `k` does not change what is on the right; `Enter`
 does, with the panel you were last in at the front.
 
@@ -77,14 +79,14 @@ A tab alone in its place has nothing to be split from, so there it does nothing.
 **To put them back as they started**, choose **Reset tabs**, the button near the right end
 of the strip, before the cross: a window with three tabs along its top and an arrow going
 round. The pull request's panels become tabs of one place again, GitHub, Claude, Details,
-and Notes, with GitHub in front and any tabs of your own after them, and the arrangement you
+Tour, and Notes, with GitHub in front and any tabs of your own after them, and the arrangement you
 had for it is forgotten. Each panel's page stays as it was, and so do your tabs. Other pull
 requests keep their own arrangements.
 
 No panel can be dragged out of the window into one of its own. Let go of one anywhere off
 the panels, outside the window too, and it stays where it was.
 
-A pull request whose panels you arranged before the Notes panel was added gets it as the
+A pull request whose panels you arranged before the Tour panel was added gets it as the
 last of the tabs in GitHub's place. The rest stay as you left them.
 
 ## The strip over the panels
@@ -213,7 +215,7 @@ other row with panes kept open carries a fainter one.
 
 ## Tabs of your own
 
-A pull request can have browser tabs of your own beside its four panels: its files beside
+A pull request can have browser tabs of your own beside its five panels: its files beside
 its conversation, say, or the issue it fixes, or a page of documentation. They are panels
 like the others, so you can drag one beside GitHub, or anywhere else.
 
@@ -243,12 +245,12 @@ like the others, so you can drag one beside GitHub, or anywhere else.
   out to type over. Enter keeps what you typed, and so does clicking anywhere else; Escape
   leaves the name as it was. Your name stays as the tab goes from page to page, and from one
   run to the next. To go back to the page's own name, double-click the tab, empty the box
-  (it shows the page's name while it is empty), and press Enter. The four panels keep their
+  (it shows the page's name while it is empty), and press Enter. The five panels keep their
   own names.
 - **The cross on a tab closes it**, and so does a middle click on the tab, or **Ctrl+W**
   while you are in it: in its page, its address, or its find box. Its page goes with it. If
   it was the tab you were in, the one you were in before it comes back to the front. The
-  four panels have no cross, and Ctrl+W does nothing in them, or in the list.
+  five panels have no cross, and Ctrl+W does nothing in them, or in the list.
 - **They are the pull request's own.** Choose another row, and its own tabs, if it has any,
   take their place. Come back, and these are as you left them. A pull request has at most
   eight. With eight, the plus is grayed, a link you ask to open in a new tab opens in the

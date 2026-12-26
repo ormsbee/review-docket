@@ -266,7 +266,10 @@
 {% if session %}
 {% set where = " Opens it in a terminal beside the list." if session.can_open and not session.in_terminal else " Shows it beside the list as Claude works." if session.kind in ("preparing", "running") else " Shows it beside the list." %}
 {% set state = " claude-" ~ session.kind ~ (" in-terminal" if session.in_terminal else "") %}
-{{ terminal_link(session, "claude" ~ state, "Claude", session.label ~ ". " ~ session.sentence ~ where, row.id) }}
+{# A session that made a tour, or is making one, is shown by the tour: the row's Tour tab. #}
+{% if session.tour %}<a class="claude{{ state }}" href="/pr/{{ row.id }}/tour" target="_blank" rel="noopener" data-tour title="{{ session.label }}. {{ session.sentence }} Shows the tour beside the list.">Tour</a>
+{% else %}{{ terminal_link(session, "claude" ~ state, "Claude", session.label ~ ". " ~ session.sentence ~ where, row.id) }}{% endif %}
+
 <span class="claude-caption"><span class="claude-mark{{ state }}">{{ session.label }}</span>{% if row.cost %}<span class="sep" aria-hidden="true">·</span><span class="cost" title="{{ row.cost_detail }}">{{ row.cost }}</span>{% endif %}</span>
 {% elif launch.enabled and not row.finished %}
 {# Nothing is started on a row in Recently finished: its sessions are there to look back at.

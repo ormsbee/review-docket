@@ -30,13 +30,14 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import claude, db, finished, queries, synclog
+from . import tour as tours
 from .ai import PassStats, ReadingPass
-from .config import Config
+from .config import EFFORTS, Config
 from .github import GitHubClient, GitHubError, find_token
 from .history import Recorder, build_history, listed_ids, note_reading, seen_url, spent_today
 from .mentions import build_mentions, count_new
 from .notes import NotesChanged, read_notes, write_notes
-from .sessions import BLANK, PullRequest, SessionError, SessionManager, describe, editor_name
+from .sessions import BLANK, TOUR, PullRequest, SessionError, SessionManager, describe, editor_name
 from .state import StateStore
 from .status import FINISHED, LANE_TITLES, LANES
 from .sync import Syncer, SyncStats
@@ -67,6 +68,7 @@ SESSION_ID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 # there looks through: the latest that many, which on most machines is all of them.
 SHOWN = 20
 SEARCHED = 2000
+TOUR_MARK = re.compile(r"[0-9a-f]{20}")      # what a stop of a tour is marked as read by: see tour.Checker
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
         "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
@@ -851,7 +853,9 @@ def create_app(
             "times": short, "said": said, "review": review, "github": safe_url(data.row["url"]) or "",
             # Why it is on your list, when you only watch it: the strip shows binoculars, as the row does.
             "watching": view.watching,
-            "claude": {"kind": session.kind, "label": session.label, "sentence": session.sentence} if session else None,
+            # A session that makes a tour is the Tour tab's to mark.
+            "claude": {"kind": session.kind, "label": session.label, "sentence": session.sentence,
+                       "panel": "tour" if session.tour else "claude"} if session else None,
             "editor": editor_name(config.sessions.editor),
             "checkout": _folder(str(tree)) if (tree := checkout_of(pr_id)) else None,
         })
@@ -978,6 +982,128 @@ def create_app(
             "notes": notes,
             "where": None if notes is None else _folder(str(notes.path)),
         })
+
+    # ------------------------------------------------------- the tour
+
+    def tour_page_data(request: Request, pr_id: str) -> dict | None:
+        """What a pull request's Tour tab shows: a tour being made, the one kept, or the way to make one. None for a
+        pull request not on your list."""
+        row = on_list(pr_id, "repo, number, title, is_sensitive, additions, deletions, changed_files, head_sha")
+        if row is None:
+            return None
+        sensitive = bool(row["is_sensitive"])
+        page = {"id": pr_id, "ref": f"{row['repo']}#{row['number']}", "title": row["title"] or "", "hidden": False, "version": tour_version(pr_id)}
+        if sensitive and not wants_sensitive(request):
+            return {**page, "ref": "A sensitive pull request", "title": "", "hidden": True}
+        now = clock() if clock else datetime.now(timezone.utc)
+        made = sessions.tours_of(pr_id)
+        latest = made[0] if made else None
+        making = latest if latest is not None and latest.is_active else None
+        folder = tours.tour_folder(config, row["repo"], row["number"], sensitive=sensitive)
+        # Until a new tour has an order to read in, the one you have is there to go on with.
+        kept = (sessions.tour_so_far(making) if making is not None else None) or tours.kept_tour(folder)
+        shown = None
+        if kept is not None:
+            try:
+                shown = tours.shown(kept, tours.marks(folder, kept["session"]), repo=row["repo"], number=row["number"])
+            except (KeyError, TypeError, ValueError):
+                kept = None                  # not as this app wrote it: as good as none
+        about = None
+        if shown is not None and (making is None or making.id != shown["session"]):
+            about = {
+                "ago": short_age(str(kept.get("made_at") or ""), now) if kept.get("made_at") else "",
+                "how": f"{kept.get('model')} at {kept.get('effort')} effort", "cost": kept.get("cost"),
+                "newer": bool(row["head_sha"]) and row["head_sha"] != shown["commit"],
+            }
+        # One that did not get to its end says why, whether what there is of it is on show or the one before it is.
+        ended = latest if latest is not None and making is None and latest.state in ("failed", "stopped") else None
+        view = describe(making or ended, now) if making or ended else None
+        options = launch_options(config)
+        models = tuple(dict.fromkeys((config.tour.model, *options.models)))
+        return {
+            **page, "tour": shown, "about": about, "making": view if making else None, "ended": view if ended else None,
+            "finished": finished_refusal(pr_id, "") is not None, "enabled": options.enabled, "models": models, "efforts": EFFORTS,
+            "model": config.tour.model, "effort": config.tour.effort, "costs": _tour_costs(sessions, models),
+            "lines": (row["additions"] or 0) + (row["deletions"] or 0), "files": row["changed_files"] or 0,
+        }
+
+    def tour_version(pr_id: str) -> str:
+        """Changes whenever the Tour tab has something else to show."""
+        made = sessions.tours_of(pr_id)
+        latest = made[0] if made else None
+        if latest is None:
+            return "none"
+        return ".".join((latest.id[:8], latest.state, "s" if latest.stop_requested_at else "", sessions.tour_stamp(latest) if latest.is_active else ""))
+
+    @app.get("/pr/{pr_id}/tour", response_class=HTMLResponse)
+    def tour_page(request: Request, pr_id: str):
+        """A pull request's Tour tab: a guided tour of it (see tour.py), or the way to make one.
+
+        `partial` is what the page asks for again as a tour is written, to take in what is new.
+        """
+        data = tour_page_data(request, pr_id)
+        if data is None:
+            return PlainTextResponse("That pull request is not tracked, or has closed.", status_code=404)
+        template = "_tour.html" if request.query_params.get("partial") == "1" else "tour.html"
+        return templates.TemplateResponse(request, template, {"page": data})
+
+    @app.get("/pr/{pr_id}/tour/status")
+    def tour_status(request: Request, pr_id: str):
+        """Whether the Tour tab has something new to show, and what a tour being made has come to so far."""
+        if on_list(pr_id) is None:
+            return JSONResponse({"tracked": False}, status_code=404)
+        made = sessions.tours_of(pr_id)
+        making = made[0] if made and made[0].is_active else None
+        cost = describe(making, clock() if clock else datetime.now(timezone.utc)).cost if making else None
+        return JSONResponse({"version": tour_version(pr_id), "making": making is not None, "cost": cost})
+
+    @app.post("/pr/{pr_id}/tour")
+    async def make_tour(request: Request, pr_id: str):
+        """Have Claude make a tour of a pull request, with the model and effort chosen for it."""
+        form = await _form(request)
+        refused = finished_refusal(pr_id, "It has finished, so no tour of it can be made here.")
+        if refused is not None:
+            return refused
+        pull = tracked_pull(pr_id)
+        if pull is None:
+            return PlainTextResponse("That pull request is not tracked.", status_code=404)
+        try:
+            started = sessions.start_tour(pull, model=form.get("model") or None, effort=form.get("effort") or None)
+        except SessionError as error:
+            return PlainTextResponse(str(error), status_code=409)
+        await run_in_threadpool(recorder.record_quietly)      # a tour counts as a review begun
+        return JSONResponse({"session": started.id}) if _wants_json(request) else _done(request)
+
+    @app.post("/pr/{pr_id}/tour/marks")
+    async def mark_tour(request: Request, pr_id: str):
+        """Note what you did with a tour: a stop read, or not after all, or questions for the author shown or put away."""
+        form = await _form(request)
+        row = pr_identity(pr_id)
+        if row is None:
+            return PlainTextResponse("That pull request is not tracked, or has closed.", status_code=404)
+        session, mark = form.get("session") or "", form.get("mark") or None
+        if not SESSION_ID.fullmatch(session) or (mark is not None and not TOUR_MARK.fullmatch(mark)):
+            return PlainTextResponse("That is not a tour.", status_code=404)
+        folder = tours.tour_folder(config, row["repo"], row["number"], sensitive=bool(row["is_sensitive"]))
+        kept = await run_in_threadpool(tours.kept_tour, folder)
+        if session != (kept or {}).get("session") and not any(made.id == session and made.is_active for made in sessions.tours_of(pr_id)):
+            return PlainTextResponse("There is a newer tour of this pull request. Reload to see it.", status_code=409)
+        questions = {"1": True, "0": False}.get(form.get("questions") or "")
+        await run_in_threadpool(functools.partial(
+            tours.set_marks, folder, session, mark=mark, read=form.get("read") != "0", questions=questions,
+        ))
+        return _done(request)
+
+    @app.post("/session/{session_id}/seen")
+    def seen_session(request: Request, session_id: str):
+        """Note that you have looked at a tour, so that its row stops saying it is ready. Only a tour: any other session
+        is looked at in its terminal, which says so itself."""
+        def seen(session_id: str) -> None:
+            session = sessions.store.get(session_id)
+            if session is not None and session.profile == TOUR:
+                sessions.note_seen(session_id)
+
+        return session_action(request, session_id, seen)
 
     @app.post("/pr/{pr_id}/notes")
     async def save_notes(request: Request, pr_id: str):
@@ -1757,6 +1883,20 @@ def _is_same_origin(websocket: WebSocket) -> bool:
     """Say whether a socket is being opened by a page of this app. Browsers always say where they are from."""
     origin = websocket.headers.get("origin")
     return origin is not None and urlparse(origin).netloc == websocket.headers.get("host", "")
+
+
+def _tour_costs(sessions: SessionManager, models: tuple[str, ...]) -> dict[str, str]:
+    """What earlier tours came to, in words, by the model and effort they were made with, for those there are any of."""
+    said = {}
+    for model in models:
+        for effort in EFFORTS:
+            costs = sessions.tour_costs(model, effort)
+            if len(costs) == 1:
+                said[f"{model} {effort}"] = f"Your last tour with these cost ${costs[0]:.2f}."
+            elif costs:
+                least, most = f"${min(costs):.2f}", f"${max(costs):.2f}"
+                said[f"{model} {effort}"] = f"Your last {len(costs)} tours with these cost {least if least == most else f'{least} to {most}'} each."
+    return said
 
 
 def _wants_json(request: Request) -> bool:
