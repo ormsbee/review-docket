@@ -309,6 +309,16 @@ def test_estimate_matches_what_claude_code_charged_for_a_real_run():
     assert estimate.unpriced == ()
 
 
+def test_estimate_matches_a_real_opus_run():
+    """Token counts and cost from a real Opus 5.6 run on 2026-12-26."""
+    usage = Usage()
+    usage.add("claude-opus-5-6", {
+        "input_tokens": 20, "output_tokens": 43320, "cache_read_input_tokens": 1265453, "cache_creation_input_tokens": 219187,
+        "cache_creation": {"ephemeral_1h_input_tokens": 219187, "ephemeral_5m_input_tokens": 0},
+    })
+    assert estimate_cost({"claude-opus-5-6": usage}).usd == pytest.approx(2.8730666)
+
+
 def test_estimate_names_models_it_has_no_price_for():
     known, unknown = Usage(), Usage()
     known.add("claude-opus-5-5", {"input_tokens": 1_000_000})
