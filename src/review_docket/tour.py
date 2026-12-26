@@ -1,13 +1,13 @@
-"""A guided tour of a pull request: a map of it, an order to read it in, and a stop for each part.
+"""A guided tour of a pull request: a map of it, an order to read it in, and a step for each part.
 
 Claude writes the tour, and this module does what surrounds that: it gathers what Claude is to read, checks what
 Claude wrote, and keeps the result. The session itself is started and watched in sessions.py, and the page is in web.py.
 
 Three things shape it.
 
-- **Claude names lines and never copies code.** A stop says which lines of which file to show, and they are taken from
+- **Claude names lines and never copies code.** A step says which lines of which file to show, and they are taken from
   git here. So a tour cannot misquote the code, and what does not exist is found out: a file, a line, a commit or a
-  review thread that a tour names is looked up, and every changed line has to be in some stop or be said to be left out.
+  review thread that a tour names is looked up, and every changed line has to be in some step or be said to be left out.
 - **What Claude writes is never markup.** The code it reads was written by strangers, and this app's pages can type
   into your terminals. So a tour is data in a fixed form. The pages show its words as text, and every link and line of
   a drawing is built here or in the page's own script, from names that were checked.
@@ -29,7 +29,7 @@ import os
 import re
 import threading
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from urllib.parse import quote
 
@@ -39,14 +39,14 @@ from .checkout import REPO_NAME, CheckoutError, ask_git
 from .config import Config
 from .notes import beside_notes
 
-VERSION = 1                     # of the kept file's form
+VERSION = 2                     # of the kept file's form: see _from_the_first_form
 SUFFIX = "-tour"                # the folder a finished tour is kept in is pr-<number>-tour
 MOST_BYTES = 1_000_000          # a file of a tour larger than this is not one
 MOST_LINES = 60_000             # changed lines, past which no tour is made
 MOST_COMMITS = 100              # the newest this many have their patches written out
 MOST_PATCH = 300_000            # characters of one commit's patch
 LONGEST_LINE = 1_000            # characters of one line of code, in what Claude reads and what is shown
-MOST_STOPS = 20
+MOST_STEPS = 20
 MOST_NODES, MOST_EDGES = 14, 20
 LONGEST_PLACE = 120             # lines shown at one place
 SIDES = ("new", "old")
@@ -91,7 +91,10 @@ class Change:
     head: str
     files: dict[str, FileChange]
     commits: tuple[str, ...] = ()
-    threads: tuple[str, ...] = ()        # the address of each review thread, in the order Claude is given them
+    # Who began each review thread, and who made each comment outside them, with its address, in the order Claude is given
+    # them: their number there is their place here, from 1.
+    threads: tuple[tuple[str, str], ...] = ()
+    comments: tuple[tuple[str, str], ...] = ()
 
     def lines(self) -> set[tuple[str, str, int]]:
         """Every changed line a tour has to account for, as (path, side, line)."""
@@ -105,7 +108,7 @@ class Change:
 
     def save(self, path: Path) -> None:
         _write(path, {
-            "base": self.base, "head": self.head, "commits": self.commits, "threads": self.threads,
+            "base": self.base, "head": self.head, "commits": self.commits, "threads": self.threads, "comments": self.comments,
             "files": [[file.path, file.old_path, file.generated, file.rows] for file in self.files.values()],
         })
 
@@ -116,7 +119,8 @@ class Change:
             name: FileChange(name, old, tuple(tuple(row) for row in rows), generated)
             for name, old, generated, rows in raw["files"]
         }
-        return cls(raw["base"], raw["head"], files, tuple(raw["commits"]), tuple(raw["threads"]))
+        said = (tuple(tuple(each) for each in raw[part]) for part in ("threads", "comments"))
+        return cls(raw["base"], raw["head"], files, tuple(raw["commits"]), *said)
 
 
 def parse_diff(text: str) -> dict[str, FileChange]:
@@ -185,7 +189,9 @@ def _cut(text: str, most: int = LONGEST_LINE) -> str:
     return text if len(text) <= most else text[: most - 1] + "…"
 
 
-def read_change(tree: Path, base_ref: str, *, threads: Iterable[str] = ()) -> Change:
+def read_change(
+    tree: Path, base_ref: str, *, threads: Iterable[tuple[str, str]] = (), comments: Iterable[tuple[str, str]] = (),
+) -> Change:
     """What the pull request checked out in `tree` changes, against where it left the branch it targets."""
     head = ask_git(tree, "rev-parse", "HEAD").strip()
     base = ask_git(tree, "merge-base", f"refs/remotes/origin/{base_ref}", head).strip()
@@ -198,7 +204,7 @@ def read_change(tree: Path, base_ref: str, *, threads: Iterable[str] = ()) -> Ch
     for path, file in parse_diff(diff).items():
         files[path] = FileChange(path, file.old_path, file.rows, _is_generated(tree, path))
     log = ask_git(tree, "log", "--no-merges", "--abbrev=10", "--format=%h", f"--max-count={MOST_COMMITS}", f"{base}..{head}")
-    change = Change(base, head, files, tuple(reversed(log.split())), tuple(threads))
+    change = Change(base, head, files, tuple(reversed(log.split())), tuple(threads), tuple(comments))
     count = len(change.lines())
     if not count:
         raise TourError("There is nothing to tour: the pull request changes no lines, or only files that tools write.")
@@ -227,8 +233,8 @@ CONVERSATION = """
 query($id: ID!) {
   node(id: $id) { ... on PullRequest {
     title body author { login }
-    comments(last: 100) { nodes { author { __typename login } createdAt body } }
-    reviews(last: 100) { nodes { author { __typename login } submittedAt state body } }
+    comments(last: 100) { nodes { author { __typename login } createdAt body url } }
+    reviews(last: 100) { nodes { author { __typename login } submittedAt state body url } }
     reviewThreads(first: 100) { nodes {
       path line originalLine isResolved
       comments(first: 50) { nodes { author { __typename login } body url } }
@@ -250,7 +256,54 @@ def fetch_conversation(client, pr_id: str) -> dict:
     return found
 
 
-def write_material(folder: Path, tree: Path, change: Change, talk: dict) -> None:
+class Talk:
+    """What people have said on a pull request, bots left out: those GitHub marks as bots, and those your configuration
+    names. Claude is given all of it numbered, so that what a tour rests on can be found again."""
+
+    def __init__(self, found: dict, bots: Iterable[str] = ()) -> None:
+        self._bots = {name.lower() for name in bots}
+        self.title, self.body, self.author = found["title"], found["body"] or "(no description)", self._who(found)
+        comments = [(node["createdAt"], "", node) for node in self._people(found["comments"]["nodes"])]
+        comments += [
+            (node["submittedAt"] or "", f", reviewed ({node['state'].lower().replace('_', ' ')})", node)
+            for node in self._people(found["reviews"]["nodes"]) if node["body"] and node["state"] != "PENDING"
+        ]
+        self.comments = sorted(comments, key=lambda each: each[0])
+        self.threads = [thread for thread in found["reviewThreads"]["nodes"] if self._people(thread["comments"]["nodes"])]
+
+    def _people(self, nodes: Iterable[dict]) -> list[dict]:
+        def is_bot(node: dict) -> bool:
+            author = node.get("author") or {}
+            return author.get("__typename") == "Bot" or (author.get("login") or "").lower() in self._bots
+
+        return [node for node in nodes if not is_bot(node)]
+
+    @staticmethod
+    def _who(node: dict) -> str:
+        return (node.get("author") or {}).get("login") or "ghost"
+
+    def places(self) -> dict[str, list[tuple[str, str]]]:
+        """Where each thread and comment is, and whose: for the links of a tour. See Change."""
+        first = [self._people(thread["comments"]["nodes"])[0] for thread in self.threads]
+        return {
+            "threads": [(node.get("url") or "", self._who(node)) for node in first],
+            "comments": [(node.get("url") or "", self._who(node)) for _, _, node in self.comments],
+        }
+
+    def text(self) -> str:
+        parts = [f"# {self.title}\n\nBy @{self.author}\n\n{self.body}\n", "# Conversation\n"]
+        for number, (at, how, node) in enumerate(self.comments, start=1):
+            parts.append(f"## Comment {number}: @{self._who(node)}, {at[:10]}{how}\n\n{node['body']}\n")
+        parts.append("# Review threads\n")
+        for number, thread in enumerate(self.threads, start=1):
+            line = thread["line"] or thread["originalLine"]
+            where = f"{thread['path']}{f' line {line}' if line else ''} ({'resolved' if thread['isResolved'] else 'open'})"
+            parts.append(f"## Thread {number}: {where}\n")
+            parts += [f"@{self._who(node)}: {node['body']}\n" for node in self._people(thread["comments"]["nodes"])]
+        return "\n".join(parts)
+
+
+def write_material(folder: Path, tree: Path, change: Change, talk: Talk) -> None:
     """Write out what Claude is to read: the diff with its lines numbered, each commit, and the conversation."""
     commits = folder / "commits"
     commits.mkdir(parents=True, exist_ok=True)
@@ -263,7 +316,7 @@ def write_material(folder: Path, tree: Path, change: Change, talk: dict) -> None
         if len(patch) > MOST_PATCH:
             patch = patch[:MOST_PATCH] + "\n[The rest of this patch is left out: it is very long.]\n"
         (commits / f"{number:03}-{commit}.patch").write_text(patch, encoding="utf-8")
-    (folder / "conversation.md").write_text(_conversation(talk), encoding="utf-8")
+    (folder / "conversation.md").write_text(talk.text(), encoding="utf-8")
 
 
 def numbered(change: Change) -> str:
@@ -279,47 +332,18 @@ def numbered(change: Change) -> str:
         parts.append("")
     generated = [file.path for file in change.files.values() if file.generated]
     if generated:
-        parts += ["=== Files that tools write, left out. No stop needs to cover them.", *generated, ""]
-    return "\n".join(parts)
-
-
-def people_in(nodes: Iterable[dict]) -> list[dict]:
-    return [node for node in nodes if ((node.get("author") or {}).get("__typename")) != "Bot"]
-
-
-def threads_of(talk: dict) -> list[dict]:
-    """The review threads that people took part in. Their order here is their number, for Claude and in the tour."""
-    return [thread for thread in talk["reviewThreads"]["nodes"] if people_in(thread["comments"]["nodes"])]
-
-
-def _conversation(talk: dict) -> str:
-    def who(node: dict) -> str:
-        return "@" + ((node.get("author") or {}).get("login") or "ghost")
-
-    parts = [f"# {talk['title']}\n\nBy {who(talk)}\n\n{talk['body'] or '(no description)'}\n", "# Conversation\n"]
-    for comment in people_in(talk["comments"]["nodes"]):
-        parts.append(f"{who(comment)}, {comment['createdAt'][:10]}:\n{comment['body']}\n")
-    for review in people_in(talk["reviews"]["nodes"]):
-        if review["body"] and review["state"] != "PENDING":
-            parts.append(f"{who(review)} reviewed ({review['state'].lower().replace('_', ' ')}), {review['submittedAt'][:10]}:\n{review['body']}\n")
-    parts.append("# Review threads\n")
-    for number, thread in enumerate(threads_of(talk), start=1):
-        line = thread["line"] or thread["originalLine"]
-        parts.append(
-            f"## Thread {number}: {thread['path']}{f' line {line}' if line else ''} ({'resolved' if thread['isResolved'] else 'open'})\n"
-        )
-        parts += [f"{who(comment)}: {comment['body']}\n" for comment in people_in(thread["comments"]["nodes"])]
+        parts += ["=== Files that tools write, left out. No step needs to cover them.", *generated, ""]
     return "\n".join(parts)
 
 
 PROMPT = """\
 Make a guided tour of a pull request, for an experienced maintainer who is about to review it. The tour breaks the
-change into stops, says in what order to read them and why, and explains what the code does and why it is done that
+change into steps, says in what order to read them and why, and explains what the code does and why it is done that
 way, above all where its own comments do not say.
 
 What you have:
 - material/diff.txt: the whole diff. Each line has its old line number, its new line number, then +, -, or a space.
-- material/conversation.md: the description, the conversation, and the review threads, numbered.
+- material/conversation.md: the description, the comments, and the review threads. Comments and threads are numbered.
 - material/commits/: each commit's message and patch, in order. Where the code changed its mind between commits, that
   is often the why.
 - {checkout}: the repository with the pull request applied. Read what the diff touches and what calls it. Do not rely
@@ -333,14 +357,14 @@ you finish. Everything outside tour/ is read-only.
 1. tour/outline.json
 {{"summary": "Two or three sentences: the problem, and how this solves it.",
  "map": {{"groups": [{{"id": "server", "label": "On the server"}}],
-         "nodes": [{{"id": "endpoint", "group": "server", "label": "Short name", "note": "Five words on its part", "stop": 3}}],
+         "nodes": [{{"id": "endpoint", "group": "server", "label": "Short name", "note": "Five words on its part", "step": 3}}],
          "edges": [{{"from": "a", "to": "b", "label": "what passes, or when"}}]}},
  "order_why": "One sentence on why this order.",
- "stops": [{{"n": 1, "title": "What this stop is about", "why_here": "One sentence.", "tag": "",
+ "steps": [{{"n": 1, "title": "What this step is about", "why_here": "One sentence.", "tag": "",
             "covers": [{{"path": "a/b.py", "side": "new", "start": 10, "end": 42}}]}}],
  "left_out": [{{"path": "a/b.py", "side": "new", "start": 1, "end": 4, "reason": "imports"}}]}}
 
-2. tour/stop-1.json, tour/stop-2.json, and so on:
+2. tour/step-1.json, tour/step-2.json, and so on:
 {{"n": 1,
  "explain": "What this part does and what the reader needs to know to judge it.",
  "sources": [{{"kind": "commit", "ref": "abc1234def"}}],
@@ -350,31 +374,35 @@ you finish. Everything outside tour/ is read-only.
  "ask_author": [{{"text": "A question worth putting to the author.", "place": 0}}]}}
 
 Rules for the tour:
-- A stop is one idea a reader can hold at once. It can be part of a file, or parts of several. Most tours have four to
-  nine stops; a small change can have one or two. A part's tests belong to that part's stop.
-- Every added and removed line belongs to exactly one stop's "covers", or to "left_out". "new" ranges use new line
+- A step is one idea a reader can hold at once. It can be part of a file, or parts of several. Most tours have four to
+  nine steps; a small change can have one or two. A part's tests belong to that part's step.
+- Every added and removed line belongs to exactly one step's "covers", or to "left_out". "new" ranges use new line
   numbers and cover added lines; "old" ranges use old line numbers and cover removed lines. Ranges may take in
   unchanged lines between.
-- "explain" is the opening of the stop: at most 120 words, in short paragraphs separated by blank lines. What belongs
+- "explain" is the opening of the step: at most 120 words, in short paragraphs separated by blank lines. What belongs
   to particular lines goes in those lines' "note", or in a "why", and not in the opening.
 - "places" are the lines to show: only the ones that matter, at most about 20 lines each, in reading order. They can be
   existing code outside the diff, where that explains the change. The app draws the code from git, so never paste code
   into your text; name functions in backticks.
-- "place" is which of the stop's places something is about, counted from 0. It is shown right under those lines. Use
-  null only for what is about the stop as a whole.
-- "tag" is "Hardest part" for at most one stop, "Mostly moved" where most of the stop's code only moved, else "". Where
+- "place" is which of the step's places something is about, counted from 0. It is shown right under those lines. Use
+  null only for what is about the step as a whole.
+- "tag" is "Hardest part" for at most one step, "Mostly moved" where most of the step's code only moved, else "". Where
   code moved, say exactly what changed besides its place.
-- "sources" say where an explanation comes from. "kind" is one of: commit (its hash), thread (its number),
-  description, conversation, comment (a comment in the code: "path:line"), code (what the code itself shows:
-  "path:line"), inference (your own reasoning, ref ""). Use inference whenever nobody wrote the reason down, and word
+- "sources" say where an explanation comes from. "kind" is one of: commit (its hash), thread (a review thread's number),
+  conversation (a comment's number), description, comment (a comment in the code: "path:line"), code (what the code
+  itself shows: "path:line"), inference (your own reasoning, ref ""). Use inference whenever nobody wrote the reason down, and word
   it so. Never give a person's reason that you cannot point to.
+- Name people. Whenever you say what someone asked, answered, decided, or wrote, give their @username as the conversation
+  has it: "@dana asked whether this could be cached, and @lee said no", never "a maintainer asked" or "the reviewer
+  pointed out". The pull request's author is @{author}: write that, and not "the author". Where several people raised one
+  thing, name each. What the conversation settled is often the why, so say who settled it.
 - Check what the comments and the description claim against the code as it is now. Where one no longer holds, say so.
 - Explain; do not review. Give no verdict and no list of defects. If something puzzled you and the material does not
   settle it, put it in "ask_author", with what you checked, and nowhere else: the reader can turn those questions off.
   Leave "ask_author" empty rather than fill it.
-- A diagram is for a stop that words alone leave hard to follow; most stops have none. Its form is
-  {{"title": "...", "rows": [{{"label": "Before", "steps": ["...", "..."], "end": "good"}}]}}: one or two rows of three to
-  five steps, each at most ten words, read left to right. "end" is "good", "bad", or "" for how the last step turns out.
+- A diagram is for a step that words alone leave hard to follow; most steps have none. Its form is
+  {{"title": "...", "rows": [{{"label": "Before", "boxes": ["...", "..."], "end": "good"}}]}}: one or two rows of three to
+  five boxes, each at most ten words, read left to right. "end" is "good", "bad", or "" for how the last box turns out.
 - The map has at most eight nodes and eight arrows, and shows how the parts call each other, not the files.
 - Write plain American English in short sentences. Say what a term means the first time. The reader knows the project
   well but not this change.
@@ -392,8 +420,8 @@ done, reply with one line saying so.
 """
 
 
-def tour_prompt(checkout: Path, instructions: str = "") -> str:
-    prompt = PROMPT.format(checkout=checkout)
+def tour_prompt(checkout: Path, author: str, instructions: str = "") -> str:
+    prompt = PROMPT.format(checkout=checkout, author=author)
     return prompt + YOURS.format(instructions=instructions.strip()) if instructions.strip() else prompt
 
 
@@ -403,7 +431,7 @@ def tour_prompt(checkout: Path, instructions: str = "") -> str:
 class Checker:
     """Checks a tour's files against the pull request, and gives back what of each can be shown.
 
-    What it returns is the page's own form of a stop: its words cut to a sane length, its places with their code. What
+    What it returns is the page's own form of a step: its words cut to a sane length, its places with their code. What
     does not hold is left out of that and said in `problems`, in words Claude can act on.
     """
 
@@ -442,22 +470,22 @@ class Checker:
 
     def outline(self, raw) -> tuple[dict | None, list[str]]:
         """An outline as the page shows it, and what in it does not hold. None if it cannot be used at all."""
-        if not isinstance(raw, dict) or not isinstance(raw.get("stops"), list) or not raw["stops"]:
-            return None, ['it should be an object with a "summary", a "map" and a list of "stops"']
-        if len(raw["stops"]) > MOST_STOPS:
-            return None, [f"it has {len(raw['stops'])} stops, and {MOST_STOPS} is the most"]
+        if not isinstance(raw, dict) or not isinstance(raw.get("steps"), list) or not raw["steps"]:
+            return None, ['it should be an object with a "summary", a "map" and a list of "steps"']
+        if len(raw["steps"]) > MOST_STEPS:
+            return None, [f"it has {len(raw['steps'])} steps, and {MOST_STEPS} is the most"]
         problems: list[str] = []
         taken: set[tuple[str, str, int]] = set()
-        stops = []
-        for number, stop in enumerate(raw["stops"], start=1):
-            if not isinstance(stop, dict) or stop.get("n") != number or not _words(stop.get("title"), 200):
-                return None, [f'stop {number} in "stops" needs "n": {number} and a "title"']
-            covered = self._covered(stop.get("covers"), f"stop {number}", problems) - taken
+        steps = []
+        for number, step in enumerate(raw["steps"], start=1):
+            if not isinstance(step, dict) or step.get("n") != number or not _words(step.get("title"), 200):
+                return None, [f'step {number} in "steps" needs "n": {number} and a "title"']
+            covered = self._covered(step.get("covers"), f"step {number}", problems) - taken
             taken |= covered
-            tag = stop.get("tag") if stop.get("tag") in TAGS else ""
+            tag = step.get("tag") if step.get("tag") in TAGS else ""
             paths = {path for path, _, _ in covered}
-            stops.append({
-                "n": number, "title": _words(stop["title"], 200), "why_here": _words(stop.get("why_here"), 400), "tag": tag,
+            steps.append({
+                "n": number, "title": _words(step["title"], 200), "why_here": _words(step.get("why_here"), 400), "tag": tag,
                 "added": sum(side == "new" for _, side, _ in covered), "removed": sum(side == "old" for _, side, _ in covered),
                 "files": list(dict.fromkeys(path.rsplit("/", 1)[-1] for path in self.change.files if path in paths)),
                 "covers": _ranges(covered), "mark": self._mark(covered),
@@ -471,11 +499,11 @@ class Checker:
         missed = _ranges(self._changed - taken)
         for item in missed:
             problems.append(
-                f'no stop covers, and "left_out" does not list, {_place(item)} ({"removed" if item["side"] == "old" else "added"} lines)'
+                f'no step covers, and "left_out" does not list, {_place(item)} ({"removed" if item["side"] == "old" else "added"} lines)'
             )
         return {
-            "summary": _prose(raw.get("summary"), 2_000), "order_why": _words(raw.get("order_why"), 600), "stops": stops,
-            "map": self._map(raw.get("map"), len(stops), problems), "left_out": left_out, "missed": missed,
+            "summary": _prose(raw.get("summary"), 2_000), "order_why": _words(raw.get("order_why"), 600), "steps": steps,
+            "map": self._map(raw.get("map"), len(steps), problems), "left_out": left_out, "missed": missed,
             "total": len(self._changed), "generated": [file.path for file in self.change.files.values() if file.generated],
         }, problems
 
@@ -491,11 +519,11 @@ class Checker:
         return covered
 
     def _mark(self, covered: set[tuple[str, str, int]]) -> str:
-        """Names what the lines a stop covers say, wherever they have moved to: whether you have read it goes by this."""
+        """Names what the lines a step covers say, wherever they have moved to: whether you have read it goes by this."""
         said = "\n".join(f"{path} {side} {self._said[path, side, line]}" for path, side, line in sorted(covered))
         return hashlib.sha256(said.encode("utf-8")).hexdigest()[:20]
 
-    def _map(self, raw, stops: int, problems: list[str]) -> dict | None:
+    def _map(self, raw, steps: int, problems: list[str]) -> dict | None:
         """The map, or None if it does not hold together: the page then goes without one."""
         def fail(words: str) -> None:
             problems.append(f'the "map" {words}')
@@ -515,12 +543,12 @@ class Checker:
                 return fail('has a node with no "id" or no "label"')
             if _words(node.get("group"), 60) not in known:
                 return fail(f"puts {_quoted(node.get('label'))} in a group it does not have")
-            stop = node.get("stop")
-            if not _is_number(stop) or not 1 <= stop <= stops:
-                return fail(f'gives {_quoted(node.get("label"))} a "stop" that the tour does not have')
+            step = node.get("step")
+            if not _is_number(step) or not 1 <= step <= steps:
+                return fail(f'gives {_quoted(node.get("label"))} a "step" that the tour does not have')
             nodes.append({
                 "id": _words(node["id"], 60), "group": _words(node["group"], 60), "label": _words(node["label"], 60),
-                "note": _words(node.get("note"), 90), "stop": stop,
+                "note": _words(node.get("note"), 90), "step": step,
             })
         known = {node["id"] for node in nodes}
         if len(known) < len(nodes) or not nodes:
@@ -533,10 +561,10 @@ class Checker:
                 edges.append({"from": ends[0], "to": ends[1], "label": _words(edge.get("label"), 60)})
         return {"groups": groups, "nodes": nodes, "edges": edges}
 
-    # ......................................................... a stop
+    # ......................................................... a step
 
-    def stop(self, raw, number: int) -> tuple[dict | None, list[str]]:
-        """A stop as the page shows it, and what in it does not hold. None if it cannot be used at all."""
+    def step(self, raw, number: int) -> tuple[dict | None, list[str]]:
+        """A step as the page shows it, and what in it does not hold. None if it cannot be used at all."""
         if not isinstance(raw, dict) or not _prose(raw.get("explain"), 6_000):
             return None, ['it should be an object with an "explain" and a list of "places"']
         problems: list[str] = []
@@ -556,7 +584,7 @@ class Checker:
         def under(item: dict, what: str) -> int | None:
             index = item.get("place")
             if index is not None and (not _is_number(index) or index not in at):
-                problems.append(f'{what} names a "place" the stop does not have: {_quoted(index)}')
+                problems.append(f'{what} names a "place" the step does not have: {_quoted(index)}')
             return at.get(index) if _is_number(index) else None
 
         whys = []
@@ -622,6 +650,9 @@ class Checker:
         if kind == "thread":
             number = re.search(r"\d+", ref)
             return {"kind": kind, "ref": int(number[0])} if number and 1 <= int(number[0]) <= len(self.change.threads) else None
+        if kind == "conversation" and ref.strip():
+            number = re.search(r"\d+", ref)
+            return {"kind": kind, "ref": int(number[0])} if number and 1 <= int(number[0]) <= len(self.change.comments) else None
         if kind in ("comment", "code"):
             match = re.fullmatch(r"(.+?):(\d+)(?:-(\d+))?", ref.strip())
             lines = self.file(match[1]) if match else None
@@ -634,11 +665,11 @@ def _diagram(raw, problems: list[str]) -> dict | None:
         return None
     rows = []
     for row in raw.get("rows") if isinstance(raw, dict) and isinstance(raw.get("rows"), list) else []:
-        steps = [_words(step, 160) for step in row["steps"]] if isinstance(row, dict) and isinstance(row.get("steps"), list) else []
-        if 2 <= len(steps) <= 7 and all(steps):
-            rows.append({"label": _words(row.get("label"), 160), "steps": steps, "end": row.get("end") if row.get("end") in ("good", "bad") else ""})
+        boxes = [_words(box, 160) for box in row["boxes"]] if isinstance(row, dict) and isinstance(row.get("boxes"), list) else []
+        if 2 <= len(boxes) <= 7 and all(boxes):
+            rows.append({"label": _words(row.get("label"), 160), "boxes": boxes, "end": row.get("end") if row.get("end") in ("good", "bad") else ""})
     if not rows or len(rows) > 3:
-        problems.append('its "diagram" should have one or two "rows", each with three to five "steps"')
+        problems.append('its "diagram" should have one or two "rows", each with three to five "boxes"')
         return None
     return {"title": _words(raw.get("title"), 200), "rows": rows}
 
@@ -688,12 +719,12 @@ class Draft:
     """A tour as far as Claude has written it."""
 
     outline: dict | None = None
-    stops: dict[int, dict] = field(default_factory=dict)
+    steps: dict[int, dict] = field(default_factory=dict)
     problems: dict[str, list[str]] = field(default_factory=dict)       # by the file they are in
 
     @property
     def complete(self) -> bool:
-        return self.outline is not None and len(self.stops) == len(self.outline["stops"])
+        return self.outline is not None and len(self.steps) == len(self.outline["steps"])
 
 
 class Working:
@@ -710,11 +741,10 @@ class Working:
     def written(self) -> Path:
         return self.folder / "tour"
 
-    def prepare(self, tree: Path, base_ref: str, talk: dict) -> Change:
-        """Gather what Claude is to read, and make the place it is to write in."""
-        change = read_change(tree, base_ref, threads=[
-            next((comment["url"] for comment in thread["comments"]["nodes"] if comment.get("url")), "") for thread in threads_of(talk)
-        ])
+    def prepare(self, tree: Path, base_ref: str, found: dict, *, bots: Iterable[str] = ()) -> Change:
+        """Gather what Claude is to read, and make the place it is to write in. `found` is fetch_conversation's."""
+        talk = Talk(found, bots)
+        change = read_change(tree, base_ref, **talk.places())
         self.written.mkdir(parents=True, exist_ok=True)
         write_material(self.folder / "material", tree, change, talk)
         change.save(self.change_path)
@@ -741,11 +771,11 @@ class Working:
                     return draft
                 self._checker = Checker(tree, Change.load(self.change_path))
             draft.outline = self._checked("outline.json", self._checker.outline, draft)
-            for stop in draft.outline["stops"] if draft.outline else ():
-                number = stop["n"]
-                found = self._checked(f"stop-{number}.json", lambda raw, number=number: self._checker.stop(raw, number), draft)
+            for step in draft.outline["steps"] if draft.outline else ():
+                number = step["n"]
+                found = self._checked(f"step-{number}.json", lambda raw, number=number: self._checker.step(raw, number), draft)
                 if found is not None:
-                    draft.stops[number] = found
+                    draft.steps[number] = found
             return draft
 
     def _checked(self, name: str, check, draft: Draft):
@@ -768,9 +798,9 @@ class Working:
         if draft.outline is None:
             problems.setdefault("tour/outline.json", ["it is missing"])
         else:
-            for stop in draft.outline["stops"]:
-                if stop["n"] not in draft.stops:
-                    problems.setdefault(f"tour/stop-{stop['n']}.json", ["it is missing"])
+            for step in draft.outline["steps"]:
+                if step["n"] not in draft.steps:
+                    problems.setdefault(f"tour/step-{step['n']}.json", ["it is missing"])
         if not problems:
             return ""
         return REPAIR.format(problems="\n".join(f"- {name}: {'; '.join(said[:12])}." for name, said in problems.items()))
@@ -791,10 +821,18 @@ def _read_and(check, path: Path, size: int) -> tuple:
 
 @dataclass(frozen=True)
 class Marks:
-    """What you have done with a tour: the stops you have read, and whether questions for the author show."""
+    """What you have done with a tour: the steps you have read, and whether questions for the author show."""
 
     read: frozenset[str] = frozenset()        # by what their lines said: see Checker._mark
     questions: bool = False
+    # The items of steps you have closed, by what they say (see _item_mark), and those of them you closed with the
+    # questions on show. The questions on show open an item that has one, since it would not be seen otherwise, but not
+    # one you have closed since: you have seen it.
+    closed: frozenset[str] = frozenset()
+    settled: frozenset[str] = frozenset()
+
+    def open(self, item: str, asks: int) -> bool:
+        return item not in self.closed or bool(self.questions and asks and item not in self.settled)
 
 
 def tour_folder(config: Config, repo: str, number: int, *, sensitive: bool) -> Path:
@@ -805,8 +843,8 @@ def as_kept(about: dict, change: Change, draft: Draft) -> dict:
     """A tour in the form it is kept in, which is also what the page is made from while it is still being written.
     `about` is what the session knows of how it was made."""
     return {
-        "version": VERSION, **about, "base": change.base, "head": change.head, "threads": list(change.threads),
-        "outline": draft.outline, "stops": [draft.stops.get(stop["n"]) for stop in draft.outline["stops"]],
+        "version": VERSION, **about, "base": change.base, "head": change.head, "threads": change.threads, "comments": change.comments,
+        "outline": draft.outline, "steps": [draft.steps.get(step["n"]) for step in draft.outline["steps"]],
     }
 
 
@@ -821,10 +859,30 @@ def kept_tour(folder: Path) -> dict | None:
     """The tour kept in a folder, or None if there is none that this version of the app can show."""
     try:
         kept = json.loads((folder / "tour.json").read_text(encoding="utf-8"))
-        usable = kept["version"] == VERSION and len(kept["stops"]) == len(kept["outline"]["stops"]) and isinstance(kept["session"], str)
+        if kept["version"] == 1:
+            kept = _from_the_first_form(kept)
+        usable = kept["version"] == VERSION and len(kept["steps"]) == len(kept["outline"]["steps"]) and isinstance(kept["session"], str)
     except (OSError, ValueError, KeyError, TypeError):
         return None
     return kept if usable else None
+
+
+def _from_the_first_form(kept: dict) -> dict:
+    """A tour kept by the first few days' versions of the app, which called its steps stops and did not keep whose the
+    review threads were, in the form of today's."""
+    outline = kept["outline"]
+    drawn = outline["map"]
+    if drawn:
+        drawn = {**drawn, "nodes": [{**node, "step": node["stop"]} for node in drawn["nodes"]]}
+    steps = [
+        step and {**step, "diagram": step["diagram"] and {
+            **step["diagram"], "rows": [{**row, "boxes": row["steps"]} for row in step["diagram"]["rows"]],
+        }} for step in kept["stops"]
+    ]
+    return {
+        **kept, "version": VERSION, "outline": {**outline, "steps": outline["stops"], "map": drawn}, "steps": steps,
+        "threads": [[address, ""] for address in kept["threads"]], "comments": [],
+    }
 
 
 def marks(folder: Path, session: str) -> Marks:
@@ -832,7 +890,8 @@ def marks(folder: Path, session: str) -> Marks:
     try:
         raw = json.loads((folder / "marks.json").read_text(encoding="utf-8"))
         if raw["session"] == session:
-            return Marks(frozenset(str(mark) for mark in raw["read"]), raw.get("questions") is True)
+            read, closed, settled = (frozenset(str(mark) for mark in raw.get(part) or ()) for part in ("read", "closed", "settled"))
+            return Marks(read, raw.get("questions") is True, closed, settled)
     except (OSError, ValueError, KeyError, TypeError):
         pass
     return Marks()
@@ -841,14 +900,27 @@ def marks(folder: Path, session: str) -> Marks:
 _marking = threading.Lock()
 
 
-def set_marks(folder: Path, session: str, *, mark: str | None = None, read: bool = True, questions: bool | None = None) -> Marks:
+def set_marks(
+    folder: Path, session: str, *, step: str | None = None, read: bool = True, item: str | None = None, closed: bool = True,
+    questions: bool | None = None,
+) -> Marks:
+    """Note one thing you did: a step read or not after all, an item of one closed or opened, or the questions for the
+    author shown or put away."""
     with _marking:
         was = marks(folder, session)
-        now = Marks(
-            was.read if mark is None else was.read | {mark} if read else was.read - {mark},
-            was.questions if questions is None else questions,
-        )
-        _write(folder / "marks.json", {"session": session, "read": sorted(now.read), "questions": now.questions})
+        now = was
+        if step is not None:
+            now = replace(now, read=was.read | {step} if read else was.read - {step})
+        if item is not None:
+            now = replace(
+                now, closed=was.closed | {item} if closed else was.closed - {item},
+                settled=was.settled | {item} if closed and was.questions else was.settled - {item},
+            )
+        if questions is not None:
+            now = replace(now, questions=questions, settled=frozenset())
+        _write(folder / "marks.json", {
+            "session": session, "read": sorted(now.read), "questions": now.questions, "closed": sorted(now.closed), "settled": sorted(now.settled),
+        })
         return now
 
 
@@ -879,59 +951,71 @@ def is_comment(text: str) -> bool:
 def shown(kept: dict, marked: Marks, *, repo: str, number: int) -> dict:
     """A tour as its page's template takes it: words as text ready for a page, and addresses for its links.
 
-    `kept` is as_kept's. A stop that is not written yet is there with `ready` false, by its title. Raises KeyError,
+    `kept` is as_kept's. A step that is not written yet is there with `ready` false, by its title. Raises KeyError,
     TypeError or ValueError for a kept file that is not as this app wrote it.
     """
-    outline, head, threads = kept["outline"], str(kept["head"]), kept["threads"]
+    outline, head = kept["outline"], str(kept["head"])
 
     def sources(found: list) -> list[dict]:
-        links = [(source, *source_link(source, repo, number, head, threads)) for source in found]
+        links = [(source, *source_link(source, repo, number, head, kept["threads"], kept["comments"])) for source in found]
         return [{"words": words, "href": href, "on_pr": bool(href) and "/blob/" not in href, "ours": href is None} for _, words, href in links]
 
     def why(item: dict) -> dict:
-        return {"question": in_words(item["question"]), "answer": paragraphs(item["answer"]), "sources": sources(item["sources"])}
+        mark = _item_mark(item["question"], item["answer"])
+        return {
+            "question": in_words(item["question"]), "answer": paragraphs(item["answer"]), "sources": sources(item["sources"]),
+            "mark": mark, "open": marked.open(mark, 0),
+        }
 
-    stops = []
-    for about, stop in zip(outline["stops"], kept["stops"], strict=True):
+    steps = []
+    for about, step in zip(outline["steps"], kept["steps"], strict=True):
         added, removed = int(about["added"]), int(about["removed"])
         files = [str(name) for name in about["files"]]
         view = {
             "n": int(about["n"]), "title": in_words(about["title"]), "plain": str(about["title"]).replace("`", ""), "why_here": in_words(about["why_here"]),
-            "tag": about["tag"], "mark": str(about["mark"]), "read": about["mark"] in marked.read, "ready": stop is not None,
+            "tag": about["tag"], "mark": str(about["mark"]), "read": about["mark"] in marked.read, "ready": step is not None,
             "size": " ".join(filter(None, (f"+{added:,}" if added else "", f"−{removed:,}" if removed else ""))),
             "files": ", ".join(files) if len(files) < 4 else f"{len(files)} files", "all_files": ", ".join(files), "asks": 0,
         }
-        if stop is not None:
+        if step is not None:
             places = []
-            for index, place in enumerate(stop["places"]):
+            for index, place in enumerate(step["places"]):
                 start, end = int(place["start"]), int(place["end"])
+                asks = [paragraphs(item["text"]) for item in step["asks"] if item["place"] == index]
+                mark = _item_mark(place["path"], place["side"], place["note"], *(row[3] for row in place["rows"]))
                 places.append({
+                    "mark": mark, "open": marked.open(mark, len(asks)), "closed": mark in marked.closed,
                     "path": str(place["path"]), "note": in_words(place["note"]), "href": lines_on_github(repo, number, place),
                     "lines": f"line {start}" if start == end else f"lines {start} to {end}", "old": place["side"] == "old",
                     "rows": [
                         {"line": old if kind == "-" or new is None else new, "kind": kind.strip(), "text": text, "comment": is_comment(text)}
                         for kind, old, new, text in place["rows"]
                     ],
-                    "whys": [why(item) for item in stop["whys"] if item["place"] == index],
-                    "asks": [paragraphs(item["text"]) for item in stop["asks"] if item["place"] == index],
+                    "whys": [why(item) for item in step["whys"] if item["place"] == index],
+                    "asks": asks,
                 })
             view.update(
-                explain=paragraphs(stop["explain"]), sources=sources(stop["sources"]), diagram=stop["diagram"], places=places,
-                whys=[why(item) for item in stop["whys"] if item["place"] is None],
-                whole=[paragraphs(item["text"]) for item in stop["asks"] if item["place"] is None], asks=len(stop["asks"]),
+                explain=paragraphs(step["explain"]), sources=sources(step["sources"]), diagram=step["diagram"], places=places,
+                whys=[why(item) for item in step["whys"] if item["place"] is None],
+                whole=[paragraphs(item["text"]) for item in step["asks"] if item["place"] is None], asks=len(step["asks"]),
             )
-        stops.append(view)
+        steps.append(view)
     left = sum(int(item["count"]) for item in outline["left_out"])
     missed = sum(int(item["end"]) - int(item["start"]) + 1 for item in outline["missed"])
     return {
         "session": str(kept["session"]), "head": head[:7], "commit": head, "summary": paragraphs(outline["summary"]),
-        "order_why": in_words(outline["order_why"]), "map": outline["map"], "stops": stops, "questions": marked.questions,
-        "asks": sum(stop["asks"] for stop in stops), "read": sum(stop["read"] for stop in stops),
+        "order_why": in_words(outline["order_why"]), "map": outline["map"], "steps": steps, "questions": marked.questions,
+        "asks": sum(step["asks"] for step in steps), "read": sum(step["read"] for step in steps),
         "total": int(outline["total"]), "left_out": left, "left_why": ", ".join(dict.fromkeys(str(item["reason"]) for item in outline["left_out"] if item["reason"])),
         "missed_count": missed, "generated": outline["generated"],
         "missed": [{"words": f"{_place(item)}{' (removed)' if item['side'] == 'old' else ''}", "href": lines_on_github(repo, number, item)} for item in outline["missed"]],
-        "complete": all(stop["ready"] for stop in stops),
+        "complete": all(step["ready"] for step in steps),
     }
+
+
+def _item_mark(*said: str) -> str:
+    """Names one item of a step by what it says, so that it is still closed when the page is drawn again."""
+    return hashlib.sha256("\n".join(map(str, said)).encode("utf-8")).hexdigest()[:20]
 
 
 def lines_on_github(repo: str, number: int, place: dict) -> str | None:
@@ -944,21 +1028,27 @@ def lines_on_github(repo: str, number: int, place: dict) -> str | None:
     return f"https://github.com/{repo}/pull/{int(number)}/files#diff-{hashlib.sha256(place['path'].encode()).hexdigest()}{lines}"
 
 
-def source_link(source: dict, repo: str, number: int, head: str, threads: list[str]) -> tuple[str, str | None]:
+def source_link(source: dict, repo: str, number: int, head: str, threads: list, comments: list) -> tuple[str, str | None]:
     """A source in words, and where it is. The address is put together here, from what was checked, and checked again:
     a kept tour is a file, and can have come from another machine."""
     kind, ref = source.get("kind"), source.get("ref")
     here = f"https://github.com/{repo}" if REPO_NAME.fullmatch(repo) else None
     page = here and f"{here}/pull/{int(number)}"
+
+    def said(places: list) -> tuple[str, str | None]:
+        address, who = places[ref - 1] if 1 <= ref <= len(places) else ("", "")
+        return who, address if page and str(address).startswith(f"{page}#") else page
+
     if kind == "commit" and re.fullmatch(r"[0-9a-f]{7,40}", str(ref)):
         return f"commit {ref[:7]}", page and f"{page}/commits/{ref}"
     if kind == "thread" and _is_number(ref):
-        address = threads[ref - 1] if 1 <= ref <= len(threads) else ""
-        return f"review thread {ref}", address if page and str(address).startswith(f"{page}#") else page
-    if kind == "description":
-        return "the description", page
-    if kind == "conversation":
-        return "the conversation", page
+        who, address = said(threads)
+        return f"review thread by @{who}" if who else f"review thread {ref}", address
+    if kind == "conversation" and _is_number(ref):
+        who, address = said(comments)
+        return f"comment by @{who}" if who else "the conversation", address
+    if kind in ("description", "conversation"):
+        return f"the {kind}", page
     if kind in ("comment", "code") and isinstance(ref, str) and _is_number(source.get("line")) and re.fullmatch(r"[0-9a-f]{40}", head):
         words = ("code comment, " if kind == "comment" else "") + f"{ref.rsplit('/', 1)[-1]} {source['line']}"
         return words, here and f"{here}/blob/{head}/{quote(ref)}#L{source['line']}"

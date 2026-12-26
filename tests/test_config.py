@@ -212,7 +212,7 @@ def test_the_example_configuration_loads(tmp_path):
     assert config.sessions.notes_dir is None           # off until the user chooses a folder
     assert config.sessions.profiles[0].label == "Full review"
     assert config.track.owners == ()
-    assert (config.tour.model, config.tour.effort, config.tour.instructions) == ("opus", "high", "")
+    assert (config.tour.model, config.tour.effort, config.tour.instructions) == ("opus", "xhigh", "")
 
 
 def test_init_writes_the_example_where_the_app_will_look(xdg_dirs, tmp_path, monkeypatch, capsys):

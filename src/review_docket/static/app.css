@@ -1132,8 +1132,8 @@ a.history-title:hover { text-decoration: underline; }
 
 /* ---------------------------------------------------------------- tour */
 
-/* A guided tour of a pull request, or the way to make one. Its words are held to a width that reads well, and its code
-   has all the room there is. */
+/* A guided tour of a pull request, or the way to make one. All its words are held to one width, which reads well, and its
+   code has all the room there is. */
 .tour-page, .tour-progress { max-width: 72rem; margin: 0 auto; padding: 0 1.4rem; }
 .tour-page { padding-top: 1.2rem; padding-bottom: 3.5rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
 .tour-page[hidden] { display: none; }
@@ -1142,17 +1142,16 @@ a.history-title:hover { text-decoration: underline; }
 .tour-page .ref { color: var(--ink-2); }
 .tour-page .tag { font-size: 0.85rem; font-weight: 400; letter-spacing: 0; vertical-align: 0.15em; }
 .tour-page .tour-hard { color: var(--amber); border-color: currentColor; }
-.tour-prose, .tour-order { max-width: 72ch; }
+.tour-prose, .tour-because, .tour-note, .tour-none p, .tour-why p, .tour-ask p { max-width: 90ch; }
 .tour-prose, .tour-why, .tour-ask { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.6rem; }
 .tour-prose h2 { margin-bottom: 0; }
 .tour-prose p, .tour-why p, .tour-ask p { overflow-wrap: anywhere; }
-.tour-order { color: var(--ink-2); margin-bottom: 0.6rem; }
-.tour-note { max-width: 72ch; color: var(--amber); overflow-wrap: anywhere; }
+.tour-because { color: var(--ink-2); margin-bottom: 0.6rem; }
+.tour-note { color: var(--amber); overflow-wrap: anywhere; }
 .tour-none { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.1rem; }
-.tour-none p { max-width: 72ch; }
 .tour-make { margin-top: 0.9rem; }
 
-/* Which stop you are at, and the ways to the others. It stays at the top as a stop scrolls. */
+/* Which step you are at, and the ways to the others. It stays at the top as a step scrolls. */
 .tour-bar {
   position: sticky; top: var(--bar); z-index: 4;
   display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem 0.7rem;
@@ -1161,19 +1160,19 @@ a.history-title:hover { text-decoration: underline; }
 }
 .in-desktop .tour-bar { top: 0; }
 .tour-bar > .quiet { margin-left: -0.6rem; }
-.tour-steps { flex: 1 1 auto; display: flex; justify-content: center; flex-wrap: wrap; gap: 0.15rem; }
-.tour-step { border: 0; background: none; padding: 0.15rem; }
-/* A stop's number in a circle: hollow until you have read it, then a tick; filled where you are. */
-.tour-step > span, .tour-n {
+.tour-dots { flex: 1 1 auto; display: flex; justify-content: center; flex-wrap: wrap; gap: 0.15rem; }
+.tour-dot { border: 0; background: none; padding: 0.15rem; }
+/* A step's number in a circle: hollow until you have read it, then a tick; filled where you are. */
+.tour-dot > span, .tour-n {
   display: inline-grid; place-items: center; flex: none; width: 1.7rem; height: 1.7rem;
   border: 1.5px solid var(--ink-3); border-radius: 50%; color: var(--ink-2); font-size: 0.9rem; font-weight: 700; line-height: 1;
 }
-.tour-step:hover > span { border-color: var(--ink); color: var(--ink); }
+.tour-dot:hover > span { border-color: var(--ink); color: var(--ink); }
 .is-read > span:first-child, .is-read > .tour-n { border-color: var(--green); color: var(--green); }
-.tour-step.is-read > span, .tour-stop.is-read > .tour-n > span, .tour-node.is-read > .tour-n > span { font-size: 0; }
-.tour-step.is-read > span::before, .tour-stop.is-read > .tour-n::before, .tour-node.is-read > .tour-n::before { content: "✓"; font-size: 0.95rem; }
-.tour-step.is-coming > span { border-style: dotted; color: var(--ink-3); }
-.tour-step[aria-current] > span { background: var(--iris); border-color: var(--iris); border-style: solid; color: var(--paper); }
+.tour-dot.is-read > span, .tour-row.is-read > .tour-n > span, .tour-node.is-read > .tour-n > span { font-size: 0; }
+.tour-dot.is-read > span::before, .tour-row.is-read > .tour-n::before, .tour-node.is-read > .tour-n::before { content: "✓"; font-size: 0.95rem; }
+.tour-dot.is-coming > span { border-style: dotted; color: var(--ink-3); }
+.tour-dot[aria-current] > span { background: var(--iris); border-color: var(--iris); border-style: solid; color: var(--paper); }
 .tour-at { display: none; color: var(--ink-2); font-weight: 600; }
 .tour-turn { display: flex; gap: 0.4rem; }
 .tour-bar button[disabled] { cursor: default; }
@@ -1188,13 +1187,13 @@ a.history-title:hover { text-decoration: underline; }
 @keyframes tour-pulse { 50% { opacity: 0.25; } }
 @media (prefers-reduced-motion: reduce) { .tour-pulse { animation: none; } }
 
-/* The stops, in the order to read them. */
-.tour-stops { border-bottom: 1px solid var(--rule); }
-.tour-stop {
+/* The steps, in the order to read them. */
+.tour-order { border-bottom: 1px solid var(--rule); }
+.tour-row {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.8rem; align-items: start; width: 100%;
   padding: 0.6rem 0.5rem; border: 0; border-top: 1px solid var(--rule); border-radius: 0; background: none; text-align: left;
 }
-.tour-stop:hover { background: var(--surface); }
+.tour-row:hover { background: var(--surface); }
 .tour-what b { font-weight: 650; }
 .tour-why-here { display: block; color: var(--ink-2); }
 .tour-size { color: var(--ink-3); font-size: 0.93rem; text-align: right; max-width: 18rem; overflow-wrap: anywhere; }
@@ -1205,12 +1204,30 @@ a.history-title:hover { text-decoration: underline; }
 .tour-sources a:hover { border-color: var(--ink-3); color: var(--ink); }
 .tour-sources .is-ours { border: 1px dotted var(--ink-3); }
 
-/* Lines of code, with what to see in them above and why they are so below. */
-.tour-place, .tour-whole { border: 1px solid var(--rule); border-radius: 8px; overflow: clip; }
-.tour-place > header { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding: 0.45rem 0.9rem; background: var(--surface); border-bottom: 1px solid var(--rule); }
+/* The items of a step: lines of code, with what to see in them above and why they are so below, or a why about the step
+   as a whole. Each closes to its heading and the line that says what it is. The heading stays under the bar while the
+   item goes by, so that there is always a way to close the one you are reading. */
+.tour-item { border: 1px solid var(--rule); border-radius: 8px; overflow: clip; }
+.tour-item > header {
+  position: sticky; top: calc(var(--bar) + var(--tour-bar, var(--bar))); z-index: 1;
+  display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.35rem 0.9rem 0.35rem 0.5rem;
+  background: var(--surface); border-bottom: 1px solid var(--rule);
+}
+.in-desktop .tour-item > header { top: var(--tour-bar, var(--bar)); }
+.tour-item > header a { flex: none; font-size: 0.93rem; }
+.tour-closer {
+  flex: 1 1 auto; display: flex; align-items: baseline; gap: 0.5rem; min-width: 0; padding: 0.1rem 0.35rem;
+  border: 0; background: none; text-align: left; font-weight: 700; overflow-wrap: anywhere;
+}
+.tour-closer svg { flex: none; align-self: center; color: var(--ink-3); transition: transform 0.12s; }
+.tour-closer:hover svg { color: var(--ink); }
+.tour-closer[aria-expanded="false"] svg { transform: rotate(-90deg); }
+@media (prefers-reduced-motion: reduce) { .tour-closer svg { transition: none; } }
+.tour-item[data-closed] > .tour-inside { display: none; }
+.tour-item[data-closed] > :nth-last-child(2) { border-bottom: 0; }
 .tour-path { font: 0.93rem/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; overflow-wrap: anywhere; }
-.tour-place > header a { flex: none; font-size: 0.93rem; }
-.tour-see { padding: 0.55rem 0.9rem; background: var(--surface); border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; }
+/* As wide as the item, for its color, with its words no wider than the rest of the tour's. */
+.tour-see { padding: 0.55rem max(0.9rem, calc(100% - 0.9rem - 90ch)) 0.55rem 0.9rem; background: var(--surface); border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; }
 .tour-code { overflow-x: auto; font: 0.9rem/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; tab-size: 4; }
 .tour-code table { border-collapse: collapse; min-width: 100%; }
 .tour-code td { padding: 0; white-space: pre; }
@@ -1221,9 +1238,8 @@ a.history-title:hover { text-decoration: underline; }
 .tour-code .is-old { background: color-mix(in srgb, var(--red) 14%, transparent); }
 .tour-code .is-comment { color: var(--ink-2); }
 .tour-why, .tour-ask { padding: 0.75rem 0.9rem; background: var(--surface); }
-.tour-place > .tour-why, .tour-place > .tour-ask { border-top: 1px solid var(--rule); }
+.tour-inside > :is(.tour-why, .tour-ask):not(:first-child) { border-top: 1px solid var(--rule); }
 .tour-why h3, .tour-ask h3 { margin: 0; font-size: 1rem; font-weight: 700; }
-.tour-why p, .tour-ask p { max-width: 90ch; }
 .tour-ask { box-shadow: inset 3px 0 0 var(--amber); }
 .tour:not([data-questions]) [data-ask] { display: none; }
 
@@ -1248,8 +1264,8 @@ a.history-title:hover { text-decoration: underline; }
 .tour-flow .is-good { border-color: var(--green); color: var(--green); font-weight: 650; }
 .tour-flow .is-bad { border-color: var(--red); color: var(--red); font-weight: 650; }
 
-/* The map: drawn by the page's script where there is room, and otherwise a list of its arrows. */
-.tour-map { overflow-x: auto; }
+/* The map: drawn by the page's script to fit, where that leaves it large enough to read, and otherwise a list of its
+   arrows. It never scrolls. */
 .is-drawn > .tour-arrows { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .tour-arrows { padding-left: 1.2rem; display: grid; gap: 0.25rem; color: var(--ink-2); }
 .tour-drawn { position: relative; margin: 0 auto; }
@@ -1258,9 +1274,10 @@ a.history-title:hover { text-decoration: underline; }
 .tour-tip { fill: var(--ink-3); }
 .tour-drawn text { fill: var(--ink-2); font-size: 12.5px; paint-order: stroke; stroke: var(--paper); stroke-width: 5px; stroke-linejoin: round; }
 .tour-band { position: absolute; border: 1px solid var(--rule); border-radius: 10px; background: color-mix(in srgb, var(--surface) 60%, transparent); }
-.tour-band span { position: absolute; left: 0.8rem; top: 0.4rem; color: var(--ink-3); font-size: 0.93rem; font-weight: 600; }
+.tour-band-name { position: absolute; padding: 0 4px; border-radius: 4px; background: color-mix(in srgb, var(--surface) 60%, var(--paper)); color: var(--ink-3); font-size: 0.93rem; font-weight: 600; }
 .tour-node {
-  position: absolute; display: flex; align-items: center; gap: 0.6rem; padding: 0.3rem 0.6rem;
+  position: absolute; display: flex; align-items: center; gap: 0.6rem; padding: 0.35rem 0.6rem;
+  width: 186px; min-width: min-content; min-height: 52px;       /* and then as the script has measured it */
   border-color: var(--ink-3); border-radius: 8px; font-size: 0.93rem; line-height: 1.25; text-align: left;
 }
 .tour-node:hover { border-color: var(--ink); }
@@ -1268,10 +1285,10 @@ a.history-title:hover { text-decoration: underline; }
 .tour-node.is-next { border-color: var(--iris); background: var(--iris-wash); }
 
 @media (max-width: 40rem) {
-  .tour-steps { display: none; }
+  .tour-dots { display: none; }
   .tour-at { display: inline; flex: 1; text-align: center; }
   .tour-size { display: none; }
-  .tour-stop { grid-template-columns: auto minmax(0, 1fr); }
+  .tour-row { grid-template-columns: auto minmax(0, 1fr); }
   .tour-page, .tour-progress { padding-left: 1rem; padding-right: 1rem; }
   .tour-bar { padding-left: 1rem; padding-right: 1rem; }
   .tour-flow ol { flex-direction: column; flex-wrap: nowrap; gap: 1.5rem; }

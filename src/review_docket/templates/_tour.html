@@ -15,6 +15,11 @@
 </div>
 {%- endmacro %}
 
+{# What opens and closes an item of a step. Closed, an item is this and the line that says what it is. #}
+{% macro closer(item, name) -%}
+<button type="button" class="tour-closer" data-close-item aria-expanded="{{ 'true' if item.open else 'false' }}"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>{{ name }}</button>
+{%- endmacro %}
+
 {# Put away until you ask for them, with the switch over the tour. #}
 {% macro ask(parts) -%}
 <div class="tour-ask" data-ask>
@@ -56,7 +61,7 @@
     <header class="detail-head"><p class="ref">{{ page.ref }}</p><h1>{{ page.title }}</h1></header>
     {% if making %}
     {{ progress("Claude is reading the pull request." if making.kind == "running" else "Getting the pull request's code and conversation ready.") }}
-    <p class="fine">The order to read in comes first, usually after a few minutes, and then the stops, one by one. You can start on them as they come.</p>
+    <p class="fine">The order to read in comes first, usually after a few minutes, and then the steps, one by one. You can start on them as they come.</p>
     {% elif page.finished %}
     <p>There is no tour of this pull request. It has finished, so none can be made here.</p>
     {% else %}
@@ -65,7 +70,7 @@
     <section aria-labelledby="make-heading">
       <h2 id="make-heading">Make a tour</h2>
       {% if page.enabled %}
-      <p>Claude reads the code, the commits, and all that was said. Then it writes a map of the change, an order to read it in, and a stop for each part, with why the code is as it is. It changes nothing, and posts nothing to GitHub. Making one counts as starting a review.</p>
+      <p>Claude reads the code, the commits, and all that was said. Then it writes a map of the change, an order to read it in, and a step for each part, with why the code is as it is. It changes nothing, and posts nothing to GitHub. Making one counts as starting a review.</p>
       {{ make_form("Make a tour") }}
       {% else %}
       <p class="fine">To make tours, set <code>notes_dir</code> under <code>[sessions]</code> in config.toml.</p>
@@ -76,17 +81,17 @@
 {% else %}
   <nav class="tour-bar" aria-label="Tour">
     <button type="button" class="quiet" data-go="0">Start page</button>
-    <span class="tour-steps">
-      {% for stop in tour.stops %}<button type="button" data-go="{{ stop.n }}" class="tour-step{% if stop.read %} is-read{% endif %}{% if not stop.ready %} is-coming{% endif %}" aria-label="Stop {{ stop.n }}: {{ stop.plain }}{{ ', read' if stop.read else '' }}" title="{{ stop.plain }}"><span>{{ stop.n }}</span></button>{% endfor %}
+    <span class="tour-dots">
+      {% for step in tour.steps %}<button type="button" data-go="{{ step.n }}" class="tour-dot{% if step.read %} is-read{% endif %}{% if not step.ready %} is-coming{% endif %}" aria-label="Step {{ step.n }}: {{ step.plain }}{{ ', read' if step.read else '' }}" title="{{ step.plain }}"><span>{{ step.n }}</span></button>{% endfor %}
     </span>
     <span class="tour-at" aria-hidden="true"></span>
-    <button type="button" class="tour-questions" data-questions-switch aria-pressed="{{ 'true' if tour.questions else 'false' }}" title="Show what Claude found worth asking the author, under the lines it is about">Author questions <span class="count" data-ask-count>{{ tour.asks }}</span></button>
+    <button type="button" class="tour-questions" data-questions-switch aria-pressed="{{ 'true' if tour.questions else 'false' }}" title="Show the questions Claude thinks are worth asking the author, each under the lines it is about">Questions to ask <span class="count" data-ask-count>{{ tour.asks }}</span></button>
     <span class="tour-turn"><button type="button" data-turn="-1">Back</button><button type="button" data-turn="1">Next</button></span>
   </nav>
   {% if making and making.id != tour.session %}{{ progress("Claude is making a new tour. This is the one you have.") }}
-  {% elif making %}{{ progress("Claude is writing the tour. You can start reading now." if tour.stops[0].ready else "Claude is writing the tour.") }}{% endif %}
+  {% elif making %}{{ progress("Claude is writing the tour. You can start reading now." if tour.steps[0].ready else "Claude is writing the tour.") }}{% endif %}
 
-  <section class="tour-page" id="start" data-stop="0" data-asks="{{ tour.asks }}">
+  <section class="tour-page" id="start" data-step="0" data-asks="{{ tour.asks }}">
     <header><p class="ref">Tour of {{ page.ref }}</p><h1>{{ page.title }}</h1></header>
     {% if page.about and page.about.newer %}<p class="tour-note">The pull request has newer commits than this tour, which covers {{ tour.head }}.</p>{% endif %}
     {% if page.ended %}<p class="tour-note">{% if page.ended.id == tour.session %}{{ page.ended.sentence }} This is as far as it got.{% else %}A newer tour was not finished. This is the one made before it.{% endif %}{% if page.ended.error %} {{ page.ended.error }}{% endif %}</p>{% endif %}
@@ -98,19 +103,19 @@
       <ul class="tour-arrows">{% for edge in tour.map.edges %}<li>{% for node in tour.map.nodes if node.id == edge.from %}{{ node.label }}{% endfor %} → {% for node in tour.map.nodes if node.id == edge.to %}{{ node.label }}{% endfor %}{% if edge.label %}: {{ edge.label }}{% endif %}</li>{% endfor %}</ul>
     </section>
     {% endif %}
-    <section><h2>Read in this order <span class="fine" data-read-count>{{ tour.read }} of {{ tour.stops | length }} read</span></h2>
-      {% if tour.order_why %}<p class="tour-order">{{ tour.order_why }}</p>{% endif %}
-      <ol class="plain tour-stops">
-        {% for stop in tour.stops %}
-        <li><button type="button" data-go="{{ stop.n }}" class="tour-stop{% if stop.read %} is-read{% endif %}">
-          <span class="tour-n" data-n="{{ stop.n }}"><span>{{ stop.n }}</span></span>
-          <span class="tour-what"><b>{{ stop.title }}</b>{% if stop.tag %} <span class="tag{% if stop.tag == 'Hardest part' %} tour-hard{% endif %}">{{ stop.tag }}</span>{% endif %}{% if not stop.ready %} <span class="tag">{{ "Not written yet" if making and making.id == tour.session else "Not written" }}</span>{% endif %}<span class="tour-why-here">{{ stop.why_here }}</span></span>
-          <span class="tour-size" title="{{ stop.all_files }}">{{ stop.files }}<br>{{ stop.size }}</span>
+    <section><h2>Read in this order <span class="fine" data-read-count>{{ tour.read }} of {{ tour.steps | length }} read</span></h2>
+      {% if tour.order_why %}<p class="tour-because">{{ tour.order_why }}</p>{% endif %}
+      <ol class="plain tour-order">
+        {% for step in tour.steps %}
+        <li><button type="button" data-go="{{ step.n }}" class="tour-row{% if step.read %} is-read{% endif %}">
+          <span class="tour-n" data-n="{{ step.n }}"><span>{{ step.n }}</span></span>
+          <span class="tour-what"><b>{{ step.title }}</b>{% if step.tag %} <span class="tag{% if step.tag == 'Hardest part' %} tour-hard{% endif %}">{{ step.tag }}</span>{% endif %}{% if not step.ready %} <span class="tag">{{ "Not written yet" if making and making.id == tour.session else "Not written" }}</span>{% endif %}<span class="tour-why-here">{{ step.why_here }}</span></span>
+          <span class="tour-size" title="{{ step.all_files }}">{{ step.files }}<br>{{ step.size }}</span>
         </button></li>
         {% endfor %}
       </ol>
-      <p class="fine">{% if tour.left_out or tour.missed %}{{ "{:,}".format(tour.total - tour.left_out - tour.missed_count) }} of the {{ "{:,}".format(tour.total) }} changed lines are in a stop.{% else %}Every changed line is in a stop.{% endif %}{% if tour.left_out %} {{ "{:,}".format(tour.left_out) }} left out on purpose{% if tour.left_why %}: {{ tour.left_why }}{% endif %}.{% endif %}{% if tour.generated %} Files that tools write are not counted: {{ tour.generated | join(", ") }}.{% endif %}</p>
-      {% if tour.missed %}<p class="tour-note">In no stop, and not said to be left out: {% for item in tour.missed %}{% if item.href %}<a href="{{ item.href }}" target="_blank" rel="noopener" data-beside="exact">{{ item.words }}</a>{% else %}{{ item.words }}{% endif %}{{ ", " if not loop.last else "." }}{% endfor %}</p>{% endif %}
+      <p class="fine">{% if tour.left_out or tour.missed %}{{ "{:,}".format(tour.total - tour.left_out - tour.missed_count) }} of the {{ "{:,}".format(tour.total) }} changed lines are in a step.{% else %}Every changed line is in a step.{% endif %}{% if tour.left_out %} {{ "{:,}".format(tour.left_out) }} left out on purpose{% if tour.left_why %}: {{ tour.left_why }}{% endif %}.{% endif %}{% if tour.generated %} Files that tools write are not counted: {{ tour.generated | join(", ") }}.{% endif %}</p>
+      {% if tour.missed %}<p class="tour-note">In no step, and not said to be left out: {% for item in tour.missed %}{% if item.href %}<a href="{{ item.href }}" target="_blank" rel="noopener" data-beside="exact">{{ item.words }}</a>{% else %}{{ item.words }}{% endif %}{{ ", " if not loop.last else "." }}{% endfor %}</p>{% endif %}
     </section>
     {% if page.about %}
     <footer class="tour-foot">
@@ -122,35 +127,44 @@
     {% endif %}
   </section>
 
-  {% for stop in tour.stops %}
-  <section class="tour-page" id="stop-{{ stop.n }}" data-stop="{{ stop.n }}" data-mark="{{ stop.mark }}" data-asks="{{ stop.asks }}"{% if stop.read %} data-read{% endif %} hidden>
-    <header><h1>{{ stop.title }}{% if stop.tag %} <span class="tag{% if stop.tag == 'Hardest part' %} tour-hard{% endif %}">{{ stop.tag }}</span>{% endif %}</h1></header>
-    {% if not stop.ready %}
-    <p>{{ "Claude has not written this stop yet. It shows here once it has." if making and making.id == tour.session else "This stop was never written." }}</p>
+  {% for step in tour.steps %}
+  <section class="tour-page" id="step-{{ step.n }}" data-step="{{ step.n }}" data-mark="{{ step.mark }}" data-asks="{{ step.asks }}"{% if step.read %} data-read{% endif %} hidden>
+    <header><h1>{{ step.title }}{% if step.tag %} <span class="tag{% if step.tag == 'Hardest part' %} tour-hard{% endif %}">{{ step.tag }}</span>{% endif %}</h1></header>
+    {% if not step.ready %}
+    <p>{{ "Claude has not written this step yet. It shows here once it has." if making and making.id == tour.session else "This step was never written." }}</p>
     {% else %}
-    <div class="tour-prose">{% for part in stop.explain %}<p>{{ part }}</p>{% endfor %}{{ sources(stop.sources) }}</div>
-    {% for item in stop.whys %}<div class="tour-whole">{{ why(item) }}</div>{% endfor %}
-    {% for parts in stop.whole %}<div class="tour-whole" data-ask>{{ ask(parts) }}</div>{% endfor %}
-    {% if stop.diagram %}
-    <section class="tour-diagram">{% if stop.diagram.title %}<h2>{{ stop.diagram.title }}</h2>{% endif %}
-      {% for row in stop.diagram.rows %}<div class="tour-flow">{% if row.label %}<p>{{ row.label }}</p>{% endif %}
-        <ol class="plain">{% for step in row.steps %}<li{% if loop.last and row.end %} class="is-{{ row.end }}"{% endif %}><span>{{ step }}</span></li>{% endfor %}</ol></div>{% endfor %}
+    <div class="tour-prose">{% for part in step.explain %}<p>{{ part }}</p>{% endfor %}{{ sources(step.sources) }}</div>
+    {% for item in step.whys %}
+    <section class="tour-item" data-item="{{ item.mark }}"{% if not item.open %} data-closed{% endif %}>
+      <header>{{ closer(item, item.question) }}</header>
+      <div class="tour-inside"><div class="tour-why">{% for part in item.answer %}<p>{{ part }}</p>{% endfor %}{{ sources(item.sources) }}</div></div>
+    </section>
+    {% endfor %}
+    {% for parts in step.whole %}<div class="tour-item" data-ask>{{ ask(parts) }}</div>{% endfor %}
+    {% if step.diagram %}
+    <section class="tour-diagram">{% if step.diagram.title %}<h2>{{ step.diagram.title }}</h2>{% endif %}
+      {% for row in step.diagram.rows %}<div class="tour-flow">{% if row.label %}<p>{{ row.label }}</p>{% endif %}
+        <ol class="plain">{% for box in row.boxes %}<li{% if loop.last and row.end %} class="is-{{ row.end }}"{% endif %}><span>{{ box }}</span></li>{% endfor %}</ol></div>{% endfor %}
     </section>
     {% endif %}
-    {% for place in stop.places %}
-    <section class="tour-place" aria-label="{{ place.path }}, {{ place.lines }}">
-      <header><span class="tour-path">{{ place.path }}{% if place.old %} <span class="tag">as it was</span>{% endif %}</span>{% if place.href %}<a href="{{ place.href }}" target="_blank" rel="noopener" data-beside="exact" title="Show {{ place.lines }} on GitHub">Open on GitHub</a>{% endif %}</header>
+    {% for place in step.places %}
+    {% set path %}<span class="tour-path">{{ place.path }}{% if place.old %} <span class="tag">as it was</span>{% endif %}</span>{% endset %}
+    {# One that the questions on show opened, though you had closed it, says so: they close it again as they go. #}
+    <section class="tour-item" data-item="{{ place.mark }}"{% if not place.open %} data-closed{% elif place.closed %} data-reopened{% endif %}{% if place.asks %} data-has-ask{% endif %} aria-label="{{ place.path }}, {{ place.lines }}">
+      <header>{{ closer(place, path) }}{% if place.href %}<a href="{{ place.href }}" target="_blank" rel="noopener" data-beside="exact" title="Show {{ place.lines }} on GitHub">Open on GitHub</a>{% endif %}</header>
       {% if place.note %}<p class="tour-see">{{ place.note }}</p>{% endif %}
+      <div class="tour-inside">
       <div class="tour-code" tabindex="0"><table><tbody>
         {% for row in place.rows %}<tr{% if row.kind == "+" %} class="is-new"{% elif row.kind == "-" %} class="is-old"{% endif %}><td>{{ row.line }}</td><td>{{ row.kind }}</td><td{% if row.comment %} class="is-comment"{% endif %}>{{ row.text }}</td></tr>
         {% endfor %}</tbody></table></div>
       {% for item in place.whys %}{{ why(item) }}{% endfor %}
       {% for parts in place.asks %}{{ ask(parts) }}{% endfor %}
+      </div>
     </section>
     {% endfor %}
     {% endif %}
     <footer class="tour-foot tour-done">
-      {% if stop.ready %}<button type="button" class="primary" data-done>{{ "Read again later" if stop.read else "Mark as read" }}</button>{% endif %}
+      {% if step.ready %}<button type="button" class="primary" data-done>{{ "Read again later" if step.read else "Mark as read" }}</button>{% endif %}
     </footer>
   </section>
   {% endfor %}

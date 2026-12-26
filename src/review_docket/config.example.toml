@@ -233,11 +233,11 @@ summarize what you found.
 
 [tour]
 # A guided tour of a pull request, made from its Tour tab: a map, an order to read in, and
-# a stop for each part, with why the code is as it is. These are what the tab offers to
+# a step for each part, with why the code is as it is. These are what the tab offers to
 # begin with; you can choose another model and effort for each tour there. Nothing limits
 # what one costs. The tab shows what it has cost as it is made, with a button to stop it.
 model = "opus"
-effort = "high"
+effort = "xhigh"
 # Anything you want of every tour, in your own words, added to what Claude is asked.
 # instructions = "Assume I know Django well. Say more about the JavaScript."
 

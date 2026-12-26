@@ -1,26 +1,28 @@
 # Guided tours
 
 A tour is a way through a large pull request. Claude reads the change once, and writes a map of
-its parts, an order to read them in, and a stop for each. A stop shows the lines that
+its parts, an order to read them in, and a step for each. A step shows the lines that
 matter, says why they are the way they are, and leaves the rest of the diff to GitHub.
 
 Each pull request has a **Tour** tab in the desktop window, after Details. Press `t` in the
 list to open it. In a browser, `t` opens the tour in a window of its own.
 
-![The Tour tab beside the list, with a tour's map and its first stops.](pictures/tour.png)
+![The Tour tab beside the list, with a tour's map and its first steps.](pictures/tour.png)
 
 ## Making one
 
 A tour is made only when you ask. Choose a model and an effort, and press **Make a tour**.
-The two start at what `[tour]` in `config.toml` says: Opus at high effort, unless you change
-it. Tours need `notes_dir` set under `[sessions]`, as reviews do.
+The two start at what `[tour]` in `config.toml` says: Opus at xhigh effort, unless you
+change it. Tours need `notes_dir` set under `[sessions]`, as reviews do.
 
 - **It takes some minutes, and you can start before it is done.** The map and the order come
-  first, and then the stops, one by one. For a pull request with 2,000 changed lines, Opus at
-  high effort had the order ready after 4 minutes and the whole tour after 6.
-- **Nothing limits what a tour costs.** That one came to $2.87. Once you have made some, the form says
-  what your latest ones with the model and effort you have chosen came to. While a tour is
-  being made, the tab says about how much it has cost so far, with a **Stop** button beside it. Stop one partway and what is written of it is kept.
+  first, and then the steps, one by one. For a pull request with 2,000 changed lines, the order
+  was ready after 7 minutes and the whole tour after 12.
+- **Nothing limits what a tour costs.** That one came to $6.62. At high effort, one of the same
+  pull request took half as long and cost $2.87. Once you have made some, the form says what
+  your latest ones with the model and effort you have chosen came to. While a tour is being
+  made, the tab says about how much it has cost so far, with a **Stop** button beside it. Stop
+  one partway and what is written of it is kept.
 - **It counts as starting a review.** The pull request moves from Not started or Stalled to
   Your turn, as it does when Claude reviews it: see [A Claude session in
   hand](lanes.md#a-claude-session-in-hand). A tour that fails, or that you stop, moves nothing.
@@ -33,35 +35,40 @@ tour. Its **Tour** button opens the tab.
 ## Reading one
 
 **The start page** says what the change does, draws how its parts fit together, and lists the
-stops in the order to read them, with why each comes where it does. One stop may be marked
-**Hardest part**. **Mostly moved** marks one where most of the code only changed its place, and
-the stop says what else changed.
+steps in the order to read them, with why each comes where it does. In a panel too narrow for
+the drawing to be read, it is a list of the same arrows. One step may be marked **Hardest
+part**. **Mostly moved** marks one where most of the code only changed its place, and the step
+says what else changed.
 
-**A stop** opens with what that part does. Under that are the lines to look at, each with what
-to see in them, and then the reasons for them. A stop can show code that the pull request does
-not change, when that is what explains it. A few stops have a diagram.
+**A step** opens with what that part does. Under that are its items: lines to look at, each
+with what to see in them, and then the reasons for them. An item can show code that the pull
+request does not change, when that is what explains it. A few steps have a diagram.
 
-- **Every explanation says where it comes from**: a commit, a review thread, the
-  description, a comment in the code, or the code itself. Each of those is a link.
-  **Claude's inference**, in a dotted outline, means that nobody wrote the reason down, and
-  Claude worked it out.
+- **Every explanation says where it comes from**: a commit, a review thread, a comment, the
+  description, a comment in the code, or the code itself. Each of those is a link, and a thread
+  or a comment says whose it is. **Claude's inference**, in a dotted outline, means that nobody
+  wrote the reason down, and Claude worked it out.
+- **Close an item when you are done with it**, with its heading, which stays in sight while the
+  item goes by. Closed, it is the file's name and the line that says what to see there. It stays
+  closed until you open it.
 - **Open on GitHub** goes to those lines in the pull request's GitHub tab.
-- **Mark as read and go on** ticks a stop off and shows the next one. Your ticks are kept with
-  the tour.
+- **Mark as read and go on** ticks a step off and shows the next one. Your ticks are kept with
+  the tour. Closing every item does not tick the step: that is yours to say.
 
-**Author questions**, in the bar at the top, shows what Claude found worth asking the author.
-It is off for each new tour, because a tour is there to explain the change, and you may want
-to form your own view first. The number on it is how many the stop you are at has. Turn it on
-and each question shows right under the lines it is about, and what you are looking at does not
-move. It stays as you leave it for that tour.
+**Questions to ask**, in the bar at the top, shows what Claude thinks is worth asking the
+author. It is off for each new tour, because a tour is there to explain the change, and you may
+want to form your own view first. The number on it is how many the step you are at has. Turn it
+on and each question shows right under the lines it is about, and what you are looking at does
+not move. An item you had closed opens if it has a question, and closes again when you turn the
+questions off. The switch stays as you leave it for that tour.
 
 ## How far to trust one
 
 The app checks a tour before you see it. Claude names lines and never copies code, so the
-code in a stop is always the pull request's own. A file, line, commit, or review thread that
-does not exist is found out, and so is a changed line that no stop covers. Claude gets one
+code in a step is always the pull request's own. A file, line, commit, or review thread that
+does not exist is found out, and so is a changed line that no step covers. Claude gets one
 chance to correct what does not hold. Whatever is still wrong is left out, and lines still in no
-stop are listed on the start page. Lock files and others that tools write are not counted.
+step are listed on the start page. Lock files and others that tools write are not counted.
 
 What the app cannot check is whether an explanation is right. The links are there so that you
 can.
@@ -81,7 +88,8 @@ any that the pull request brings.
 If your Claude Code is too old to be held to this, no tour is made, and the tab says why.
 `review-docket doctor` checks for it.
 
-The code and the conversation were written by other people, and Claude reads all of it. So the
+The code and the conversation were written by other people, and Claude reads all of it but what
+bots said: those GitHub marks as bots, and those you name in `bots` under `[status]`. So the
 app shows what Claude wrote as text only, and puts together every link and drawing itself.
 
 The session is in the pull request's Claude tab with its others, to watch as it works or to
@@ -93,7 +101,7 @@ before it runs anything.
 ```toml
 [tour]
 model = "opus"
-effort = "high"
+effort = "xhigh"
 # Added to what Claude is asked, for every tour.
 instructions = "Assume I know Django well. Say more about the JavaScript."
 ```

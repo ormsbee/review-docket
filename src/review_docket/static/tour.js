@@ -1,6 +1,6 @@
-// A pull request's Tour tab: a guided tour of it, one stop at a time (see tour.py), or the way to make one.
+// A pull request's Tour tab: a guided tour of it, one step at a time (see tour.py), or the way to make one.
 //
-// The whole tour is on the page as the server drew it, one section for the start and one for each stop, and this shows
+// The whole tour is on the page as the server drew it, one section for the start and one for each step, and this shows
 // one section at a time, by the address's #at-3. While Claude is still writing it, this asks for the page's contents
 // again whenever there is more, and takes in only the sections that have changed: the one you are reading stays put.
 //
@@ -15,7 +15,8 @@
   const address = `/pr/${encodeURIComponent(id)}/tour`;
   const WRITING = 2000;        // milliseconds between looks while a tour is being made
   const RESTING = 20000;       // and while none is, for one started somewhere else
-  const NARROW = 560;          // pixels: with less room than this, the map's arrows are a list
+  const SMALLEST = 0.8;        // of its own size: a map that would have to be smaller to fit is a list of its arrows
+  const LINE = 16;             // characters in a line of what an arrow says, where a word allows it
 
   let tour = root.querySelector(".tour");
   let parts = partsOf(tour);
@@ -29,7 +30,7 @@
   }
 
   const sections = () => [...tour.querySelectorAll(":scope > .tour-page")];
-  const stops = () => sections().length - 1;
+  const steps = () => sections().length - 1;
 
   function say(text) {
     const line = document.getElementById("notice");
@@ -63,32 +64,32 @@
   // has for its id, or the browser would scroll to that part itself, under the bar, whenever the page is laid out anew.
   function wanted() {
     const number = Number(/^#at-(\d+)$/.exec(location.hash)?.[1] ?? 0);
-    return number <= stops() ? number : 0;
+    return number <= steps() ? number : 0;
   }
 
   function show({ top = false } = {}) {
     if (!sections().length) return;
     const at = wanted();
-    for (const section of sections()) section.hidden = Number(section.dataset.stop) !== at;
-    for (const step of tour.querySelectorAll(".tour-step")) {
-      if (Number(step.dataset.go) === at) step.setAttribute("aria-current", "step");
-      else step.removeAttribute("aria-current");
+    for (const section of sections()) section.hidden = Number(section.dataset.step) !== at;
+    for (const dot of tour.querySelectorAll(".tour-dot")) {
+      if (Number(dot.dataset.go) === at) dot.setAttribute("aria-current", "step");
+      else dot.removeAttribute("aria-current");
     }
     const section = here();
-    tour.querySelector(".tour-at").textContent = at ? `Stop ${at} of ${stops()}` : "";
+    tour.querySelector(".tour-at").textContent = at ? `Step ${at} of ${steps()}` : "";
     tour.querySelector("[data-turn='-1']").disabled = at === 0;
-    tour.querySelector("[data-turn='1']").disabled = at === stops();
+    tour.querySelector("[data-turn='1']").disabled = at === steps();
     // How many questions there are here, whether they are on show or not, so that you know if there is anything to see.
     const count = Number(section.dataset.asks);
     tour.querySelector("[data-ask-count]").textContent = count;
     tour.querySelector(".tour-questions").classList.toggle("has-none", count === 0);
     const done = section.querySelector("[data-done]");
-    if (done) done.textContent = "read" in section.dataset ? "Mark as not read" : at === stops() ? "Mark as read" : "Mark as read and go on";
+    if (done) done.textContent = "read" in section.dataset ? "Mark as not read" : at === steps() ? "Mark as read" : "Mark as read and go on";
     if (at === 0) drawMap();
     if (top) window.scrollTo(0, 0);
   }
 
-  const here = () => tour.querySelector(`.tour-page[data-stop="${wanted()}"]`);
+  const here = () => tour.querySelector(`.tour-page[data-step="${wanted()}"]`);
 
   function go(number) {
     const hash = `#at-${number}`;
@@ -112,6 +113,7 @@
     if (button.dataset.go) go(Number(button.dataset.go));
     else if (button.dataset.turn) go(wanted() + Number(button.dataset.turn));
     else if ("questionsSwitch" in button.dataset) switchQuestions(button);
+    else if ("closeItem" in button.dataset) toggle(button.closest(".tour-item"));
     else if ("done" in button.dataset) mark();
   });
 
@@ -121,29 +123,62 @@
     const section = here();
     const number = wanted();
     const read = !("read" in section.dataset);
-    if (!(await send(`${address}/marks`, { session: tour.dataset.session, mark: section.dataset.mark, read: read ? "1" : "0" }))) return;
+    if (!(await send(`${address}/marks`, { session: tour.dataset.session, step: section.dataset.mark, read: read ? "1" : "0" }))) return;
     if (read) section.dataset.read = "";
     else delete section.dataset.read;
-    for (const place of tour.querySelectorAll(`[data-go="${number}"].tour-step, [data-go="${number}"].tour-stop`)) place.classList.toggle("is-read", read);
+    for (const place of tour.querySelectorAll(`[data-go="${number}"].tour-dot, [data-go="${number}"].tour-row`)) place.classList.toggle("is-read", read);
     const count = sections().filter((each) => "read" in each.dataset).length;
-    tour.querySelector("[data-read-count]").textContent = `${count} of ${stops()} read`;
-    if (read && number < stops()) go(number + 1);
+    tour.querySelector("[data-read-count]").textContent = `${count} of ${steps()} read`;
+    if (read && number < steps()) go(number + 1);
     else show();
   }
 
-  // Show the questions for the author, or put them away. What you are looking at stays where it is on the screen, however
-  // much comes or goes above it.
+  // Do something that changes how much is on the page, and leave `steady` where it is on the screen, however much comes
+  // or goes above it.
+  function holding(steady, change) {
+    const was = steady?.getBoundingClientRect().top;
+    change();
+    if (steady) window.scrollBy(0, steady.getBoundingClientRect().top - was);
+  }
+
+  // Open an item of a step, or close it to the line that says what it is.
+  function setItem(item, closed) {
+    if (closed) item.dataset.closed = "";
+    else delete item.dataset.closed;
+    item.querySelector("[data-close-item]").setAttribute("aria-expanded", String(!closed));
+  }
+
+  // As you ask, by hand. Its heading stays under the pointer. Where the heading was stuck under the bar, with the item's
+  // lines going by behind it, the item's top comes to the heading and not the other way round, so that the line that says
+  // what it is can be seen, too.
+  function toggle(item) {
+    const closed = !("closed" in item.dataset);
+    const was = item.querySelector("header").getBoundingClientRect().top;
+    setItem(item, closed);
+    window.scrollBy(0, item.getBoundingClientRect().top + item.clientTop - was);      // the heading is inside its border
+    delete item.dataset.reopened;            // you have said how you want this one, so the questions leave it so
+    send(`${address}/marks`, { session: tour.dataset.session, item: item.dataset.item, closed: closed ? "1" : "0" });
+  }
+
+  // Show the questions for the author, or put them away. What you are looking at stays where it is on the screen. An item
+  // you had closed that has a question opens, since the question would not be seen otherwise, and closes again as the
+  // questions go. The others stay as you left them.
   function switchQuestions(button) {
     const under = tour.querySelector(".tour-bar").getBoundingClientRect().bottom;
     const steady = [...here().querySelectorAll("tr, p, h1, h2, h3, header")].find(
-      (each) => !each.closest("[data-ask]") && each.getBoundingClientRect().bottom > under,
+      (each) => each.offsetParent && !each.closest("[data-ask], [data-reopened] .tour-inside") && each.getBoundingClientRect().bottom > under,
     );
-    const was = steady?.getBoundingClientRect().top;
     const on = !("questions" in tour.dataset);
-    if (on) tour.dataset.questions = "";
-    else delete tour.dataset.questions;
+    holding(steady, () => {
+      if (on) tour.dataset.questions = "";
+      else delete tour.dataset.questions;
+      for (const item of tour.querySelectorAll(on ? "[data-has-ask][data-closed]" : "[data-reopened]")) {
+        setItem(item, !on);
+        if (on) item.dataset.reopened = "";
+        else delete item.dataset.reopened;
+      }
+    });
     button.setAttribute("aria-pressed", String(on));
-    if (steady) window.scrollBy(0, steady.getBoundingClientRect().top - was);
     send(`${address}/marks`, { session: tour.dataset.session, questions: on ? "1" : "0" });
   }
 
@@ -276,38 +311,71 @@
     return made;
   }
 
-  // Draw the map where the start page has room for it. dagre works out where each box goes and the way of each arrow;
-  // the boxes are buttons that go to their stops, and the rest is lines and text.
+  // What an arrow says, in lines short enough that the arrows do not push the boxes apart.
+  function inLines(text) {
+    const lines = [];
+    for (const word of text.split(" ").filter(Boolean)) {
+      if (lines.length && `${lines.at(-1)} ${word}`.length <= LINE) lines[lines.length - 1] += ` ${word}`;
+      else lines.push(word);
+    }
+    return lines;
+  }
+
+  // Draw the map to fit the start page's width: it never scrolls sideways. dagre works out where each box goes and the way
+  // of each arrow; the boxes are buttons that go to their steps, and the rest is lines and text. With too little room for
+  // it to be read, the list of its arrows is there instead.
   function drawMap() {
     const place = tour.querySelector(".tour-map");
     if (!place || !window.dagre) return;
     const room = place.parentElement.clientWidth;
     if (!room) return;                       // not on show, so there is nothing to measure
-    place.parentElement.classList.toggle("is-drawn", room >= NARROW);
-    if (room < NARROW) return place.replaceChildren();
     const map = JSON.parse(place.dataset.map);
-    const [WIDE, HIGH] = [216, 58];
+    // The boxes come first, on the page for a moment, to be measured: each is as tall as its words need, and as wide as
+    // its longest one.
+    const next = sections().find((section) => Number(section.dataset.step) > 0 && !("read" in section.dataset))?.dataset.step;
+    const boxes = new Map(map.nodes.map((node) => {
+      const section = tour.querySelector(`.tour-page[data-step="${node.step}"]`);
+      const button = element(
+        "button", `tour-node${section && "read" in section.dataset ? " is-read" : ""}${String(node.step) === next ? " is-next" : ""}`,
+        element("span", "tour-n", element("span", "", String(node.step))),
+        element("span", "", element("b", "", node.label), document.createTextNode(node.note)),
+      );
+      button.type = "button";
+      button.dataset.go = node.step;
+      button.title = `Go to step ${node.step}`;
+      return [node.id, button];
+    }));
+    place.replaceChildren(element("div", "tour-drawn", ...boxes.values()));
+    const sizes = new Map([...boxes].map(([name, box]) => [name, { width: box.offsetWidth, height: box.offsetHeight }]));
     const graph = new window.dagre.graphlib.Graph({ compound: true, multigraph: true });
-    graph.setGraph({ rankdir: "TB", nodesep: 28, ranksep: 28, edgesep: 18, marginx: 8, marginy: 20 });
+    graph.setGraph({ rankdir: "TB", nodesep: 20, ranksep: 28, edgesep: 12, marginx: 8, marginy: 20 });
     graph.setDefaultEdgeLabel(() => ({}));
     const groups = map.groups.filter((group) => map.nodes.some((node) => node.group === group.id));
     for (const group of groups) graph.setNode(`group ${group.id}`, {});
     for (const node of map.nodes) {
-      graph.setNode(`node ${node.id}`, { width: WIDE, height: HIGH });
+      graph.setNode(`node ${node.id}`, { ...sizes.get(node.id) });
       graph.setParent(`node ${node.id}`, `group ${node.group}`);
     }
-    map.edges.forEach((edge, index) => graph.setEdge(
-      `node ${edge.from}`, `node ${edge.to}`, { width: edge.label.length * 6.6 + 8, height: edge.label ? 18 : 0, labelpos: "c" }, String(index),
-    ));
+    const said = map.edges.map((edge) => inLines(edge.label));
+    map.edges.forEach((edge, index) => graph.setEdge(`node ${edge.from}`, `node ${edge.to}`, {
+      width: Math.max(0, ...said[index].map((line) => line.length)) * 6.6 + 8, height: said[index].length * 16, labelpos: "c",
+    }, String(index)));
     window.dagre.layout(graph);
     const { width, height } = graph.graph();
+    const fits = room / width >= SMALLEST;
+    place.parentElement.classList.toggle("is-drawn", fits);
+    if (!fits) return place.replaceChildren();
 
     const drawn = element("div", "tour-drawn");
     const at = (made, left, top, wide, high) => Object.assign(made.style, { left: `${left}px`, top: `${top}px`, width: `${wide}px`, height: `${high}px` });
     Object.assign(drawn.style, { width: `${width}px`, height: `${height}px` });
+    const names = [];
     for (const group of groups) {
       const box = graph.node(`group ${group.id}`);
-      const band = element("div", "tour-band", element("span", "", group.label));
+      const band = element("div", "tour-band");
+      const name = element("span", "tour-band-name", group.label);
+      Object.assign(name.style, { left: `${box.x - box.width / 2 + 8}px`, top: `${box.y - box.height / 2 - 14}px` });
+      names.push(name);
       at(band, box.x - box.width / 2, box.y - box.height / 2 - 18, box.width, box.height + 24);      // room for its name
       drawn.append(band);
     }
@@ -315,7 +383,7 @@
     const words = [];
     for (const key of graph.edges()) {
       const { points, x, y } = graph.edge(key);
-      const label = map.edges[Number(key.name)].label;
+      const label = said[Number(key.name)];
       let path = `M${points[0].x} ${points[0].y}`;
       for (let turn = 1; turn < points.length - 1; turn += 1) {      // round each turn, and end on the last point
         const [corner, next] = [points[turn], points[turn + 1]];
@@ -326,35 +394,28 @@
       const angle = Math.atan2(to.y - from.y, to.x - from.x);
       const wing = (turn) => `${to.x - 9 * Math.cos(angle + turn)} ${to.y - 9 * Math.sin(angle + turn)}`;
       lines.append(shape("path", { class: "tour-line", d: path }), shape("path", { class: "tour-tip", d: `M${to.x} ${to.y} L${wing(0.42)} L${wing(-0.42)} Z` }));
-      if (label) {
-        const text = shape("text", { x, y: y + 4, "text-anchor": "middle" });
-        text.textContent = label;
+      label.forEach((line, index) => {
+        const text = shape("text", { x, y: y + 4 + (index - (label.length - 1) / 2) * 16, "text-anchor": "middle" });
+        text.textContent = line;
         words.push(text);
-      }
+      });
     }
     lines.append(...words);                  // over every line, not only the one it belongs to
-    drawn.append(lines);
-    const next = sections().find((section) => Number(section.dataset.stop) > 0 && !("read" in section.dataset))?.dataset.stop;
-    for (const node of map.nodes) {
-      const box = graph.node(`node ${node.id}`);
-      const section = tour.querySelector(`.tour-page[data-stop="${node.stop}"]`);
-      const button = element(
-        "button", `tour-node${section && "read" in section.dataset ? " is-read" : ""}${String(node.stop) === next ? " is-next" : ""}`,
-        element("span", "tour-n", element("span", "", String(node.stop))),
-        element("span", "", element("b", "", node.label), document.createTextNode(node.note)),
-      );
-      button.type = "button";
-      button.dataset.go = node.stop;
-      button.title = `Go to stop ${node.stop}`;
-      at(button, box.x - WIDE / 2, box.y - HIGH / 2, WIDE, HIGH);
-      drawn.append(button);
+    drawn.append(lines, ...names);           // a group's name, too, over a line that goes by it
+    for (const [name, box] of boxes) {
+      const { x, y, width: wide, height: high } = graph.node(`node ${name}`);
+      at(box, x - wide / 2, y - high / 2, wide, high);
+      drawn.append(box);
     }
-    drawn.style.zoom = Math.max(0.7, Math.min(1, room / width));
+    drawn.style.zoom = Math.min(1, room / width);
     place.replaceChildren(drawn);
   }
 
   let measured = 0;
   new ResizeObserver(() => {
+    // The bar can take two lines in a narrow panel, and what sticks under it has to know.
+    const bar = tour.querySelector(".tour-bar");
+    if (bar) root.style.setProperty("--tour-bar", `${bar.offsetHeight}px`);
     if (root.clientWidth === measured || wanted() !== 0) return;
     measured = root.clientWidth;
     drawMap();

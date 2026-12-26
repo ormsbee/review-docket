@@ -44,9 +44,9 @@ class TourWorld(World):
         self.launched[-1]["command"] = command
         return run
 
-    def tour_written(self, session_id, outline=None, stops=None):
-        good, good_stops = as_written(self.tree)
-        write_tour(self.config.tours_dir / session_id / "tour", outline or good, good_stops if stops is None else stops)
+    def tour_written(self, session_id, outline=None, steps=None):
+        good, good_steps = as_written(self.tree)
+        write_tour(self.config.tours_dir / session_id / "tour", outline or good, good_steps if steps is None else steps)
 
     def kept(self, pr=PR):
         return tour.kept_tour(tour.tour_folder(self.config, pr.repo, pr.number, sensitive=pr.is_sensitive))
@@ -99,48 +99,48 @@ def test_a_finished_tour_is_kept_beside_your_notes(world):
     world.finish(session.id, cost=2.5)
     assert world.get(session.id).state == "finished" and len(world.launched) == 1
     kept = world.kept()
-    assert (kept["session"], kept["complete"], kept["cost"], kept["effort"]) == (session.id, True, 2.5, "high")
-    assert [stop["n"] for stop in kept["stops"]] == [1, 2]
+    assert (kept["session"], kept["complete"], kept["cost"], kept["effort"]) == (session.id, True, 2.5, "xhigh")
+    assert [step["n"] for step in kept["steps"]] == [1, 2]
     assert world.posted == [] and draft_of(world.get(session.id)) is None       # it is no review to post
 
 
 def test_claude_is_asked_once_to_put_right_what_does_not_hold(world):
     session = world.manager.start_tour(PR)
-    outline, stops = as_written(world.tree)
-    stops[1]["sources"].append({"kind": "commit", "ref": "deadbeef"})
-    world.tour_written(session.id, outline, stops)
+    outline, steps = as_written(world.tree)
+    steps[1]["sources"].append({"kind": "commit", "ref": "deadbeef"})
+    world.tour_written(session.id, outline, steps)
     world.finish(session.id, cost=2.0)
     assert world.get(session.id).state == "running" and world.kept() is None
     again = world.launched[1]
     assert again["command"][:4] == ["claude", "-p", "--resume", session.id] and "--name" not in again["command"]
     assert again["log"] == world.launched[0]["log"] and "Edit(tour/**)" in again["command"]
-    assert "- tour/stop-1.json: it gives a source that does not exist" in again["prompt"]
+    assert "- tour/step-1.json: it gives a source that does not exist" in again["prompt"]
     # It is no better the second time. That was its one chance: the tour is kept, without what does not hold.
     world.finish(session.id, cost=2.3)
     assert world.get(session.id).state == "finished" and len(world.launched) == 2
     assert world.get(session.id).run_cost_usd == 2.3
-    assert [source["kind"] for source in world.kept()["stops"][0]["sources"]] == ["code", "description"]
+    assert [source["kind"] for source in world.kept()["steps"][0]["sources"]] == ["code", "description"]
 
 
 def test_the_one_chance_is_remembered_across_a_restart(world):
     session = world.manager.start_tour(PR)
-    outline, stops = as_written(world.tree)
-    world.tour_written(session.id, outline, {1: stops[1]})
+    outline, steps = as_written(world.tree)
+    world.tour_written(session.id, outline, {1: steps[1]})
     world.finish(session.id)
-    assert "- tour/stop-2.json: it is missing." in world.launched[1]["prompt"]
+    assert "- tour/step-2.json: it is missing." in world.launched[1]["prompt"]
     world.manager._working.clear()
     world.manager._runs.clear()
     world.finish(session.id)
     assert len(world.launched) == 2 and world.get(session.id).state == "finished"
     kept = world.kept()
-    assert kept["complete"] is False and kept["stops"][1] is None
+    assert kept["complete"] is False and kept["steps"][1] is None
 
 
 def test_a_tour_whose_correction_fails_is_still_a_tour(world):
     session = world.manager.start_tour(PR)
-    outline, stops = as_written(world.tree)
-    del stops[2]
-    world.tour_written(session.id, outline, stops)
+    outline, steps = as_written(world.tree)
+    del steps[2]
+    world.tour_written(session.id, outline, steps)
     world.finish(session.id)
     world.finish(session.id, is_error=True, subtype="error_during_execution", result="Usage limit reached")
     assert (world.get(session.id).state, world.get(session.id).error) == ("finished", None)
@@ -156,9 +156,9 @@ def test_claude_that_writes_no_tour_has_failed(world):
 
 
 def test_a_stopped_tour_is_kept_as_far_as_it_got_but_never_over_a_whole_one(world):
-    outline, stops = as_written(world.tree)
+    outline, steps = as_written(world.tree)
     first = world.manager.start_tour(PR)
-    world.tour_written(first.id, outline, {1: stops[1]})
+    world.tour_written(first.id, outline, {1: steps[1]})
     world.manager.stop(first.id)
     world.runs[first.id].code = -15
     world.manager.tick()
@@ -169,7 +169,7 @@ def test_a_stopped_tour_is_kept_as_far_as_it_got_but_never_over_a_whole_one(worl
     world.tour_written(second.id)
     world.finish(second.id)
     third = world.manager.start_tour(PR)
-    world.tour_written(third.id, outline, {1: stops[1]})
+    world.tour_written(third.id, outline, {1: steps[1]})
     world.manager.stop(third.id)
     world.runs[third.id].code = -15
     world.manager.tick()
@@ -212,6 +212,13 @@ def test_what_a_tour_has_cost_so_far_comes_from_its_transcript(world, tmp_path):
     world.runs[session.id].code = -15
     world.manager.tick()
     assert world.view(session.id).cost == "~$6.00"
+
+
+def test_bots_you_have_named_are_left_out_of_what_claude_reads(tmp_path):
+    world = TourWorld(tmp_path, status={"bots": ["Alice"]})
+    session = world.manager.start_tour(PR)
+    said = (world.config.tours_dir / session.id / "material" / "conversation.md").read_text()
+    assert "@me" in said and "four times as fast" not in said and "@alice: Yes" not in said
 
 
 # ------------------------------------------------ beside a review
@@ -272,7 +279,7 @@ def test_a_row_says_where_a_tour_stands(world):
     world.finish(session.id)
     said = world.view(session.id)
     assert (said.kind, said.label, said.needs_you, said.can_post) == ("ready", "Tour ready", True, False)
-    assert said.how == "Tour, with opus at high effort"
+    assert said.how == "Tour, with opus at xhigh effort"
     world.manager.note_seen(session.id)
     assert (world.view(session.id).kind, world.view(session.id).label) == ("open", "Idle")
 
@@ -300,8 +307,8 @@ def test_what_earlier_tours_cost_is_by_model_and_effort(world):
         session = world.manager.start_tour(PR, **chosen)
         world.tour_written(session.id)
         world.finish(session.id, cost=cost)
-    assert sorted(world.manager.tour_costs("opus", "high")) == [2.0, 3.0]
-    assert world.manager.tour_costs("fable", "high") == [9.0] and world.manager.tour_costs("haiku", "low") == []
+    assert sorted(world.manager.tour_costs("opus", "xhigh")) == [2.0, 3.0]
+    assert world.manager.tour_costs("fable", "xhigh") == [9.0] and world.manager.tour_costs("haiku", "low") == []
 
 
 def test_carried_on_in_a_terminal_claude_asks_as_it_does_anywhere(world, tmp_path):

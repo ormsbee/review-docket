@@ -35,10 +35,10 @@ def finished(client, world, pr_id="PR2", change=None, **chosen):
     """Make a tour and see it through. `change` can do something to what Claude wrote first."""
     make(client, pr_id, **chosen)
     session = next(each for each in world.manager.store.all() if each.is_active)
-    outline, stops = as_written(world.tree)
+    outline, steps = as_written(world.tree)
     if change:
-        change(outline, stops)
-    world.tour_written(session.id, outline, stops)
+        change(outline, steps)
+    world.tour_written(session.id, outline, steps)
     world.finish(session.id, cost=2.87)
     return session.id
 
@@ -59,7 +59,7 @@ def test_a_pull_request_with_no_tour_offers_to_make_one(site):
     client, _ = site
     shown = page(client)
     assert "No tour of this pull request yet. It changes 12 lines in 3 files." in shown
-    assert 'action="/pr/PR2/tour"' in shown and '<option value="opus" selected>' in shown and '<option value="high" selected>' in shown
+    assert 'action="/pr/PR2/tour"' in shown and '<option value="opus" selected>' in shown and '<option value="xhigh" selected>' in shown
     assert "Making one counts as starting a review." in shown and "data-session" not in shown
     assert client.get("/pr/PR2/tour/status").json() == {"version": "none", "making": False, "cost": None}
     assert client.get("/pr/NONE/tour").status_code == client.get("/pr/NONE/tour/status").status_code == 404
@@ -105,13 +105,13 @@ def test_a_tour_can_be_read_as_it_is_written(site):
     before = client.get("/pr/PR2/tour/status").json()
     assert before["making"] is True
 
-    outline, stops = as_written(world.tree)
-    write_tour(world.config.tours_dir / session.id / "tour", outline, {1: stops[1]})
+    outline, steps = as_written(world.tree)
+    write_tour(world.config.tours_dir / session.id / "tour", outline, {1: steps[1]})
     after = client.get("/pr/PR2/tour/status").json()
     assert after["version"] != before["version"]
     shown = client.get("/pr/PR2/tour", params={"partial": "1"}).text
     assert "<html" not in shown and f'data-version="{after["version"]}"' in shown and f'data-session="{session.id}"' in shown
-    assert "is wrapped by" in section(shown, "stop-1") and "Claude has not written this stop yet." in section(shown, "stop-2")
+    assert "is wrapped by" in section(shown, "step-1") and "Claude has not written this step yet." in section(shown, "step-2")
     assert "Claude is writing the tour. You can start reading now." in shown and "Not written yet" in section(shown, "start")
 
     world.tour_written(session.id)
@@ -121,20 +121,20 @@ def test_a_tour_can_be_read_as_it_is_written(site):
     assert "data-making" not in page(client) and "Tour ready" in client.get("/").text
 
 
-def test_a_stop_shows_its_code_and_says_where_each_why_comes_from(site):
+def test_a_step_shows_its_code_and_says_where_each_why_comes_from(site):
     client, world = site
     finished(client, world)
-    stop = section(page(client), "stop-2")
-    assert '<span class="tour-path">libraries/cache.py</span>' in stop
-    assert re.search(r'<tr class="is-new"><td>9</td><td>\+</td><td>def remembered\(find\):</td></tr>', stop)
-    assert re.search(r"<tr><td>1</td><td></td><td>class LibraryNotFound\(Exception\):</td></tr>", stop)       # outside the diff
+    step = section(page(client), "step-2")
+    assert '<span class="tour-path">libraries/cache.py</span>' in step
+    assert re.search(r'<tr class="is-new"><td>9</td><td>\+</td><td>def remembered\(find\):</td></tr>', step)
+    assert re.search(r"<tr><td>1</td><td></td><td>class LibraryNotFound\(Exception\):</td></tr>", step)       # outside the diff
     second = git(world.tree, "rev-parse", "--short=10", "HEAD")
-    assert f'<a href="https://github.com/openedx/openedx-core/pull/2/commits/{second}"' in stop and "commit " + second[:7] in stop
-    assert re.search(r'href="https://github.com/openedx/openedx-core/pull/2/files#diff-[0-9a-f]{64}R9-R17"[^>]*data-beside="exact"', stop)
+    assert f'<a href="https://github.com/openedx/openedx-core/pull/2/commits/{second}"' in step and "commit " + second[:7] in step
+    assert re.search(r'href="https://github.com/openedx/openedx-core/pull/2/files#diff-[0-9a-f]{64}R9-R17"[^>]*data-beside="exact"', step)
     # A line of the code as it was is not on the pull request's own pages, so it opens apart from them.
-    assert re.search(r'<a href="https://github.com/openedx/openedx-core/blob/[0-9a-f]{40}/tests/test_cache.py#L10"[^>]*rel="noopener">test_cache.py 10</a>', stop)
-    assert '<span class="is-ours"' in section(page(client), "stop-1")          # Claude's own reasoning
-    assert '<li class="is-bad"><span>Memory grows without end</span></li>' in stop
+    assert re.search(r'<a href="https://github.com/openedx/openedx-core/blob/[0-9a-f]{40}/tests/test_cache.py#L10"[^>]*rel="noopener">test_cache.py 10</a>', step)
+    assert '<span class="is-ours"' in section(page(client), "step-1")          # Claude's own reasoning
+    assert '<li class="is-bad"><span>Memory grows without end</span></li>' in step
 
 
 def test_the_start_has_the_map_the_order_and_what_is_covered(site):
@@ -146,22 +146,22 @@ def test_the_start_has_the_map_the_order_and_what_is_covered(site):
     said = words(start)
     assert "A page → find : a library's key" in said.replace("find:", "find :")
     assert "Hardest part" in said and "0 of 2 read" in said
-    assert "33 of the 35 changed lines are in a stop. 2 left out on purpose: a comment. Files that tools write are not counted: uv.lock." in said
-    assert "with opus at high effort, for $2.87. It covers" in said and "Make it again" in said
+    assert "33 of the 35 changed lines are in a step. 2 left out on purpose: a comment. Files that tools write are not counted: uv.lock." in said
+    assert "with opus at xhigh effort, for $2.87. It covers" in said and "Make it again" in said
 
 
 def test_nothing_claude_writes_becomes_part_of_the_page(site):
     client, world = site
     evil = "<script>alert(1)</script><img src=x onerror=alert(1)>"
 
-    def change(outline, stops):
+    def change(outline, steps):
         outline.update(summary=evil, order_why=evil)
-        outline["stops"][0].update(title=evil, why_here=evil)
+        outline["steps"][0].update(title=evil, why_here=evil)
         outline["map"]["nodes"][0].update(label=evil[:50], note='" onclick="alert(1)')
-        stops[1].update(explain=f"{evil}\n\n`{evil}`")
-        stops[1]["places"][0]["note"] = evil
-        stops[2]["ask_author"][0]["text"] = evil
-        stops[2]["diagram"]["rows"][0]["steps"][0] = evil
+        steps[1].update(explain=f"{evil}\n\n`{evil}`")
+        steps[1]["places"][0]["note"] = evil
+        steps[2]["ask_author"][0]["text"] = evil
+        steps[2]["diagram"]["rows"][0]["boxes"][0] = evil
 
     finished(client, world, change=change)
     response = client.get("/pr/PR2/tour")
@@ -176,8 +176,8 @@ def test_questions_for_the_author_are_put_away_until_asked_for(site):
     client, world = site
     session = finished(client, world)
     shown = page(client)
-    stop = section(shown, "stop-2")
-    assert "the whole catalog is read for it every time" in stop.split("data-ask>")[1]
+    step = section(shown, "step-2")
+    assert "the whole catalog is read for it every time" in step.split("data-ask>")[1]
     assert 'data-asks="1"' in shown and 'aria-pressed="false"' in shown and "data-questions>" not in shown
     client.post("/pr/PR2/tour/marks", data={"session": session, "questions": "1"}, headers=FETCH)
     assert 'aria-pressed="true"' in page(client) and "data-questions>" in page(client)
@@ -185,19 +185,57 @@ def test_questions_for_the_author_are_put_away_until_asked_for(site):
     assert 'aria-pressed="false"' in page(client)
 
 
-def test_a_stop_is_marked_as_read_and_can_be_unmarked(site):
+def test_people_are_named_and_a_source_goes_to_what_they_said(site):
+    client, world = site
+
+    def change(outline, steps):
+        steps[2]["whys"][0]["sources"].append({"kind": "conversation", "ref": "1"})
+
+    finished(client, world, change=change)
+    step = section(page(client), "step-2")
+    assert "@me pointed out that it grew forever, and @alice chose 500." in step
+    assert ">review thread by @me</a>" in step and ">comment by @alice</a>" in step
+
+
+def test_an_item_closes_to_the_line_that_says_what_it_is(site):
     client, world = site
     session = finished(client, world)
-    mark = re.search(r'id="stop-1"[^>]*data-mark="([0-9a-f]{20})"', page(client))[1]
+
+    def items():
+        return re.findall(r'<section class="tour-item" data-item="([0-9a-f]{20})"([^>]*?) aria-label', section(page(client), "step-2"))
 
     def send(**fields):
-        return client.post("/pr/PR2/tour/marks", data={"session": session, "mark": mark, **fields}, headers=FETCH).status_code
+        return client.post("/pr/PR2/tour/marks", data={"session": session, **fields}, headers=FETCH).status_code
+
+    (first, _), (second, has) = items()
+    assert "data-closed" not in has and "data-has-ask" in has          # the second has the question
+    assert send(item=first, closed="1") == send(item=second, closed="1") == 204
+    assert all("data-closed" in state for _, state in items())
+    # Its heading and what to see in it are outside the part that closes, and its code and whys are in it.
+    shown = section(page(client), "step-2").split('class="tour-inside"')
+    assert 'class="tour-closer"' in shown[0] and "A hit, a miss, and the limit." in shown[0] and "<table>" not in shown[0]
+    assert "<table>" in shown[1] and "Why is there a limit?" in shown[1]
+    # The questions open the one that has a question, and leave the other.
+    assert send(questions="1") == 204
+    assert ["data-closed" in state for _, state in items()] == [True, False] and "data-reopened" in items()[1][1]
+    assert send(questions="0") == 204 and all("data-closed" in state for _, state in items())
+    assert send(item=first, closed="0") == 204 and "data-closed" not in items()[0][1]
+    assert send(item="../x") == 404
+
+
+def test_a_step_is_marked_as_read_and_can_be_unmarked(site):
+    client, world = site
+    session = finished(client, world)
+    mark = re.search(r'id="step-1"[^>]*data-mark="([0-9a-f]{20})"', page(client))[1]
+
+    def send(**fields):
+        return client.post("/pr/PR2/tour/marks", data={"session": session, "step": mark, **fields}, headers=FETCH).status_code
 
     assert send(read="1") == 204
-    assert "1 of 2 read" in page(client) and re.search(r'id="stop-1"[^>]* data-read hidden', page(client))
+    assert "1 of 2 read" in page(client) and re.search(r'id="step-1"[^>]* data-read hidden', page(client))
     assert send(read="0") == 204 and "0 of 2 read" in page(client)
-    assert send(mark="../../x") == 404 and send(session="nope") == 404
-    assert client.post("/pr/NONE/tour/marks", data={"session": session, "mark": mark}, headers=FETCH).status_code == 404
+    assert send(step="../../x") == 404 and send(session="nope") == 404
+    assert client.post("/pr/NONE/tour/marks", data={"session": session, "step": mark}, headers=FETCH).status_code == 404
 
 
 def test_the_tour_you_have_stays_until_a_new_one_has_an_order_to_read_in(site):
@@ -208,11 +246,11 @@ def test_the_tour_you_have_stays_until_a_new_one_has_an_order_to_read_in(site):
     shown = page(client)
     assert f'data-session="{first}"' in shown and "Claude is making a new tour. This is the one you have." in shown
     assert "Make it again" not in shown and "for $2.87" in shown
-    outline, stops = as_written(world.tree)
-    write_tour(world.config.tours_dir / second.id / "tour", outline, {1: stops[1]})
+    outline, steps = as_written(world.tree)
+    write_tour(world.config.tours_dir / second.id / "tour", outline, {1: steps[1]})
     assert f'data-session="{second.id}"' in page(client) and "You can start reading now." in page(client)
     # A page that still has the old one cannot mark the new one with what was read of it.
-    write_tour(world.config.tours_dir / second.id / "tour", outline, stops)
+    write_tour(world.config.tours_dir / second.id / "tour", outline, steps)
     world.finish(second.id)
     stale = client.post("/pr/PR2/tour/marks", data={"session": first, "questions": "1"}, headers=FETCH)
     assert stale.status_code == 409 and "newer tour" in stale.text
@@ -255,11 +293,11 @@ def test_what_earlier_tours_cost_is_said_before_you_make_another(site):
     client, world = site
     finished(client, world)
     costs = json.loads(html_text.unescape(re.search(r'data-costs="([^"]*)"', page(client))[1]))
-    assert costs == {"opus high": "Your last tour with these cost $2.87."}
+    assert costs == {"opus xhigh": "Your last tour with these cost $2.87."}
     finished(client, world, effort="low")
     finished(client, world)
     costs = json.loads(html_text.unescape(re.search(r'data-costs="([^"]*)"', page(client))[1]))
-    assert costs["opus high"] == "Your last 2 tours with these cost $2.87 each." and "opus low" in costs
+    assert costs["opus xhigh"] == "Your last 2 tours with these cost $2.87 each." and "opus low" in costs
 
 
 def test_a_tour_of_an_older_commit_says_so(site):
@@ -286,7 +324,7 @@ def test_a_kept_tour_this_app_did_not_write_is_as_good_as_none(site):
     finished(client, world)
     path = tour.tour_folder(world.config, "openedx/openedx-core", 2, sensitive=False) / "tour.json"
     kept = json.loads(path.read_text())
-    kept["outline"]["stops"][0]["added"] = "many"
+    kept["outline"]["steps"][0]["added"] = "many"
     path.write_text(json.dumps(kept))
     assert "No tour of this pull request yet." in page(client)
 
@@ -297,6 +335,12 @@ def test_tours_need_a_notes_folder_as_reviews_do(tmp_path):
     client, _ = _site(tmp_path, world)
     assert "To make tours, set <code>notes_dir</code>" in page(client) and "data-tour-make" not in page(client)
     assert client.post("/pr/PR2/tour", headers=FETCH).status_code == 409
+
+
+def test_the_switch_says_what_it_shows(site):
+    client, world = site
+    finished(client, world)
+    assert "Questions to ask <span" in page(client) and "Author questions" not in page(client)
 
 
 def test_the_map_library_is_served_with_its_license(tmp_path):

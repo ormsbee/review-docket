@@ -29,7 +29,7 @@ on Windows.
   a prompt you write. The draft reaches GitHub as a pending review that only you can see,
   and nothing is submitted for you.
 - For a large pull request, Claude can make a guided tour: a map of the change, an order to
-  read it in, and a stop for each part, with why the code is as it is.
+  read it in, and a step for each part, with why the code is as it is.
 - It lists where you were mentioned, on pull requests and issues the lanes do not show. It
   keeps a day-by-day history of where your pull requests moved, and shows how close you are
   to the limits of your Claude plan.

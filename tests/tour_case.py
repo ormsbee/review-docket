@@ -1,7 +1,7 @@
 """A made-up pull request with a tour of it, for the tests of tours and for the demo server.
 
 `make_tree` lays the pull request out as checkout.prepare leaves one: a working tree at its newest commit, with the
-branch it targets as origin/main. `OUTLINE` and `STOPS` are what Claude might write for it, every line of which holds.
+branch it targets as origin/main. `OUTLINE` and `STEPS` are what Claude might write for it, every line of which holds.
 """
 
 from __future__ import annotations
@@ -103,11 +103,11 @@ TALK = {
     "body": "Adds a small cache in front of the library lookups. A page looks the same library up again and again, which is most of the time it takes.",
     "author": {"login": "alice"},
     "comments": {"nodes": [
-        {"author": {"__typename": "User", "login": "alice"}, "createdAt": "2030-01-01T09:00:00Z", "body": "The page is four times as fast."},
+        {"author": {"__typename": "User", "login": "alice"}, "createdAt": "2030-01-01T09:00:00Z", "url": "https://github.com/acme/widgets/pull/7#issuecomment-1", "body": "The page is four times as fast."},
         {"author": {"__typename": "Bot", "login": "ci"}, "createdAt": "2030-01-01T09:01:00Z", "body": "All checks passed."},
     ]},
     "reviews": {"nodes": [
-        {"author": {"__typename": "User", "login": "me"}, "submittedAt": "2030-01-01T10:00:00Z", "state": "CHANGES_REQUESTED",
+        {"author": {"__typename": "User", "login": "me"}, "submittedAt": "2030-01-01T10:00:00Z", "state": "CHANGES_REQUESTED", "url": "https://github.com/acme/widgets/pull/7#pullrequestreview-2",
          "body": "One worry, inline."},
     ]},
     "reviewThreads": {"nodes": [
@@ -128,9 +128,9 @@ OUTLINE = {
     "map": {
         "groups": [{"id": "callers", "label": "What asks"}, {"id": "finding", "label": "Finding libraries"}],
         "nodes": [
-            {"id": "page", "group": "callers", "label": "A page", "note": "Asks for its libraries", "stop": 1},
-            {"id": "find", "group": "finding", "label": "find", "note": "Now wrapped, otherwise as it was", "stop": 1},
-            {"id": "cache", "group": "finding", "label": "remembered", "note": "Keeps the last 500", "stop": 2},
+            {"id": "page", "group": "callers", "label": "A page", "note": "Asks for its libraries", "step": 1},
+            {"id": "find", "group": "finding", "label": "find", "note": "Now wrapped, otherwise as it was", "step": 1},
+            {"id": "cache", "group": "finding", "label": "remembered", "note": "Keeps the last 500", "step": 2},
         ],
         "edges": [
             {"from": "page", "to": "find", "label": "a library's key"},
@@ -138,7 +138,7 @@ OUTLINE = {
         ],
     },
     "order_why": "It starts where callers come in, and then follows a call into the new code.",
-    "stops": [
+    "steps": [
         {"n": 1, "title": "Every lookup goes through a cache", "why_here": "It is the one line that turns the rest on.", "tag": "", "covers": [
             {"path": "libraries/lookup.py", "side": "new", "start": 1, "end": 8},
         ]},
@@ -152,7 +152,7 @@ OUTLINE = {
         {"path": "schema.sql", "side": "new", "start": 2, "end": 2, "reason": "a comment"},
     ],
 }
-STOPS = {
+STEPS = {
     1: {
         "n": 1,
         "explain": "`find` is wrapped by `remembered`, and nothing else in it changes.\n\nEvery caller gets the cache without asking.",
@@ -173,14 +173,14 @@ STOPS = {
             {"path": "libraries/errors.py", "side": "new", "start": 1, "end": 2, "note": "Existing code: a key with no library raises this."},
         ],
         "whys": [
-            {"question": "Why is there a limit?", "answer": "The first version had none. The reviewer pointed out that it grew forever.",
+            {"question": "Why is there a limit?", "answer": "The first version had none. @me pointed out that it grew forever, and @alice chose 500.",
              "place": 0, "sources": [{"kind": "thread", "ref": "1"}, {"kind": "commit", "ref": "SECOND"}]},
             {"question": "Why return a copy?", "answer": "A caller that changed its library would otherwise change everyone's.",
              "place": 0, "sources": [{"kind": "code", "ref": "tests/test_cache.py:10-12"}]},
         ],
         "diagram": {"title": "What a second call finds", "rows": [
-            {"label": "The first version", "steps": ["Pages look 600 libraries up", "All 600 are kept", "Memory grows without end"], "end": "bad"},
-            {"label": "Now", "steps": ["Pages look 600 libraries up", "The oldest 100 go", "The last 500 are kept"], "end": "good"},
+            {"label": "The first version", "boxes": ["Pages look 600 libraries up", "All 600 are kept", "Memory grows without end"], "end": "bad"},
+            {"label": "Now", "boxes": ["Pages look 600 libraries up", "The oldest 100 go", "The last 500 are kept"], "end": "good"},
         ]},
         "ask_author": [{"text": "A key with no library is not remembered, so the whole catalog is read for it every time. Is that meant?", "place": 1}],
     },
@@ -221,18 +221,18 @@ def make_tree(tree: Path) -> Path:
 
 
 def as_written(tree: Path) -> tuple[dict, dict[int, dict]]:
-    """The outline and stops, with the hash the second commit has in `tree` put in: yours to change."""
+    """The outline and steps, with the hash the second commit has in `tree` put in: yours to change."""
     second = git(tree, "rev-parse", "--short=10", "HEAD")
-    outline, stops = json.loads(json.dumps([OUTLINE, STOPS]).replace("SECOND", second))
-    return outline, {int(number): stop for number, stop in stops.items()}
+    outline, steps = json.loads(json.dumps([OUTLINE, STEPS]).replace("SECOND", second))
+    return outline, {int(number): step for number, step in steps.items()}
 
 
-def write_tour(folder: Path, outline: dict, stops: dict[int, dict]) -> None:
+def write_tour(folder: Path, outline: dict, steps: dict[int, dict]) -> None:
     """Put a tour where Claude would write it."""
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "outline.json").write_text(json.dumps(outline))
-    for number, stop in stops.items():
-        (folder / f"stop-{number}.json").write_text(json.dumps(stop))
+    for number, step in steps.items():
+        (folder / f"step-{number}.json").write_text(json.dumps(step))
 
 
 def talk() -> dict:

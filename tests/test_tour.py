@@ -5,7 +5,7 @@ import pytest
 from review_docket import tour
 from review_docket.config import parse_config
 from review_docket.notes import notes_path
-from review_docket.tour import Checker, TourError, Working, parse_diff, read_change
+from review_docket.tour import Checker, Talk, TourError, Working, parse_diff, read_change
 
 from .tour_case import CACHE, as_written, git, make_tree, talk, write_tour
 
@@ -25,7 +25,7 @@ def working(tree, tmp_path):
 
 @pytest.fixture
 def checker(tree):
-    return Checker(tree, read_change(tree, "main", threads=["https://github.com/acme/widgets/pull/7#discussion_r2"]))
+    return Checker(tree, read_change(tree, "main", **Talk(talk()).places()))
 
 
 # --------------------------------------------------------------- the diff
@@ -93,7 +93,7 @@ def test_a_pull_request_with_nothing_to_tour_says_so(tree):
 
 
 def test_a_change_survives_being_written_down(tree, tmp_path):
-    change = read_change(tree, "main", threads=["https://github.com/acme/widgets/pull/7#discussion_r2"])
+    change = read_change(tree, "main", **Talk(talk()).places())
     change.save(tmp_path / "change.json")
     assert tour.Change.load(tmp_path / "change.json") == change
 
@@ -109,8 +109,8 @@ def test_claude_is_given_the_diff_the_commits_and_what_people_said(working):
     assert len(patches) == 2 and patches[0].startswith("001-") and patches[1].startswith("002-")
     assert "keep only the last 500" in (material / "commits" / patches[1]).read_text()
     said = (material / "conversation.md").read_text()
-    assert "@alice, 2030-01-01:\nThe page is four times as fast." in said
-    assert "@me reviewed (changes requested), 2030-01-01:\nOne worry, inline." in said
+    assert "## Comment 1: @alice, 2030-01-01\n\nThe page is four times as fast." in said
+    assert "## Comment 2: @me, 2030-01-01, reviewed (changes requested)\n\nOne worry, inline." in said
     assert "## Thread 1: libraries/cache.py line 6 (resolved)" in said and "This grows forever" in said
     assert "All checks passed" not in said and "Missing docstring" not in said          # what bots said
     # Kept beside the folder Claude runs in, where it does not look.
@@ -118,21 +118,21 @@ def test_claude_is_given_the_diff_the_commits_and_what_people_said(working):
 
 
 def test_the_prompt_names_the_checkout_and_adds_your_instructions(tmp_path):
-    prompt = tour.tour_prompt(tmp_path / "pr-7")
+    prompt = tour.tour_prompt(tmp_path / "pr-7", "alice")
     assert f"- {tmp_path / 'pr-7'}: the repository" in prompt and '{"n": 1, "title"' in prompt and "{{" not in prompt
-    assert "The reader adds this" not in prompt
-    assert tour.tour_prompt(tmp_path, "Say less about {tests}.\n").endswith("want their tours:\n\nSay less about {tests}.\n")
+    assert "The reader adds this" not in prompt and "The pull request's author is @alice: write that" in prompt
+    assert tour.tour_prompt(tmp_path, "alice", "Say less about {tests}.\n").endswith("want their tours:\n\nSay less about {tests}.\n")
 
 
 # -------------------------------------------------- checking what it wrote
 
 
 def test_a_good_tour_has_nothing_wrong_with_it(working, tree):
-    outline, stops = as_written(tree)
-    write_tour(working.written, outline, stops)
+    outline, steps = as_written(tree)
+    write_tour(working.written, outline, steps)
     draft = working.read(tree)
     assert draft.problems == {} and draft.complete and working.to_repair(draft) == ""
-    first, second = draft.outline["stops"]
+    first, second = draft.outline["steps"]
     assert (first["added"], first["removed"], first["files"]) == (2, 0, ["lookup.py"])
     assert (second["added"], second["files"]) == (31, ["cache.py", "test_cache.py"])
     assert draft.outline["missed"] == [] and draft.outline["generated"] == ["uv.lock"]
@@ -144,7 +144,7 @@ def test_a_good_tour_has_nothing_wrong_with_it(working, tree):
 
 def test_the_code_a_stop_shows_comes_from_git(working, tree):
     write_tour(working.written, *as_written(tree))
-    shown = working.read(tree).stops[2]["places"]
+    shown = working.read(tree).steps[2]["places"]
     assert [row[3] for row in shown[0]["rows"]] == CACHE.split("\n")[8:17]
     assert {row[0] for row in shown[0]["rows"]} == {"+"}
     # Existing code, which the diff does not show.
@@ -154,41 +154,42 @@ def test_the_code_a_stop_shows_comes_from_git(working, tree):
 def test_a_place_the_diff_shows_has_the_removed_lines_among_its_own(checker):
     raw = {"explain": "x", "places": [{"path": "schema.sql", "side": "new", "start": 1, "end": 2, "note": ""},
                                       {"path": "schema.sql", "side": "old", "start": 1, "end": 2, "note": ""}]}
-    new, old = checker.stop(raw, 1)[0]["places"]
+    new, old = checker.step(raw, 1)[0]["places"]
     assert [row[:3] for row in new["rows"]] == [[" ", 2, 1], ["+", None, 2]]
     assert [row[:3] for row in old["rows"]] == [["-", 1, None], [" ", 2, 1]]
 
 
 def test_a_place_partly_outside_the_diff_marks_what_was_added(tree, checker):
     raw = {"explain": "x", "places": [{"path": "libraries/lookup.py", "side": "new", "start": 6, "end": 14, "note": ""}]}
-    rows = checker.stop(raw, 1)[0]["places"][0]["rows"]
+    rows = checker.step(raw, 1)[0]["places"][0]["rows"]
     assert [row[0] for row in rows] == [" ", "+", *" " * 7] and [row[2] for row in rows] == list(range(6, 15))
 
 
 def test_changed_lines_in_no_stop_are_found(checker, tree):
     outline, _ = as_written(tree)
-    outline["stops"][1]["covers"].pop()
+    outline["steps"][1]["covers"].pop()
     outline["left_out"].pop()
     found, problems = checker.outline(outline)
     assert found["missed"] == [
         {"path": "schema.sql", "side": "new", "start": 2, "end": 2}, {"path": "tests/test_cache.py", "side": "new", "start": 1, "end": 12},
     ]
     assert problems == [
-        'no stop covers, and "left_out" does not list, schema.sql:2 (added lines)',
-        'no stop covers, and "left_out" does not list, tests/test_cache.py:1-12 (added lines)',
+        'no step covers, and "left_out" does not list, schema.sql:2 (added lines)',
+        'no step covers, and "left_out" does not list, tests/test_cache.py:1-12 (added lines)',
     ]
 
 
-def test_a_line_that_two_stops_cover_counts_in_the_first(checker, tree):
+def test_a_line_that_two_steps_cover_counts_in_the_first(checker, tree):
     outline, _ = as_written(tree)
-    outline["stops"][1]["covers"].append({"path": "libraries/lookup.py", "side": "new", "start": 1, "end": 20})
+    outline["steps"][1]["covers"].append({"path": "libraries/lookup.py", "side": "new", "start": 1, "end": 20})
     found, problems = checker.outline(outline)
-    assert [stop["added"] for stop in found["stops"]] == [2, 31] and problems == []
+    assert [step["added"] for step in found["steps"]] == [2, 31] and problems == []
 
 
 @pytest.mark.parametrize("change, said", [
     ({"sources": [{"kind": "commit", "ref": "deadbeef"}]}, "a source that does not exist"),
     ({"sources": [{"kind": "thread", "ref": "2"}]}, "a source that does not exist"),
+    ({"sources": [{"kind": "conversation", "ref": "9"}]}, "a source that does not exist"),
     ({"sources": [{"kind": "comment", "ref": "libraries/cache.py:900"}]}, "a source that does not exist"),
     ({"sources": [{"kind": "code", "ref": "../../etc/passwd:1"}]}, "a source that does not exist"),
     ({"sources": [{"kind": "rumor", "ref": ""}]}, "a source that does not exist"),
@@ -198,22 +199,22 @@ def test_a_line_that_two_stops_cover_counts_in_the_first(checker, tree):
     ({"places": [{"path": "libraries", "start": 1, "end": 1}]}, "lines that do not exist"),
     ({"places": [{"path": "libraries/cache.py", "start": 9, "end": 3}]}, "lines that do not exist"),
     ({"places": []}, "it shows no lines"),
-    ({"whys": [{"question": "Why?", "answer": "So.", "place": 5}]}, 'names a "place" the stop does not have'),
-    ({"ask_author": [{"text": "Is it?", "place": True}]}, 'names a "place" the stop does not have'),
-    ({"diagram": {"title": "x", "rows": [{"steps": ["one"]}]}}, '"diagram" should have'),
+    ({"whys": [{"question": "Why?", "answer": "So.", "place": 5}]}, 'names a "place" the step does not have'),
+    ({"ask_author": [{"text": "Is it?", "place": True}]}, 'names a "place" the step does not have'),
+    ({"diagram": {"title": "x", "rows": [{"boxes": ["one"]}]}}, '"diagram" should have'),
 ])
 def test_what_does_not_hold_in_a_stop_is_said_and_left_out(checker, tree, change, said):
-    _, stops = as_written(tree)
-    found, problems = checker.stop({**stops[2], **change}, 2)
+    _, steps = as_written(tree)
+    found, problems = checker.step({**steps[2], **change}, 2)
     assert len(problems) >= 1 and said in " ".join(problems)
     assert found["explain"].startswith("The cache is an ordered dictionary")
     for source in found["sources"]:
-        assert source in checker.stop(stops[2], 2)[0]["sources"]
+        assert source in checker.step(steps[2], 2)[0]["sources"]
     assert all(place["rows"] for place in found["places"]) and all(why["place"] in (None, 0, 1) for why in found["whys"])
 
 
 def test_what_is_about_a_place_follows_it_when_one_before_it_is_dropped(checker):
-    found, _ = checker.stop({
+    found, _ = checker.step({
         "explain": "x", "places": [{"path": "nowhere.py", "start": 1, "end": 1}, {"path": "uv.lock", "start": 1, "end": 1, "note": "Here."}],
         "whys": [{"question": "Why?", "answer": "So.", "place": 1}, {"question": "What?", "answer": "This.", "place": None}],
     }, 1)
@@ -221,7 +222,7 @@ def test_what_is_about_a_place_follows_it_when_one_before_it_is_dropped(checker)
 
 
 @pytest.mark.parametrize("change, said", [
-    (lambda raw: raw["nodes"][0].update(stop=9), 'a "stop" that the tour does not have'),
+    (lambda raw: raw["nodes"][0].update(step=9), 'a "step" that the tour does not have'),
     (lambda raw: raw["nodes"][0].update(group="nowhere"), "in a group it does not have"),
     (lambda raw: raw["edges"][0].update(to="nobody"), "a node it does not have"),
     (lambda raw: raw["nodes"].append(dict(raw["nodes"][0])), "two nodes with one id"),
@@ -233,25 +234,25 @@ def test_a_map_that_does_not_hold_together_is_left_out(checker, tree, change, sa
     change(outline["map"])
     found, problems = checker.outline(outline)
     assert found["map"] is None and len(problems) == 1 and said in problems[0]
-    assert len(found["stops"]) == 2
+    assert len(found["steps"]) == 2
 
 
-@pytest.mark.parametrize("raw", [[], "stops", None, {"stops": []}, {"stops": [{"n": 2, "title": "Out of order"}]}, {"stops": [{"n": 1}]}])
+@pytest.mark.parametrize("raw", [[], "steps", None, {"steps": []}, {"steps": [{"n": 2, "title": "Out of order"}]}, {"steps": [{"n": 1}]}])
 def test_an_outline_that_is_no_outline_cannot_be_used(checker, raw):
     found, problems = checker.outline(raw)
     assert found is None and len(problems) == 1
 
 
 def test_what_does_not_hold_is_put_to_claude_by_file(working, tree):
-    outline, stops = as_written(tree)
-    stops[1]["places"][0]["end"] = 99
-    del stops[2]
-    write_tour(working.written, outline, stops)
+    outline, steps = as_written(tree)
+    steps[1]["places"][0]["end"] = 99
+    del steps[2]
+    write_tour(working.written, outline, steps)
     draft = working.read(tree)
     said = working.to_repair(draft)
-    assert "- tour/stop-1.json: place 0 is of lines that do not exist" in said and "- tour/stop-2.json: it is missing." in said
+    assert "- tour/step-1.json: place 0 is of lines that do not exist" in said and "- tour/step-2.json: it is missing." in said
     assert not draft.complete and "outline.json" not in said
-    (working.written / "stop-2.json").write_text("{ not json")
+    (working.written / "step-2.json").write_text("{ not json")
     assert "it is not well-formed JSON" in working.to_repair(working.read(tree))
 
 
@@ -262,16 +263,16 @@ def test_a_file_is_checked_again_only_once_it_changes(working, tree, monkeypatch
     assert working.read(tree).complete
 
 
-def test_the_stops_come_one_by_one(working, tree):
-    outline, stops = as_written(tree)
+def test_the_steps_come_one_by_one(working, tree):
+    outline, steps = as_written(tree)
     assert working.read(tree).outline is None
-    write_tour(working.written, outline, {1: stops[1]})
+    write_tour(working.written, outline, {1: steps[1]})
     draft = working.read(tree)
-    assert list(draft.stops) == [1] and not draft.complete
+    assert list(draft.steps) == [1] and not draft.complete
 
 
 def test_words_are_cut_and_cleaned(checker):
-    found, _ = checker.stop({"explain": "One\x1b[31m\nline.\n\n\nTwo.", "places": [{"path": "uv.lock", "start": 1, "end": 1, "note": "n" * 900}]}, 1)
+    found, _ = checker.step({"explain": "One\x1b[31m\nline.\n\n\nTwo.", "places": [{"path": "uv.lock", "start": 1, "end": 1, "note": "n" * 900}]}, 1)
     assert found["explain"] == "One [31m line.\n\nTwo." and len(found["places"][0]["note"]) == 600
 
 
@@ -288,10 +289,10 @@ def test_a_tour_is_kept_with_the_lines_it_shows(working, tree, tmp_path):
     saved = kept(working, tree, tmp_path / "pr-7-tour")
     found = tour.kept_tour(tmp_path / "pr-7-tour")
     assert found == json.loads(json.dumps(saved)) and found["session"] == "s1" and found["head"] == git(tree, "rev-parse", "HEAD")
-    assert found["stops"][1]["places"][0]["rows"][0][3] == "def remembered(find):"
+    assert found["steps"][1]["places"][0]["rows"][0][3] == "def remembered(find):"
 
 
-@pytest.mark.parametrize("held", ["", "[]", "{}", '{"version": 99}', '{"version": 1, "stops": [], "outline": {"stops": [1]}, "session": "x"}'])
+@pytest.mark.parametrize("held", ["", "[]", "{}", '{"version": 99}', '{"version": 1, "steps": [], "outline": {"steps": [1]}, "session": "x"}'])
 def test_a_tour_that_cannot_be_shown_is_no_tour(tmp_path, held):
     (tmp_path / "tour.json").write_text(held)
     assert tour.kept_tour(tmp_path) is None
@@ -299,11 +300,48 @@ def test_a_tour_that_cannot_be_shown_is_no_tour(tmp_path, held):
 
 def test_marks_belong_to_one_tour(tmp_path):
     assert tour.marks(tmp_path, "s1") == tour.Marks()
-    tour.set_marks(tmp_path, "s1", mark="aaa")
+    tour.set_marks(tmp_path, "s1", step="aaa")
+    tour.set_marks(tmp_path, "s1", item="bbb")
     tour.set_marks(tmp_path, "s1", questions=True)
-    assert tour.marks(tmp_path, "s1") == tour.Marks(frozenset({"aaa"}), True)
-    assert tour.set_marks(tmp_path, "s1", mark="aaa", read=False) == tour.Marks(frozenset(), True)
-    assert tour.marks(tmp_path, "s2") == tour.Marks()          # a new tour: nothing read, and questions off
+    assert tour.marks(tmp_path, "s1") == tour.Marks(frozenset({"aaa"}), True, frozenset({"bbb"}))
+    assert tour.set_marks(tmp_path, "s1", step="aaa", read=False) == tour.Marks(frozenset(), True, frozenset({"bbb"}))
+    assert tour.marks(tmp_path, "s2") == tour.Marks()          # a new tour: nothing read or closed, and questions off
+
+
+def test_the_questions_open_a_closed_item_that_has_one_until_you_close_it_again(tmp_path):
+    def look(asks):
+        return tour.marks(tmp_path, "s1").open("bbb", asks)
+
+    assert look(asks=1) and look(asks=0)
+    tour.set_marks(tmp_path, "s1", item="bbb")
+    assert not look(asks=1)
+    tour.set_marks(tmp_path, "s1", questions=True)
+    assert look(asks=1) and not look(asks=0)                   # one with no question stays as you left it
+    tour.set_marks(tmp_path, "s1", item="bbb")                 # you have seen the question
+    assert not look(asks=1)
+    tour.set_marks(tmp_path, "s1", questions=False)
+    assert not look(asks=1)
+    tour.set_marks(tmp_path, "s1", questions=True)             # asked for again
+    assert look(asks=1)
+    tour.set_marks(tmp_path, "s1", item="bbb", closed=False)
+    tour.set_marks(tmp_path, "s1", questions=False)
+    assert look(asks=1)
+
+
+def test_a_tour_kept_when_steps_were_called_stops_can_still_be_read(working, tree, tmp_path):
+    folder = tmp_path / "pr-7-tour"
+    now = json.loads(json.dumps(kept(working, tree, folder)))
+    before = {key: value for key, value in now.items() if key not in ("steps", "comments")}
+    before.update(version=1, threads=[address for address, _ in now["threads"]], stops=now["steps"])
+    before["outline"] = {key: value for key, value in now["outline"].items() if key != "steps"} | {"stops": now["outline"]["steps"]}
+    before["outline"]["map"]["nodes"] = [{**node, "stop": node["step"]} for node in now["outline"]["map"]["nodes"]]
+    drawn = before["stops"][1]["diagram"]
+    drawn["rows"] = [{"label": row["label"], "steps": row["boxes"], "end": row["end"]} for row in drawn["rows"]]
+    (folder / "tour.json").write_text(json.dumps(before))
+    shown = tour.shown(tour.kept_tour(folder), tour.Marks(), repo="acme/widgets", number=7)
+    assert [step["n"] for step in shown["steps"]] == [1, 2] and shown["map"]["nodes"][2]["step"] == 2
+    assert shown["steps"][1]["diagram"]["rows"][0]["boxes"][0] == "Pages look 600 libraries up"
+    assert shown["steps"][1]["places"][0]["whys"][0]["sources"][0]["words"] == "review thread 1"
 
 
 def test_a_tour_is_kept_where_the_notes_are(tmp_path):
@@ -328,19 +366,21 @@ def test_links_are_put_together_here():
     head = "a" * 40
     where = "https://github.com/acme/widgets/pull/7"
 
-    def link(source, threads=(f"{where}#discussion_r2",)):
-        return tour.source_link(source, "acme/widgets", 7, head, list(threads))
+    def link(source, threads=((f"{where}#discussion_r2", "me"),), comments=((f"{where}#issuecomment-1", "alice"),)):
+        return tour.source_link(source, "acme/widgets", 7, head, list(threads), list(comments))
 
     assert link({"kind": "commit", "ref": "0123456789"}) == ("commit 0123456", f"{where}/commits/0123456789")
-    assert link({"kind": "thread", "ref": 1}) == ("review thread 1", f"{where}#discussion_r2")
+    assert link({"kind": "thread", "ref": 1}) == ("review thread by @me", f"{where}#discussion_r2")
+    assert link({"kind": "conversation", "ref": 1}) == ("comment by @alice", f"{where}#issuecomment-1")
+    assert link({"kind": "conversation", "ref": ""}) == ("the conversation", where)
     assert link({"kind": "comment", "ref": "a b/c.py", "line": 3}) == (
         "code comment, c.py 3", f"https://github.com/acme/widgets/blob/{head}/a%20b/c.py#L3",
     )
     assert link({"kind": "inference", "ref": ""}) == ("Claude’s inference", None)
     # A kept tour is a file, which anything could have written since.
-    assert link({"kind": "thread", "ref": 1}, ["javascript:alert(1)"]) == ("review thread 1", where)
+    assert link({"kind": "thread", "ref": 1}, [("javascript:alert(1)", "me")]) == ("review thread by @me", where)
     assert link({"kind": "commit", "ref": "../../evil"}) == ("Claude’s inference", None)
-    assert tour.source_link({"kind": "description"}, "acme/widgets/../x", 7, head, []) == ("the description", None)
+    assert tour.source_link({"kind": "description"}, "acme/widgets/../x", 7, head, [], []) == ("the description", None)
 
 
 def test_a_place_on_github_has_its_lines_selected():

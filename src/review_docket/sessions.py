@@ -832,12 +832,12 @@ class SessionManager:
                 # Someone is at work in it. The tour is of the pull request, so it gets a tree of its own to read.
                 path = checkouts.set_apart(path, pr.number, folder.with_name(f"{session.id}.checkout")).path
             working = self._working[session.id] = tour.Working(folder)
-            change = working.prepare(path, pr.base_ref, talk)
+            change = working.prepare(path, pr.base_ref, talk, bots=self.config.status.bots)
         if self._stop_was_asked(session.id):
             self.store.update(session.id, state="stopped", finished_at=self._now())
             return
         self._run_tour(
-            session, folder, path, tour.tour_prompt(path, self.config.tour.instructions), checkout=str(path), head_sha=change.head,
+            session, folder, path, tour.tour_prompt(path, tour.Talk(talk).author, self.config.tour.instructions), checkout=str(path), head_sha=change.head,
             started_at=self._now(),
         )
 

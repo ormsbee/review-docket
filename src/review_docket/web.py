@@ -68,7 +68,7 @@ SESSION_ID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 # there looks through: the latest that many, which on most machines is all of them.
 SHOWN = 20
 SEARCHED = 2000
-TOUR_MARK = re.compile(r"[0-9a-f]{20}")      # what a stop of a tour is marked as read by: see tour.Checker
+TOUR_MARK = re.compile(r"[0-9a-f]{20}")      # what names a step of a tour, or an item of one, by what it says: see tour.py
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
         "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
@@ -1076,21 +1076,22 @@ def create_app(
 
     @app.post("/pr/{pr_id}/tour/marks")
     async def mark_tour(request: Request, pr_id: str):
-        """Note what you did with a tour: a stop read, or not after all, or questions for the author shown or put away."""
+        """Note one thing you did with a tour: a step read, or not after all; an item of one closed, or opened again; or
+        the questions for the author shown, or put away."""
         form = await _form(request)
         row = pr_identity(pr_id)
         if row is None:
             return PlainTextResponse("That pull request is not tracked, or has closed.", status_code=404)
-        session, mark = form.get("session") or "", form.get("mark") or None
-        if not SESSION_ID.fullmatch(session) or (mark is not None and not TOUR_MARK.fullmatch(mark)):
+        session, step, item = form.get("session") or "", form.get("step") or None, form.get("item") or None
+        if not SESSION_ID.fullmatch(session) or any(mark is not None and not TOUR_MARK.fullmatch(mark) for mark in (step, item)):
             return PlainTextResponse("That is not a tour.", status_code=404)
         folder = tours.tour_folder(config, row["repo"], row["number"], sensitive=bool(row["is_sensitive"]))
         kept = await run_in_threadpool(tours.kept_tour, folder)
         if session != (kept or {}).get("session") and not any(made.id == session and made.is_active for made in sessions.tours_of(pr_id)):
             return PlainTextResponse("There is a newer tour of this pull request. Reload to see it.", status_code=409)
-        questions = {"1": True, "0": False}.get(form.get("questions") or "")
         await run_in_threadpool(functools.partial(
-            tours.set_marks, folder, session, mark=mark, read=form.get("read") != "0", questions=questions,
+            tours.set_marks, folder, session, step=step, read=form.get("read") != "0", item=item, closed=form.get("closed") != "0",
+            questions={"1": True, "0": False}.get(form.get("questions") or ""),
         ))
         return _done(request)
 

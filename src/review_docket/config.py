@@ -229,7 +229,7 @@ class TourConfig:
     """How a guided tour of a pull request is made, unless you choose otherwise as you make one. Nothing caps its cost."""
 
     model: str = "opus"
-    effort: str = "high"
+    effort: str = "xhigh"
     instructions: str = ""   # added to the end of what Claude is asked, in your own words
 
 
