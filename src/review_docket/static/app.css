@@ -1148,7 +1148,9 @@ a.history-title:hover { text-decoration: underline; }
 
 /* A guided tour of a pull request, or the way to make one. All its words are held to one width, which reads well, and its
    code has all the room there is. */
-.tour-page, .tour-progress { max-width: 72rem; margin: 0 auto; padding: 0 1.4rem; }
+/* It is all at the left, under the bar's own first button, so that what room there is beside it is in one place, where code
+   that needs it can have it (see widen in tour.js). */
+.tour-page, .tour-progress { max-width: 72rem; margin: 0; padding: 0 1.4rem; }
 .tour-page { padding-top: 1.2rem; padding-bottom: 3.5rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
 .tour-page[hidden] { display: none; }
 .tour-page h1, .tour-none h1 { font-size: 1.5rem; line-height: 1.25; font-weight: 720; letter-spacing: -0.015em; margin-top: 0.2rem; overflow-wrap: anywhere; }
@@ -1387,6 +1389,8 @@ div.tour-said > p { white-space: pre-line; }
 .tour-news { display: inline-flex; align-items: center; gap: 0.45rem; border-color: var(--iris); color: var(--iris); }
 .tour-news[hidden] { display: none; }
 .tour-yours { max-width: 90ch; }
+.tour-yours [data-yours] { display: grid; gap: 1rem; }
+.tour-yours h3 { margin: 0 0 0.3rem; font-size: 1rem; font-weight: 650; }
 .tour-yours ol { border-bottom: 1px solid var(--rule); }
 .tour-yours-row { display: grid; gap: 0.1rem; width: 100%; padding: 0.5rem; border: 0; border-top: 1px solid var(--rule); border-radius: 0; background: none; text-align: left; overflow-wrap: anywhere; }
 .tour-yours-row:hover { background: var(--surface); }

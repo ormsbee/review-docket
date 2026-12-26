@@ -40,14 +40,15 @@ the drawing to be read, it is a list of the same arrows. One step may be marked 
 part**. **Mostly moved** marks one where most of the code only changed its place, and the step
 says what else changed.
 
-**A step** opens with what that part does. Under that are its items: lines to look at, each
-with what to see in them, and then the reasons for them. An item can show code that the pull
-request does not change, when that is what explains it. A few steps have a diagram.
+**A step** opens with what that part does, and a few have a diagram. Then comes what there is to
+ask about the step as a whole, with a box for a question of your own. Under that are its items:
+lines to look at, each with what to see in them, and then the reasons for them. An item can show
+code that the pull request does not change, when that is what explains it.
 
 - **Every explanation says where it comes from**: a commit, a review thread, a comment, the
-  description, a comment in the code, or the code itself. Each of those is a link, and a thread
-  or a comment says whose it is. **Claude's inference**, in a dotted outline, means that nobody
-  wrote the reason down, and Claude worked it out.
+  description, a comment in the code, or the code itself. Each of those is a link. A thread or a
+  comment says whose it is, and a thread which lines it is on. **Claude's inference**, in a
+  dotted outline, means that nobody wrote the reason down, and Claude worked it out.
 - **Why** something is the way it is comes under the code, as questions with Claude's answers.
   They start closed, each to its question: click one to read the answer. You can ask a
   follow-up there. What you ask yourself starts open, and closes to its first line in the same
@@ -94,7 +95,7 @@ Claude knows what it read then, and reads more if it has to.
 - **About some lines**: drag over their numbers, or press one and then another with Shift held.
   Selecting the code itself works too: a button by the selection asks about those lines. **Ask**,
   in an item's heading, is for all of its lines.
-- **About a step**: use the box at its foot.
+- **About a step**: use the box over its code.
 - **After one of Claude's own questions**: open it, and use the box under the answer. The answer
   to yours goes there too, and the question says how many follow-ups it has while it is closed.
 - **Enter** sends the question, and Shift+Enter begins a new line. **Why is it done this way?**,
@@ -102,8 +103,8 @@ Claude knows what it read then, and reads more if it has to.
 
 The answer shows right under the lines, or at the end of the step, and says where it comes from
 as the tour does. **Reply** goes on from there. A drawing is a row or two of boxes. Your
-questions and the answers are kept with the tour, and the start page lists them under **What
-you asked**.
+questions and the answers are kept with the tour, and the start page lists them by step under
+**What you asked**, with the file and lines each is about.
 
 - **You can go on reading while Claude answers.** The bar at the top says **Answering**, and then
   **Answered** until you have seen it. Click it to go there. If you have left the tour by then,

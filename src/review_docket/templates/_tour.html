@@ -51,8 +51,8 @@
 {%- endmacro %}
 
 {# One question of yours, and its answer. #}
-{% macro exchange(turn, about) -%}
-<div class="tour-exchange" data-question="{{ turn.id }}"{% if turn.waiting %} data-waiting{% endif %} data-asked-of="{{ about }}">
+{% macro exchange(turn, talk) -%}
+<div class="tour-exchange" data-question="{{ turn.id }}"{% if turn.waiting %} data-waiting{% endif %} data-asked-of="{{ talk.about }}" data-in="{{ talk.path }}">
   <b>You</b><p class="tour-said" data-said>{{ turn.question }}</p>
   <b class="is-claude">Claude</b>
   <div class="tour-said">
@@ -75,14 +75,14 @@
 {% macro conversation(talk) -%}
 {% if talk.why %}
 <section class="tour-talk is-after" data-talk="{{ talk.key }}" data-n="{{ talk.n }}" data-step="{{ talk.step }}" data-why="{{ talk.why }}" aria-label="What you asked after this">
-  {% for turn in talk.turns %}{{ exchange(turn, "after “" ~ talk.after ~ "”") }}{% endfor %}
+  {% for turn in talk.turns %}{{ exchange(turn, talk) }}{% endfor %}
 </section>
 {% else %}
 <section class="tour-talk tour-fold" data-fold="{{ talk.key }}"{% if not talk.open %} data-closed{% endif %} data-talk="{{ talk.key }}" data-n="{{ talk.n }}" data-step="{{ talk.step }}" data-item="{{ talk.item }}" data-last="{{ talk.last }}" data-first="{{ talk.first }}" aria-label="What you asked about {{ talk.words or 'this step' }}">
   {% set name %}<span class="tour-when-open">{{ "About " ~ talk.words if talk.words else "What you asked about this step" }}</span><span class="tour-first"><b>You</b> {{ talk.turns[0].question }}</span>{% if talk.turns | length > 1 %}<span class="tour-more">and {{ talk.turns | length - 1 }} more</span>{% endif %}{% endset %}
   <h3>{{ closer(talk, name, "data-open-fold") }}</h3>
   <div class="tour-folded">
-  {% for turn in talk.turns %}{{ exchange(turn, talk.words) }}{% endfor %}
+  {% for turn in talk.turns %}{{ exchange(turn, talk) }}{% endfor %}
   {% if not page.why_not_ask %}{{ question_box("Reply", name="Reply", step=talk.step, talk=talk, hint="Reply") }}{% endif %}
   </div>
 </section>
@@ -188,7 +188,7 @@
       <p class="fine">{% if tour.left_out or tour.missed %}{{ "{:,}".format(tour.total - tour.left_out - tour.missed_count) }} of the {{ "{:,}".format(tour.total) }} changed lines are in a step.{% else %}Every changed line is in a step.{% endif %}{% if tour.left_out %} {{ "{:,}".format(tour.left_out) }} left out on purpose{% if tour.left_why %}: {{ tour.left_why }}{% endif %}.{% endif %}{% if tour.generated %} Files that tools write are not counted: {{ tour.generated | join(", ") }}.{% endif %}</p>
       {% if tour.missed %}<p class="tour-note">In no step, and not said to be left out: {% for item in tour.missed %}{% if item.href %}<a href="{{ item.href }}" target="_blank" rel="noopener" data-beside="exact">{{ item.words }}</a>{% else %}{{ item.words }}{% endif %}{{ ", " if not loop.last else "." }}{% endfor %}</p>{% endif %}
     </section>
-    <section class="tour-yours" hidden><h2>What you asked</h2><ol class="plain"></ol></section>
+    <section class="tour-yours" hidden><h2>What you asked</h2><div data-yours></div></section>
     {% if page.about %}
     <footer class="tour-foot">
       <p class="fine">Made{% if page.about.ago == "0m" %} just now{% elif page.about.ago %} {{ page.about.ago }} ago{% endif %} with {{ page.about.how }}{% if page.about.cost %}, for ${{ "%.2f" | format(page.about.cost) }}{% endif %}. It covers {{ tour.head }}.</p>
@@ -209,11 +209,15 @@
     <p>{{ "Claude has not written this step yet. It shows here once it has." if making and making.id == tour.session else "This step was never written." }}</p>
     {% else %}
     <div class="tour-prose">{% for part in step.explain %}<p>{{ part }}</p>{% endfor %}{{ sources(step.sources) }}</div>
+    {% if step.diagram %}{{ drawing(step.diagram) }}{% endif %}
+    {# What there is to ask about the step as a whole, and then its code. #}
     {% for item in step.whys %}
     <div class="tour-alone">{{ why(item, step) }}</div>
     {% endfor %}
     {% for item in step.whole %}<div class="tour-alone" data-ask>{{ ask(item) }}</div>{% endfor %}
-    {% if step.diagram %}{{ drawing(step.diagram) }}{% endif %}
+    <div class="tour-whole" data-whole></div>
+    {% if page.why_not_ask %}<p class="fine">{{ page.why_not_ask }}</p>
+    {% else %}{{ question_box("Ask about this step", step=step.mark, hint="Ask about this step, or select lines below to ask about them") }}{% endif %}
     {% for place in step.places %}
     {% set path %}<span class="tour-path">{{ place.path }}{% if place.old %} <span class="tag">as it was</span>{% endif %}</span>{% endset %}
     {# One that the questions on show opened, though you had closed it, says so: they close it again as they go. #}
@@ -231,9 +235,6 @@
       </div>
     </section>
     {% endfor %}
-    <div class="tour-whole" data-whole></div>
-    {% if page.why_not_ask %}<p class="fine">{{ page.why_not_ask }}</p>
-    {% else %}{{ question_box("Ask about this step", step=step.mark, hint="Ask about this step, or select lines above to ask about them") }}{% endif %}
     {% endif %}
     {% if step.ready %}
     <footer class="tour-foot tour-end">

@@ -357,7 +357,7 @@ def test_the_questions_open_a_closed_item_that_has_one_until_you_close_it_again(
 def test_a_tour_kept_when_steps_were_called_stops_can_still_be_read(working, tree, tmp_path):
     folder = tmp_path / "pr-7-tour"
     now = json.loads(json.dumps(kept(working, tree, folder)))
-    before = {key: value for key, value in now.items() if key not in ("steps", "comments")}
+    before = {key: value for key, value in now.items() if key not in ("steps", "comments", "where")}
     before.update(version=1, threads=[address for address, _ in now["threads"]], stops=now["steps"])
     before["outline"] = {key: value for key, value in now["outline"].items() if key != "steps"} | {"stops": now["outline"]["steps"]}
     before["outline"]["map"]["nodes"] = [{**node, "stop": node["step"]} for node in now["outline"]["map"]["nodes"]]
@@ -520,7 +520,7 @@ def test_what_you_asked_is_kept_with_the_tour_it_is_about(tmp_path):
     assert (lines["n"], lines["item"], lines["first"], lines["last"], lines["words"]) == (2, item, 2, 3, "lines 11 to 12")
     assert [turn["took"] for turn in lines["turns"]] == ["1 min 5 s", ""] and lines["turns"][1]["error"] == "It stopped."
     assert lines["turns"][0]["sources"][0] == {
-        "words": "review thread by @me", "href": "https://github.com/acme/widgets/pull/7#discussion_r2", "on_pr": True, "ours": False,
+        "words": "review thread by @me, cache.py 6", "href": "https://github.com/acme/widgets/pull/7#discussion_r2", "on_pr": True, "ours": False,
     }
     assert whole["item"] == "" and whole["turns"][0]["waiting"]
     # Asked again, a question takes the place it had. A tour made afresh has none of them.
@@ -635,4 +635,24 @@ def test_a_question_can_follow_up_on_one_the_tour_answers(tmp_path):
     before = {key: value for key, value in entry("a", lines).items() if key != "why"}         # as it was kept before there were these
     found = tour.talks(kept, [before, entry("b", about), entry("c", lines), entry("d", about)], repo="acme/widgets", number=7)
     assert [[turn["question"] for turn in talk["turns"]] for talk in found] == [["a", "c"], ["b", "d"]]
-    assert [(talk["why"], talk["after"]) for talk in found] == [("", ""), (limit, "Why is there a limit?")]
+    assert [(talk["why"], talk["about"]) for talk in found] == [
+        ("", "cache.py, lines 9 to 17"), (limit, "cache.py, after “Why is there a limit?”"),
+    ]
+    assert tour.talks(kept, [entry("e", tour.asked_about(kept, step))], repo="acme/widgets", number=7)[0]["about"] == "The whole step"
+
+
+def test_what_only_claude_can_see_stays_out_of_what_it_writes(tmp_path):
+    kept, _, step, _ = kept_with(tmp_path)
+    for prompt in (tour.tour_prompt(tmp_path, "alice"), tour.question_prompt(tour.asked_about(kept, step), "Why?")):
+        assert "The reader sees none of your material" in " ".join(prompt.split())
+
+
+def test_a_threads_link_says_which_lines_it_is_on(tmp_path):
+    found = talk()
+    found["reviewThreads"]["nodes"].append({**found["reviewThreads"]["nodes"][1], "line": None})          # its lines have changed since
+    places = Talk(found).places()
+    assert places["where"] == ["cache.py 6", "cache.py"]
+    link = tour.source_link({"kind": "thread", "ref": 2}, "acme/widgets", 7, "", places["threads"], places["comments"], places["where"])
+    assert link == ("review thread by @me, cache.py", "https://github.com/acme/widgets/pull/7#discussion_r2")
+    # A tour kept before the app noted that has the link without it.
+    assert tour.source_link({"kind": "thread", "ref": 2}, "acme/widgets", 7, "", places["threads"], places["comments"])[0] == "review thread by @me"

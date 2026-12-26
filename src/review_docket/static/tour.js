@@ -631,23 +631,34 @@
     else section?.querySelector("[data-whole]")?.append(talk);
   }
 
-  // On the start page: each question, and the way to it.
+  // On the start page: what you asked, by step and in the order you asked it, with the file and lines each is about, and
+  // the way to it.
   function listTalks() {
     const list = tour.querySelector(".tour-yours");
     if (!list) return;
     const asked = [...tour.querySelectorAll(".tour-page .tour-exchange")];
     list.hidden = !asked.length;
-    list.querySelector("ol").replaceChildren(...asked.map((exchange) => {
-      const about = exchange.dataset.askedOf;
-      const state = "waiting" in exchange.dataset ? ", being answered" : exchange.querySelector(".session-error") ? ", not answered" : "";
-      const button = element(
-        "button", "tour-yours-row", element("span", "", exchange.querySelector("[data-said]").textContent),
-        element("span", "fine", `Step ${exchange.closest(".tour-talk").dataset.n}${about ? `, ${about}` : ""}${state}`),
-      );
-      button.type = "button";
-      button.dataset.toQuestion = exchange.dataset.question;
-      return element("li", "", button);
-    }));
+    const groups = sections().slice(1).map((section) => {
+      const mine = asked.filter((exchange) => section.contains(exchange));
+      const order = [...tour.querySelectorAll(".tour-asked .tour-exchange")].map((exchange) => exchange.dataset.question);
+      mine.sort((one, other) => order.indexOf(one.dataset.question) - order.indexOf(other.dataset.question));
+      if (!mine.length) return null;
+      const heading = element("h3", "", `${section.dataset.step}. ${titleOf(Number(section.dataset.step))}`);
+      return element("section", "", heading, element("ol", "plain", ...mine.map(rowFor)));
+    });
+    list.querySelector("[data-yours]").replaceChildren(...groups.filter(Boolean));
+  }
+
+  function rowFor(exchange) {
+    const state = "waiting" in exchange.dataset ? " (being answered)" : exchange.querySelector(".session-error") ? " (not answered)" : "";
+    const button = element(
+      "button", "tour-yours-row", element("span", "", exchange.querySelector("[data-said]").textContent),
+      element("span", "fine", `${exchange.dataset.askedOf}${state}`),
+    );
+    button.type = "button";
+    button.title = exchange.dataset.in;                 // the whole path, where the row has room for the file's name
+    button.dataset.toQuestion = exchange.dataset.question;
+    return element("li", "", button);
   }
 
   const exchangeOf = (question) => tour.querySelector(`.tour-page .tour-exchange[data-question="${question}"]`);
@@ -1114,15 +1125,23 @@
     sayProgress();
   }
 
+  // On the next frame and not at once: this changes how high the page is, which the observer would only have to report
+  // again, and the browser complains of that.
   let measured = 0;
-  new ResizeObserver(() => {
+  let fitting = 0;
+  function fit() {
     // The bar can take two lines in a narrow panel, and what sticks under it has to know.
     const bar = tour.querySelector(".tour-bar");
     if (bar) root.style.setProperty("--tour-bar", `${bar.offsetHeight}px`);
     if (root.clientWidth === measured) return;
     measured = root.clientWidth;
+    if (!sections().length) return;
     if (wanted()) widen(here());
     else drawMap();
+  }
+  new ResizeObserver(() => {
+    cancelAnimationFrame(fitting);
+    fitting = requestAnimationFrame(fit);
   }).observe(root);
 
   // ------------------------------------------------------------- to begin

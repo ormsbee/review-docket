@@ -208,7 +208,7 @@ def test_people_are_named_and_a_source_goes_to_what_they_said(site):
     finished(client, world, change=change)
     step = section(page(client), "step-2")
     assert "@me pointed out that it grew forever, and @alice chose 500." in step
-    assert ">review thread by @me</a>" in step and ">comment by @alice</a>" in step
+    assert ">review thread by @me, cache.py 6</a>" in step and ">comment by @alice</a>" in step
 
 
 def test_an_item_closes_to_the_line_that_says_what_it_is(site):
@@ -259,6 +259,14 @@ def test_you_are_done_with_an_item_or_a_step_and_can_take_it_back(site):
     assert send(item="f" * 20, done="1") == 404 and send(item="../x", done="1") == 404
     assert send(step="../../x", done="1") == 404 and send(session="nope", done="1") == 404
     assert client.post("/pr/NONE/tour/marks", data={"session": session, "step": step, "done": "1"}, headers=FETCH).status_code == 404
+
+
+def test_what_there_is_to_ask_about_a_whole_step_comes_before_its_code(site):
+    client, world = site
+    toured(client, world)
+    step = section(page(client), "step-2")
+    places = [step.index(what) for what in ("so the first is the", "What a second call finds", "data-whole>", "Ask about this step, or", 'class="tour-item"', "tour-related")]
+    assert places == sorted(places)
 
 
 def test_a_question_closes_to_its_first_line(site):
@@ -418,7 +426,7 @@ def test_you_can_ask_about_lines_and_the_answer_is_shown_with_them(site):
     session, question = toured(client, world)
     shown = page(client)
     assert " data-can-ask" in shown and "data-ask-item" in shown and shown.count("<tr data-row") > 10
-    assert "Ask about this step, or select lines above to ask about them" in shown and "Draw this" in shown
+    assert "Ask about this step, or select lines below to ask about them" in shown and "Draw this" in shown
     assert 'data-later="2030-01-01T13:00:00Z" data-later-cost="$0.17"' in shown
     before = client.get(f"/pr/PR2/tour/status?session={session}").json()
 
@@ -591,6 +599,6 @@ def test_you_can_follow_up_on_a_question_the_tour_answers(site):
     part = asked_part(page(client))
     # It has no heading or box of its own: it goes under that question's answer, before the box there.
     assert 'class="tour-talk is-after"' in part and f'data-why="{why}"' in part and "<textarea" not in part and "<h3>" not in part
-    assert 'data-asked-of="after “Why is there a limit?”"' in part and "Nobody says." in part
+    assert 'data-asked-of="cache.py, after “Why is there a limit?”" data-in="libraries/cache.py"' in part and "Nobody says." in part
     client.post(f"/session/{session}/remove", headers=FETCH)
     assert "Ask a follow-up" not in page(client) and "Nobody says." in asked_part(page(client))
