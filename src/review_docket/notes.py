@@ -59,18 +59,25 @@ def notes_folder(config: Config, *, sensitive: bool) -> Path:
     return config.notes_dir_for(sensitive=sensitive) or config.sessions.sensitive_notes_dir or config.data_dir / "notes"
 
 
-def notes_path(config: Config, repo: str, number: int, *, sensitive: bool) -> Path:
-    """Where a pull request's notes are kept: beside Claude's notes and drafts for it."""
+def notes_path(config: Config, repo: str, number: int, *, sensitive: bool, suffix: str = SUFFIX) -> Path:
+    """Where a pull request's notes are kept: beside Claude's notes and drafts for it. Something else of its that is
+    kept there, such as its tour (see tour.py), has a `suffix` of its own."""
     owner, _, name = repo.partition("/")
     if not (_SAFE_NAME.fullmatch(owner) and _SAFE_NAME.fullmatch(name)) or int(number) < 1:
         raise ValueError(f"Not a pull request reference: {repo}#{number}")
-    return notes_folder(config, sensitive=sensitive) / name / f"pr-{int(number)}{SUFFIX}"
+    return notes_folder(config, sensitive=sensitive) / name / f"pr-{int(number)}{suffix}"
 
 
 def notes_file(config: Config, repo: str, number: int, *, sensitive: bool) -> Path:
     """Where a pull request's notes are, or will be once written, as a review is told: see _settled."""
     with _lock:
         return _settled(config, repo, number, sensitive)
+
+
+def beside_notes(config: Config, repo: str, number: int, *, sensitive: bool, suffix: str) -> Path:
+    """Where something else of a pull request's is kept, under the same rules as its notes: see _settled."""
+    with _lock:
+        return _settled(config, repo, number, sensitive, suffix)
 
 
 def read_notes(config: Config, repo: str, number: int, *, sensitive: bool) -> Notes:
@@ -113,15 +120,15 @@ def write_notes(
         return saved
 
 
-def _settled(config: Config, repo: str, number: int, sensitive: bool) -> Path:
+def _settled(config: Config, repo: str, number: int, sensitive: bool, suffix: str = SUFFIX) -> Path:
     """Where a pull request's notes are, allowing for its sensitivity having changed since they were written.
 
     A repository can go private or public. The notes of a pull request that has become sensitive move to the
     folder that stays on this machine. Those written while a pull request was sensitive stay there when it stops
     being so: the app never moves them anywhere that is shared. Nothing moves over notes already in place.
     """
-    path = notes_path(config, repo, number, sensitive=sensitive)
-    other = notes_path(config, repo, number, sensitive=not sensitive)
+    path = notes_path(config, repo, number, sensitive=sensitive, suffix=suffix)
+    other = notes_path(config, repo, number, sensitive=not sensitive, suffix=suffix)
     if other == path or path.exists() or not other.exists():
         return path
     if not sensitive:

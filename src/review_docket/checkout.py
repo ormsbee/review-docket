@@ -169,6 +169,25 @@ def _git(directory: Path, *args: str, timeout: int = QUICK_TIMEOUT) -> str:
     return done.stdout
 
 
+def ask_git(directory: Path, *args: str, timeout: int = FETCH_TIMEOUT) -> str:
+    """What git says about a working tree this app made, for a caller that only reads (see tour.py).
+
+    Decoded here, not by subprocess, which would also take a carriage return inside a line for the end of one and so
+    throw out every line number after it. A file that is not UTF-8 is read as far as it can be. Long, because the clone
+    fetches the contents of old versions when something first reads them.
+    """
+    try:
+        done = subprocess.run(["git", "-C", str(directory), *args], capture_output=True, timeout=timeout, env=_env())
+    except FileNotFoundError as error:
+        raise CheckoutError("git is not installed where this app can find it.") from error
+    except subprocess.TimeoutExpired as error:
+        raise CheckoutError(f"`git {args[0]}` took longer than {timeout} seconds and was stopped.") from error
+    if done.returncode != 0:
+        said = " ".join(done.stderr.decode("utf-8", errors="replace").split())[-400:]
+        raise CheckoutError(f"`git {args[0]}` failed: {said or 'no explanation given'}")
+    return done.stdout.decode("utf-8", errors="replace")
+
+
 def _env() -> dict[str, str]:
     """Never let git stop to ask a question: there is nobody at this terminal to answer."""
     env = dict(os.environ)
