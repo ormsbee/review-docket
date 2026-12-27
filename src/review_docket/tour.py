@@ -29,6 +29,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import threading
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
@@ -1073,7 +1074,27 @@ def keep(folder: Path, about: dict, change: Change, draft: Draft) -> dict:
     """Keep a tour beside your notes, with the lines it shows."""
     kept = as_kept(about, change, draft)
     write_json(folder / "tour.json", kept)
+    if draft.complete:
+        shutil.rmtree(folder / REPLACED, ignore_errors=True)
     return kept
+
+
+REPLACED = "replaced"                   # where in a tour's folder the one before it is, until it is whole
+
+
+def put_away(folder: Path) -> None:
+    """Take the tour in a folder out of reach, with what you did with it and asked about it, because another is being made.
+
+    The app never shows it again, so that there is one tour of a pull request at a time and no doubt which. Its files are
+    there until the new one is whole (see keep): it cost money to make, and the new one can fail.
+    """
+    if not (folder / "tour.json").exists():
+        return
+    shutil.rmtree(folder / REPLACED, ignore_errors=True)
+    (folder / REPLACED).mkdir(exist_ok=True)
+    for name in ("tour.json", "marks.json", "asked.json"):
+        if (folder / name).exists():
+            (folder / name).replace(folder / REPLACED / name)
 
 
 def kept_tour(folder: Path) -> dict | None:
@@ -1186,14 +1207,8 @@ def set_marks(
 
 
 def keep_place(folder: Path, session: str, step: str) -> None:
-    """Note the step you have open, or the start page with none, for the tour to open there the next time.
-
-    While a tour is being made to take the place of another, what is kept is what you did with that one, and it still is if
-    the new one fails. Turning a page is no reason to lose it, so nothing is noted until the new one has taken its place.
-    """
+    """Note the step you have open, or the start page with none, for the tour to open there the next time."""
     with marking:
-        if (kept := kept_tour(folder)) is not None and kept["session"] != session:
-            return
         was = marks(folder, session)
         if was.at != step:
             write_marks(folder, session, replace(was, at=step))

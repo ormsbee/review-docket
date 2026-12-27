@@ -1070,7 +1070,6 @@
     say("");
     form.closest("dialog")?.close();
     await refresh();
-    if (form.matches("[data-tour-make]")) go(0);
     look(WRITING);
     tellWindow();
   });
@@ -1110,6 +1109,8 @@
   // Take in what is new on the server's page. A part that is as it was stays as it is, with your place in it.
   function takeIn(fresh) {
     if (!sections().length || !fresh.querySelector(".tour-page") || fresh.dataset.session !== tour.dataset.session) {
+      // Another tour opens at the step it was left at, or at its start, and not at the one you had open in this one.
+      history.replaceState(null, "", location.pathname + location.search);
       tour.replaceWith(document.adoptNode(fresh));
       tour = root.querySelector(".tour");
       parts = partsOf(tour);

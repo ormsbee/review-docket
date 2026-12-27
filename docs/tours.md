@@ -84,8 +84,13 @@ arrow says. For a step that is not on the map, they are the ones that show the s
 items done, and once all of them are, the number is a check. Your marks are kept with the tour.
 
 **A tour opens where you left it**, at the top of the step you had open, even after you quit the
-app. That is kept with your marks, so it is the same on another machine that shares them. A new
-tour opens at its start page.
+app. That is kept with your marks, so it is the same on another machine that shares them.
+
+**Make it again**, at the foot of the start page, is for a new tour in place of this one. It asks
+for a model and an effort. A pull request has one tour at a time, so the one you have goes away as
+soon as you begin another, with what you marked and asked in it. The new one shows as it is
+written. If it fails, or you stop it before there is any of it to show, there is no tour until you
+make one: the old one does not come back.
 
 **Questions to ask**, in the bar at the top, shows what Claude thinks is worth asking the
 author. It is off for each new tour, because a tour is there to explain the change, and you may
@@ -224,9 +229,7 @@ another model. The rest is not estimated, and nothing limits it.
 
 An update and a question wait for each other, and an update needs the session to itself, as a
 question does. It can only be done on the machine the tour was made on. Elsewhere, and once the
-session is gone, there is **Make it again**, at the foot of the start page. That asks for a model
-and an effort and makes a new tour, which takes the old one's place once it is written, with
-nothing in it done and none of what you asked about the old one.
+session is gone, there is [**Make it again**](#reading-one).
 
 ## How far to trust one
 
@@ -273,3 +276,7 @@ A finished tour is kept beside your notes on the pull request, in `pr-<number>-t
 folder, and after a force push. A sensitive pull request's tour never leaves this machine, and is
 hidden while names are masked: see [Sensitive pull
 requests](data-and-privacy.md#sensitive-pull-requests).
+
+When you make a tour again, the files of the one before it go to `replaced/` in that folder, and
+are deleted once all of the new one is written. The app does not read them. They are there in case
+the new one fails, since a tour costs money to make.

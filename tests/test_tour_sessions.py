@@ -228,7 +228,7 @@ def test_claude_that_writes_no_tour_has_failed(world):
     assert (saved.state, saved.error) == ("failed", "Claude finished, but wrote no tour that could be read.") and world.kept() is None
 
 
-def test_a_stopped_tour_is_kept_as_far_as_it_got_but_never_over_a_whole_one(world):
+def test_a_stopped_tour_is_kept_as_far_as_it_got(world):
     outline, steps = as_written(world.tree)
     first = world.manager.start_tour(PR)
     world.tour_written(first.id, outline, {1: steps[1]})
@@ -238,15 +238,53 @@ def test_a_stopped_tour_is_kept_as_far_as_it_got_but_never_over_a_whole_one(worl
     assert world.get(first.id).state == "stopped" and len(world.launched) == 1
     assert (world.kept()["session"], world.kept()["complete"], world.kept()["state"]) == (first.id, False, "stopped")
 
+
+def test_a_tour_is_put_away_as_another_is_begun_and_deleted_once_that_is_whole(world):
+    folder = tour.tour_folder(world.config, PR.repo, PR.number, sensitive=False)
+
+    def there():
+        return sorted(str(path.relative_to(folder)) for path in folder.rglob("*") if path.is_file())
+
+    first = world.toured()
+    world.ask(first)
+    world.answered(first)
+    tour.set_marks(folder, first, questions=True)
+    assert there() == ["asked.json", "marks.json", "tour.json"]
     second = world.manager.start_tour(PR)
-    world.tour_written(second.id)
-    world.finish(second.id)
+    put_away = ["replaced/asked.json", "replaced/marks.json", "replaced/tour.json"]
+    assert world.kept() is None and there() == put_away
+    # It wrote nothing, and so there is nothing to put away for the next. What there is of that one is kept, over no other.
+    world.finish(second.id, is_error=True, subtype="error_during_execution", result="Usage limit reached")
+    assert world.kept() is None and there() == put_away
     third = world.manager.start_tour(PR)
+    assert there() == put_away
+    outline, steps = as_written(world.tree)
     world.tour_written(third.id, outline, {1: steps[1]})
     world.manager.stop(third.id)
     world.runs[third.id].code = -15
     world.manager.tick()
-    assert world.kept()["session"] == second.id
+    assert world.kept()["session"] == third.id and there() == [*put_away, "tour.json"]
+    fourth = world.toured()
+    assert world.kept()["session"] == fourth and there() == ["tour.json"]
+
+
+def test_a_tour_that_cannot_be_put_away_stays_and_no_other_is_begun(world, monkeypatch):
+    first = world.toured()
+
+    def full(folder):
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(tour, "put_away", full)
+    with pytest.raises(SessionError, match="could not be put away to make another: No space left"):
+        world.manager.start_tour(PR)
+    assert world.kept()["session"] == first and not any(session.is_active for session in world.manager.store.all())
+
+
+def test_a_question_about_a_tour_is_dropped_as_another_is_begun(world):
+    first = world.toured()
+    world.ask(first)
+    world.manager.start_tour(PR)
+    assert world.signals == [(world.runs[first].pid, 15)]
 
 
 def test_an_old_claude_code_is_named_as_the_reason(world):

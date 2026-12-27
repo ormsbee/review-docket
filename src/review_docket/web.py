@@ -1006,16 +1006,16 @@ def create_app(
         latest = made[0] if made else None
         making = latest if latest is not None and latest.is_active else None
         folder = tours.tour_folder(config, row["repo"], row["number"], sensitive=sensitive)
-        # Until a new tour has an order to read in, the one you have is there to go on with, and so it is until one that is
-        # being brought up to date is.
+        # A tour being made is the only one there is, from before it has anything to show. One being brought up to date is
+        # there to go on with as it was, until that is done.
         updating = next((session for session in made if session.updating), None)
-        kept = (sessions.tour_so_far(making) if making is not None else None) or tours.kept_tour(folder)
+        kept = sessions.tour_so_far(making) if making is not None and updating is None else tours.kept_tour(folder)
         shown, files, about, since = None, None, None, None
         finished = finished_refusal(pr_id, "") is not None
         if kept is not None:
             files = sessions.tour_files(kept, row["repo"], row["number"])
             try:
-                if making is None or making.id != kept["session"] or updating is not None:
+                if making is None or updating is not None:
                     about = {
                         "ago": short_age(str(kept.get("made_at") or ""), now) if kept.get("made_at") else "",
                         "how": f"{kept.get('model')} at {kept.get('effort')} effort", "cost": kept.get("cost"),
@@ -1040,7 +1040,7 @@ def create_app(
             # While the tour is being brought up to date, you can write a question, and ask it once that is done.
             why_not = "" if updating is not None else sessions.why_not_ask(shown["session"])
             later = None if why_not or updating is not None else sessions.asking_later(shown["session"])
-        # One that did not get to its end says why, whether what there is of it is on show or the one before it is.
+        # One that did not get to its end says why, whether there is any of it to show or not.
         ended = latest if latest is not None and making is None and latest.state in ("failed", "stopped") else None
         view = describe(making or ended, now) if making or ended else None
         options = launch_options(config)

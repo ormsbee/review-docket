@@ -291,25 +291,6 @@ def test_a_tour_opens_at_the_step_you_left_it_at(site):
     assert ' data-at=""' in page(client) and go(second) == 409
 
 
-def test_turning_the_pages_of_a_new_tour_that_then_fails_loses_nothing_of_the_one_before(site):
-    client, world = site
-    first = finished(client, world)
-    step, item = marks(page(client))
-
-    def send(session, **fields):
-        return client.post("/pr/PR2/tour/marks", data={"session": session, **fields}, headers=FETCH).status_code
-
-    assert send(first, step=step, item=item, done="1") == send(first, at=step) == 204
-    make(client)
-    second = next(each for each in world.manager.store.all() if each.is_active).id
-    outline, steps = as_written(world.tree)
-    write_tour(world.config.tours_dir / second / "tour", outline, {1: steps[1]})
-    assert f'data-session="{second}"' in page(client) and send(second, at=marks(page(client), 1)[0]) == 204
-    world.finish(second, is_error=True, subtype="error_during_execution", result="Usage limit reached")
-    shown = page(client)
-    assert f'data-session="{first}"' in shown and f' data-at="{step}"' in shown and " data-done" in section(shown, "step-2")
-
-
 def test_what_there_is_to_ask_about_a_whole_step_comes_before_its_code(site):
     client, world = site
     toured(client, world)
@@ -352,33 +333,58 @@ def test_an_answer_whose_sources_could_not_be_read_when_it_came_shows_them_once_
     assert "From: thread 1" not in part and "review thread by @me" in part and "cache.py 12" in part
 
 
-def test_the_tour_you_have_stays_until_a_new_one_has_an_order_to_read_in(site):
+def test_the_tour_you_have_goes_away_as_soon_as_a_new_one_is_begun(site):
     client, world = site
     first = finished(client, world)
+    step, item = marks(page(client))
+
+    def send(session, **fields):
+        return client.post("/pr/PR2/tour/marks", data={"session": session, **fields}, headers=FETCH)
+
+    assert send(first, step=step, item=item, done="1").status_code == send(first, at=step).status_code == 204
+    dialog = page(client).split("data-again ")[1].split("</dialog>")[0]
+    assert "This tour goes away as soon as you begin a new one, with what you marked in it. It does not come back" in words(dialog)
+
     make(client)
-    second = next(each for each in world.manager.store.all() if each.is_active)
+    second = next(each for each in world.manager.store.all() if each.is_active).id
     shown = page(client)
-    assert f'data-session="{first}"' in shown and "Claude is making a new tour. This is the one you have." in shown
-    assert "Make it again" not in shown and "for $2.87" in shown
-    outline, steps = as_written(world.tree)
-    write_tour(world.config.tours_dir / second.id / "tour", outline, {1: steps[1]})
-    assert f'data-session="{second.id}"' in page(client) and "You can start reading now." in page(client)
-    # A page that still has the old one cannot mark the new one with what was read of it.
-    write_tour(world.config.tours_dir / second.id / "tour", outline, steps)
-    world.finish(second.id)
-    stale = client.post("/pr/PR2/tour/marks", data={"session": first, "questions": "1"}, headers=FETCH)
+    assert "data-session" not in shown and 'class="tour-page"' not in shown and "data-making" in shown
+    # A page that still has it on show can do nothing more with it.
+    stale = send(first, questions="1")
     assert stale.status_code == 409 and "newer tour" in stale.text
+    assert client.get("/pr/PR2/tour/file", params={"session": first, "item": item}).status_code == 404
+
+    outline, steps = as_written(world.tree)
+    write_tour(world.config.tours_dir / second / "tour", outline, {1: steps[1]})
+    shown = page(client)
+    assert f'data-session="{second}"' in shown and "You can start reading now." in shown
+    assert ' data-at=""' in shown and "0 of 2 done" in shown and "data-done" not in section(shown, "step-2")
+    # What you do with the new one as it is written is still there once it is whole.
+    one, its_item = marks(shown, 1)
+    assert send(second, step=one, item=its_item, done="1").status_code == send(second, at=one).status_code == 204
+    write_tour(world.config.tours_dir / second / "tour", outline, steps)
+    world.finish(second)
+    shown = page(client)
+    assert f'data-session="{second}"' in shown and "1 of 2 done" in shown and f' data-at="{one}"' in shown
 
 
-def test_a_new_tour_that_fails_leaves_the_one_before_it_and_says_so(site):
+def test_a_new_tour_that_fails_does_not_bring_back_the_one_before_it(site):
     client, world = site
-    first = finished(client, world)
+    finished(client, world)
     make(client)
     second = next(each for each in world.manager.store.all() if each.is_active)
     world.finish(second.id, is_error=True, subtype="error_during_execution", result="Usage limit reached")
     shown = page(client)
-    assert f'data-session="{first}"' in shown and "Make it again" in shown
-    assert "A newer tour was not finished. This is the one made before it. Usage limit reached" in shown
+    assert "data-session" not in shown and "Usage limit reached" in shown and "No tour of this pull request yet." in shown
+    assert 'action="/pr/PR2/tour"' in shown                              # to make another
+
+
+def test_a_new_tour_that_cannot_be_begun_leaves_the_one_you_have(site):
+    client, world = site
+    first = finished(client, world)
+    refused = client.post("/pr/PR2/tour", data={"effort": "utmost"}, headers=FETCH)
+    assert refused.status_code == 409 and "Effort must be one of" in refused.text
+    assert f'data-session="{first}"' in page(client)
 
 
 def test_looking_at_a_tour_is_what_makes_it_old_news(site):
@@ -501,7 +507,7 @@ def test_you_can_ask_about_lines_and_the_answer_is_shown_with_them(site):
     assert " data-answering" not in done and f'data-item="{question["item"]}"' in part and 'data-first="2"' in part and 'data-last="3"' in part
     assert "About lines 11 to 12" in part and "<code>move_to_end</code>" in part and "review thread by @me" in part
     assert "Moves to the end" in words(part) and "41 s, about" in words(part) and "Claude’s inference" in part
-    assert "without what you asked about this one" in done
+    assert "with what you marked and asked in it" in done
 
     # What Claude or you wrote is text on the page, whatever is in it.
     client.post("/pr/PR2/tour/ask", data={**question, "item": "", "question": "<script>x</script>"}, headers=FETCH)

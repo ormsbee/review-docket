@@ -862,6 +862,8 @@ class SessionManager:
 
         The model and effort are those under [tour] unless chosen. A review of the same pull request may be running: a
         tour only reads the checkout, and takes it as the review has it. Nothing limits what a tour costs.
+
+        The tour there was is out of reach from here on, whatever becomes of this one: see tour.put_away.
         """
         defaults = self.config.tour
         model, effort = self._for_a_tour(pr, model or defaults.model, effort or defaults.effort)
@@ -871,6 +873,12 @@ class SessionManager:
             if any(session.pr_id == pr.id and session.profile == TOUR for session in active):
                 raise SessionError("A tour of this pull request is already being made.")
             self._room_for_one_more(active)
+            folder = tour.tour_folder(self.config, pr.repo, pr.number, sensitive=pr.is_sensitive)
+            before = tour.kept_tour(folder)
+            try:
+                tour.put_away(folder)
+            except OSError as error:
+                raise SessionError(f"The tour you have could not be put away to make another: {error}") from error
             session = self.store.add(
                 id=str(uuid.uuid4()),
                 pr_id=pr.id,
@@ -887,6 +895,8 @@ class SessionManager:
                 created_at=self._now(),
             )
             self._preparing.add(session.id)
+        if before is not None:
+            self.stop_answer(before["session"])        # there is nowhere for the answer to go
         self._spawn(self._prepare_tour, session, pr)
         return session
 
@@ -1023,19 +1033,17 @@ class SessionManager:
     def _keep_tour(self, session: Session, state: str, cost: float | None) -> bool:
         """Keep what a tour's session wrote beside your notes. Says whether there was a tour in it.
 
-        One that was stopped or failed partway is kept as far as it got, unless that would take the place of a whole one.
+        One that was stopped or failed partway is kept as far as it got.
         """
         draft = self.tour_draft(session)
         if draft.outline is None:
             return False
         folder = tour.tour_folder(self.config, session.repo, session.number, sensitive=session.is_sensitive)
-        before = tour.kept_tour(folder)
-        if draft.complete or before is None or before.get("session") == session.id or not before.get("complete"):
-            tour.keep(folder, {
-                "session": session.id, "repo": session.repo, "number": session.number, "made_at": self._now(),
-                "model": session.resolved_model or session.model, "effort": session.effort, "cost": cost,
-                "complete": draft.complete, "state": state,
-            }, self._working[session.id].change, draft)
+        tour.keep(folder, {
+            "session": session.id, "repo": session.repo, "number": session.number, "made_at": self._now(),
+            "model": session.resolved_model or session.model, "effort": session.effort, "cost": cost,
+            "complete": draft.complete, "state": state,
+        }, self._working[session.id].change, draft)
         return True
 
     # .......................................... questions about a tour

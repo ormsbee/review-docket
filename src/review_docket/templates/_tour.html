@@ -225,7 +225,6 @@
     <span class="tour-turn"><button type="button" data-turn="-1">Back</button><button type="button" data-turn="1">Next</button></span>
   </nav>
   {% if page.updating %}{{ progress("Claude is updating the tour for the new commits. You can go on with this one until it is done." if making.kind == "running" else "Getting the new commits ready. You can go on with the tour as it is.") }}
-  {% elif making and making.id != tour.session %}{{ progress("Claude is making a new tour. This is the one you have.") }}
   {% elif making %}{{ progress("Claude is writing the tour. You can start reading now." if tour.steps[0].ready else "Claude is writing the tour.") }}{% endif %}
 
   <section class="tour-page" id="start" data-step="0" data-asks="{{ tour.asks }}">
@@ -244,7 +243,7 @@
     </section>
     {% elif page.about and page.about.newer %}<p class="tour-note">The pull request has newer commits than this tour, which covers {{ tour.head }}.{% if page.news and page.news.error %} What they change could not be worked out. {{ page.news.error }}{% elif page.news %} Looking at what they change…{% endif %}</p>{% endif %}
     {% if page.about and page.about.updated and tour.changed %}<p class="tour-latest"><b>Updated {% if page.about.updated.ago == "0m" %}just now{% else %}{{ page.about.updated.ago }} ago{% endif %} for new commits.</b> {{ tour.changed }}</p>{% endif %}
-    {% if page.ended %}<p class="tour-note">{% if page.ended.id == tour.session %}{{ page.ended.sentence }} This is as far as it got.{% else %}A newer tour was not finished. This is the one made before it.{% endif %}{% if page.ended.error %} {{ page.ended.error }}{% endif %}</p>{% endif %}
+    {% if page.ended and page.ended.id == tour.session %}<p class="tour-note">{{ page.ended.sentence }} This is as far as it got.{% if page.ended.error %} {{ page.ended.error }}{% endif %}</p>{% endif %}
     <section class="tour-prose"><h2>What it does</h2>{% for part in tour.summary %}<p>{{ part }}</p>{% endfor %}</section>
     {% if tour.map %}
     <section><h2>How the parts fit</h2>
@@ -274,7 +273,7 @@
       {% if page.enabled and not page.finished and not making %}<button type="button" data-make-again>Make it again…</button>
       <dialog class="dialog" data-again aria-labelledby="again-title">
         <h2 id="again-title">Make this tour again</h2>
-        <p class="fine dialog-lead">The new tour takes this one's place once it is written, with nothing in it done{% if page.talks %}, and without what you asked about this one{% endif %}.</p>
+        <p class="fine dialog-lead">This tour goes away as soon as you begin a new one, with what you marked{% if page.talks %} and asked{% endif %} in it. It does not come back, even if the new one is not finished.</p>
         {{ make_form("Make a new tour", dialog=True) }}
       </dialog>{% endif %}
     </footer>
