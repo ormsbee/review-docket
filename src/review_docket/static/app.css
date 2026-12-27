@@ -1177,51 +1177,97 @@ a.history-title:hover { text-decoration: underline; }
 .tour-none { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.1rem; }
 .tour-make { margin-top: 0.9rem; }
 
-/* Which step you are at, and the ways to the others. It stays at the top as a step scrolls. */
+/* Which step you are at, and the ways to the others. It stays at the top as a step scrolls, and is one line in a panel of
+   any width: the step's name is what gives way. */
 .tour-bar {
   position: sticky; top: var(--bar); z-index: 4;
-  display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem 0.7rem;
-  min-height: var(--bar); padding: 6px 1.4rem;
+  display: flex; align-items: center; gap: 0.6rem;
+  height: var(--bar); padding: 0 1.4rem;
   background: var(--paper); border-bottom: 1px solid var(--rule);
 }
 .in-desktop .tour-bar { top: 0; }
-.tour-bar > .quiet { margin-left: -0.6rem; }
-.tour-dots { flex: 1 1 auto; display: flex; justify-content: center; flex-wrap: wrap; gap: 0.15rem; }
-.tour-dot { border: 0; background: none; padding: 0.15rem; }
+.tour-bar > button { flex: none; }
+.tour-turn { flex: none; display: flex; }
+.tour-turn button { display: grid; place-items: center; width: 2.15rem; height: 2.15rem; padding: 0; }
+.tour-turn button:first-child { border-radius: 6px 0 0 6px; }
+.tour-turn button:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
+.tour-turn button:not([disabled]):is(:hover, :focus-visible) { position: relative; }        /* its whole edge over the other's */
+.tour-turn .icon { width: 1.15rem; height: 1.15rem; stroke-width: 1.8; }
+.tour-turn button[disabled] .icon { opacity: 0.4; }
+
+/* The step you are at, on the button that opens the list of them all. */
+.step-menu { flex: 0 1 auto; min-width: 0; margin-right: auto; }
+.step-menu > summary {
+  display: flex; align-items: center; gap: 0.55rem; height: 2.45rem; padding: 0 0.5rem 0 0.35rem; list-style: none; cursor: pointer;
+  border: 1px solid transparent; border-radius: 6px;
+}
+.step-menu > summary::-webkit-details-marker { display: none; }
+.step-menu > summary:hover, .step-menu[open] > summary { border-color: var(--rule); background: var(--surface); }
+.step-menu > summary > .icon-caret { flex: none; width: 13px; height: 13px; stroke-width: 1.8; color: var(--ink-2); }
+.tour-at { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; }
+.tour-of { flex: none; color: var(--ink-3); font-size: 0.93rem; }
+.tour-of:empty, .step-menu > summary.is-start > .tour-n, .step-menu > summary:not(.is-start) > .icon-home { display: none; }
+.step-choices {
+  position: absolute; left: 1.4rem; top: calc(100% + 2px); box-sizing: border-box; width: min(35rem, calc(100% - 2.8rem));
+  max-height: calc(100vh - 2 * var(--bar) - 1.5rem); overflow-y: auto; overscroll-behavior: contain;
+  padding: 0.4rem; background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; box-shadow: 0 0.6rem 1.6rem rgb(0 0 0 / 0.18);
+}
+.step-choice {
+  --inner: var(--surface); --on: var(--surface);
+  display: flex; align-items: flex-start; gap: 0.7rem; width: 100%; padding: 0.45rem 0.65rem; border: 0; background: none; text-align: left;
+}
+.step-choice:hover { --inner: var(--paper); --on: var(--paper); background: var(--paper); }
+.step-choice[aria-current] { --on: var(--iris-wash); background: var(--iris-wash); }
+.step-choice[aria-current] .step-what { font-weight: 650; }
+.step-what { flex: 1; min-width: 0; padding-top: 0.12rem; overflow-wrap: anywhere; }
+.step-choice .icon-home, .step-menu > summary > .icon-home { flex: none; width: 1.15rem; height: 1.15rem; margin: 0.27rem; color: var(--ink-2); }
+.step-choice > .fine { padding-top: 0.12rem; }
+/* What there is to know of a step, on one line under its name. */
+.step-about { display: block; color: var(--ink-3); font-size: 0.9rem; font-weight: 400; }
+.step-choice[aria-current] .step-about { color: var(--ink-2); }
+.step-about > :not([hidden]) ~ :not([hidden])::before { content: " · "; color: var(--ink-3); }
+.step-news { color: var(--amber); }
+
+/* Along the foot of the bar, a stretch for each step, which fills as you go: all of the tour at a glance. */
+.tour-strip { position: absolute; left: 0; right: 0; bottom: -1px; display: flex; align-items: flex-end; gap: 3px; pointer-events: none; }
+.tour-strip > span { --rest: var(--rule); flex: 1; height: 3px; background: linear-gradient(to right, var(--green) var(--part, 0%), var(--rest) 0); }
+.tour-strip > [aria-current] { --rest: var(--ink-3); height: 5px; }
+.tour-strip > .is-fresh:not(.is-done) { --rest: var(--amber); }
+.tour-strip > .is-changed, .tour-strip > .is-unseen { --rest: var(--amber); }
+.tour-strip > .is-done:is(.is-changed, .is-unseen) { background: var(--amber); }
+
 /* A step's number in a circle: hollow until you have read it, then a tick; filled where you are. */
-.tour-dot > span, .tour-n {
+.tour-n {
   display: inline-grid; place-items: center; flex: none; width: 1.7rem; height: 1.7rem;
   border: 1.5px solid var(--ink-3); border-radius: 50%; color: var(--ink-2); font-size: 0.9rem; font-weight: 700; line-height: 1;
 }
-.tour-dot:hover > span { border-color: var(--ink); color: var(--ink); }
-.is-done > span:first-child, .is-done > .tour-n { border-color: var(--green); color: var(--green); }
+.is-done > .tour-n { border-color: var(--green); color: var(--green); }
 /* Some of a step's items done and some not: a ring that fills as you go. */
-.is-part > span:first-child {
+.is-part > .tour-n {
   border-color: transparent;
   background: radial-gradient(closest-side, var(--inner, var(--paper)) calc(100% - 3.5px), transparent calc(100% - 3px)) border-box, conic-gradient(var(--green) var(--part), var(--ink-3) 0) border-box;
 }
-.tour-dot.is-part[aria-current] > span { --inner: var(--iris); border-color: transparent; background: radial-gradient(closest-side, var(--inner) calc(100% - 3.5px), transparent calc(100% - 3px)) border-box, conic-gradient(var(--green) var(--part), var(--ink-3) 0) border-box; }
 /* The tick is drawn, so that it is as large as its circle allows, and in the middle of it. */
-:is(.tour-dot, .tour-row, .tour-node, .tour-related button).is-done > span:first-child { font-size: 0; }
-:is(.tour-dot, .tour-row, .tour-node, .tour-related button).is-done > span:first-child::before, .tour-tick[aria-pressed="true"] > span::before {
+:is(.step-menu > summary, .step-choice, .tour-row, .tour-node, .tour-related button).is-done > .tour-n { font-size: 0; }
+:is(.step-menu > summary, .step-choice, .tour-row, .tour-node, .tour-related button).is-done > .tour-n::before, .tour-tick[aria-pressed="true"] > span::before {
   content: ""; position: absolute; inset: 0; margin: auto; width: 0.4rem; height: 0.76rem; border: solid currentColor; border-width: 0 0.15rem 0.15rem 0;
   transform: translateY(-0.137rem) rotate(43deg);        /* turned, the two sides it is drawn with are below the middle of it */
 }
-.tour-dot > span, .tour-n, .tour-tick > span { position: relative; }
-.tour-row.is-done > .tour-n > span, .tour-node.is-done > .tour-n > span, .tour-related .is-done > .tour-n > span { display: none; }
+.tour-n, .tour-tick > span { position: relative; }
+.is-done > .tour-n > span { display: none; }
 /* New commits did something to it: a dot at its shoulder. For one that has been updated for them, until you are done with it,
    or, if you were before it was, until you have looked at it. */
-:is(.tour-dot, .tour-node):is(.is-changed, .is-fresh:not(.is-done), .is-unseen) > span:first-child::after {
-  content: ""; position: absolute; top: -0.2rem; right: -0.2rem; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--amber); box-shadow: 0 0 0 2px var(--paper);
+:is(.step-menu > summary, .step-choice, .tour-node):is(.is-changed, .is-fresh:not(.is-done), .is-unseen) > .tour-n::after {
+  content: ""; position: absolute; top: -0.2rem; right: -0.2rem; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--amber); box-shadow: 0 0 0 2px var(--on, var(--paper));
 }
-.tour-row.is-done:not(.is-unseen) .tour-fresh, .tour-page[data-done]:not([data-unseen]) h1 .tour-fresh, .tour-item[data-done] .tour-fresh { display: none; }
-.tour-dot.is-coming > span { border-style: dotted; color: var(--ink-3); }
-.tour-dot[aria-current] > span { background: var(--iris); border-color: var(--iris); border-style: solid; color: var(--paper); }
-.tour-at { display: none; color: var(--ink-2); font-weight: 600; }
-.tour-turn { display: flex; gap: 0.4rem; }
+:is(.tour-row, .step-choice).is-done:not(.is-unseen) .tour-fresh, .tour-page[data-done]:not([data-unseen]) h1 .tour-fresh, .tour-item[data-done] .tour-fresh { display: none; }
+:is(.step-menu > summary, .step-choice).is-coming > .tour-n { border-style: dotted; color: var(--ink-3); }
+/* Where you are: filled, inside of the ring that says how far you are with it. */
+:is(.step-menu > summary, .step-choice[aria-current]) > .tour-n { --inner: var(--iris); color: var(--paper); }
+:is(.step-menu > summary, .step-choice[aria-current]):not(.is-part) > .tour-n { background: var(--iris); border-color: var(--iris); border-style: solid; }
+.tour-page h1:focus { outline: none; }        /* the keyboard is put there as you come to a step from the list, to scroll it */
 .tour-bar button[disabled] { cursor: default; }
 .tour-questions .count { display: inline-block; min-width: 1.35em; padding: 0 0.3em; border-radius: 1em; background: var(--rule); color: var(--ink); font-size: 0.86rem; text-align: center; }
-.tour-questions.is-away { visibility: hidden; }
 .tour-questions[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); }
 
 .tour-progress { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 0.8rem; padding-top: 0.8rem; }
@@ -1229,6 +1275,7 @@ a.history-title:hover { text-decoration: underline; }
 .tour-progress p { flex: 1 1 18rem; }
 .tour-pulse { width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--iris); animation: tour-pulse 1.6s ease-in-out infinite; }
 @keyframes tour-pulse { 50% { opacity: 0.25; } }
+.tour-pulse.is-still { display: none; animation: none; }
 @media (prefers-reduced-motion: reduce) { .tour-pulse { animation: none; } }
 
 /* The steps, in the order to read them. */
@@ -1253,11 +1300,11 @@ a.history-title:hover { text-decoration: underline; }
    item goes by, so that there is always a way to close the one you are reading. */
 .tour-item { border: 1px solid var(--rule); border-radius: 8px; overflow: clip; margin-right: calc(-1 * var(--wider, 0px)); }
 .tour-item > header {
-  position: sticky; top: calc(var(--bar) + var(--tour-bar, var(--bar))); z-index: 1;
+  position: sticky; top: calc(2 * var(--bar)); z-index: 1;
   display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.3rem 0.5rem; padding: 0.35rem 0.6rem 0.35rem 0.5rem;
   background: var(--surface); border-bottom: 1px solid var(--rule);
 }
-.in-desktop .tour-item > header { top: var(--tour-bar, var(--bar)); }
+.in-desktop .tour-item > header { top: var(--bar); }
 .tour-item > header a { flex: none; font-size: 0.93rem; }
 .tour-closer {
   flex: 1 1 18rem; display: flex; align-items: baseline; gap: 0.5rem; min-width: 0; padding: 0.1rem 0.35rem;
@@ -1475,12 +1522,14 @@ div.tour-said > p { white-space: pre-line; }
 .tour-node.is-next { border-color: var(--iris); background: var(--iris-wash); }
 
 @media (max-width: 40rem) {
-  .tour-dots, .tour-questions.is-away { display: none; }
-  .tour-at { display: inline; flex: 1; text-align: center; }
+  .tour-wide, .tour-of { display: none; }
+  .tour-news { width: 2.15rem; height: 2.15rem; padding: 0; justify-content: center; }
+  .tour-pulse.is-still { display: block; }
   .tour-size { display: none; }
   .tour-row { grid-template-columns: auto minmax(0, 1fr); }
   .tour-page, .tour-progress { padding-left: 1rem; padding-right: 1rem; }
-  .tour-bar { padding-left: 1rem; padding-right: 1rem; }
+  .tour-bar { gap: 0.45rem; padding-left: 1rem; padding-right: 1rem; }
+  .step-choices { left: 1rem; width: calc(100% - 2rem); }
   .tour-exchange { grid-template-columns: minmax(0, 1fr); gap: 0.2rem; }
   .tour-exchange > .is-claude { margin-top: 0.4rem; }
   .tour-flow ol { flex-direction: column; flex-wrap: nowrap; gap: 1.5rem; }

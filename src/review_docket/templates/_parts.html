@@ -124,6 +124,14 @@
 {#- A caret, on a button that opens a list: Group by. -#}
 {%- elif name == "caret" -%}
 <path d="M4 6.5 8 10.5 12 6.5"/>
+{#- One to either side, on a tour's buttons for the step before and the step after. -#}
+{%- elif name == "earlier" -%}
+<path d="M10 3.5 5.5 8l4.5 4.5"/>
+{%- elif name == "later" -%}
+<path d="M6 3.5 10.5 8 6 12.5"/>
+{#- A house, for the start page of a tour, among its steps. -#}
+{%- elif name == "home" -%}
+<path d="M2.25 7.5 8 2.75l5.75 4.75M4 6.25v7h8v-7"/>
 {#- A row with its explanation: the title's line, and two shorter lines set in under it. Lines evenly spaced, all
     of a length: rows with nothing under their titles, as the list is while explanations are hidden. -#}
 {%- elif name == "explained" -%}

@@ -59,6 +59,17 @@ def page(client, pr_id="PR2"):
     return client.get(f"/pr/{pr_id}/tour").text
 
 
+def choices(page):
+    """The list the bar opens: for each step, and the start page before them, its classes and its words."""
+    menu = page.split('<details class="step-menu">')[1].split("</details>")[0]
+    return [(found[0].split(), words(found[1])) for found in re.findall(r'<button type="button" class="step-choice([^"]*)"[^>]*>(.*?)</button>', menu, re.S)]
+
+
+def strip(page):
+    """The stretches along the foot of the bar, one for each step: their classes."""
+    return [found.split() for found in re.findall(r'<span class="([^"]*)" data-strip="\d+"></span>', page)]
+
+
 def section(page, name):
     return page.split(f'id="{name}"')[1].split('<section class="tour-page"')[0]
 
@@ -139,6 +150,7 @@ def test_a_tour_can_be_read_as_it_is_written(site):
     assert "<html" not in shown and f'data-version="{after["version"]}"' in shown and f'data-session="{session.id}"' in shown
     assert "is wrapped by" in section(shown, "step-1") and "Claude has not written this step yet." in section(shown, "step-2")
     assert "Claude is writing the tour. You can start reading now." in shown and "Not written yet" in section(shown, "start")
+    assert "Not written yet" not in choices(shown)[1][1] and "Not written yet" in choices(shown)[2][1] and strip(shown) == [[], ["is-coming"]]
 
     world.tour_written(session.id)
     world.finish(session.id)
@@ -464,7 +476,25 @@ def test_tours_need_a_notes_folder_as_reviews_do(tmp_path):
 def test_the_switch_says_what_it_shows(site):
     client, world = site
     finished(client, world)
-    assert "Questions to ask <span" in page(client) and "Author questions" not in page(client)
+    assert 'Questions<span class="tour-wide"> to ask</span> <span' in page(client) and "Author questions" not in page(client)
+
+
+def test_the_bar_has_a_list_of_the_steps_by_name_with_what_there_is_to_know_of_each(site):
+    client, world = site
+    session = finished(client, world)
+    shown = page(client)
+    start, first, second = choices(shown)
+    titles = [words(title) for title in re.findall(r'<span class="tour-what"><b>(.*?)</b>', section(shown, "start"))]
+    assert start == ([], "Start page 0 of 2 done") and [first[0], second[0]] == strip(shown) == [[], []]
+    assert first[1].startswith(f"1 {titles[0]}") and second[1].startswith(f"2 {titles[1]}")
+    assert "Hardest part" in second[1] and "Hardest part" not in first[1]
+    assert "1 question to ask" in second[1] and "question" not in first[1]
+    # The bar's own words for where you are are tour.js's. Until it has said them, they are right for the start page.
+    assert '<span class="tour-at">Start page</span>' in shown and 'aria-label="Previous step"' in shown and 'aria-label="Next step"' in shown
+
+    client.post("/pr/PR2/tour/marks", data={"session": session, "step": marks(shown, 1)[0], "done": "1"}, headers=FETCH)
+    shown = page(client)
+    assert choices(shown)[0][1] == "Start page 1 of 2 done" and choices(shown)[1][0] == ["is-done"] and strip(shown) == [["is-done"], []]
 
 
 def test_the_map_library_is_served_with_its_license(tmp_path):
@@ -680,15 +710,16 @@ def update(client, session, **fields):
     return client.post("/pr/PR2/tour/update", data={"session": session, **fields}, headers=FETCH)
 
 
-def test_new_commits_are_marked_on_the_start_page_in_the_numbers_and_on_the_step(behind):
+def test_new_commits_are_marked_on_the_start_page_in_the_bar_and_on_the_step(behind):
     client, world, session, _ = behind
     launched = len(world.launched)
     shown = page(client)
     start = words(section(shown, "start"))
     assert "1 new commit since this tour was made. It changes code in step 2 ." in start and "in no step" not in start
     assert start.count("Changed since") == 1 and "newer commits than this tour" not in start
-    first, second = re.findall(r'<button type="button" data-go="\d" class="tour-dot([^"]*)"', shown)
-    assert "is-changed" not in first and "is-changed" in second and shown.count('data-news-of="changed by new commits"') == 1
+    _, first, second = choices(shown)
+    assert strip(shown) == [first[0], second[0]] and "is-changed" not in first[0] and "is-changed" in second[0]
+    assert "Changed by new commits" in second[1] and "new commits" not in first[1]
     step = section(shown, "step-2")
     assert "New commits change this step. On GitHub, see cache.py 5 , cache.py 22-24 . What it shows here is as it was at" in words(step)
     assert re.search(r'files#diff-[0-9a-f]{64}R22-R24" title="libraries/cache.py"', step)
@@ -760,7 +791,8 @@ def test_an_update_from_the_page_and_back(behind):
     assert "for $2.87, and updated just now with sonnet at low effort, for about" in start and "It covers " + git(world.tree, "rev-parse", "HEAD")[:7] in start
     step = section(shown, "step-2")
     assert "What changed: The limit went from 500 to 1,000, and forget is new." in words(step) and 'data-was="2"' in shown
-    assert step.count("tour-fresh") == 2 and "is-fresh" in shown                  # the step's own, and its new item's
+    assert step.count("tour-fresh") == 2                                          # the step's own, and its new item's
+    assert "is-fresh" in choices(shown)[2][0] and "Updated for new commits" in choices(shown)[2][1] and strip(shown)[1] == choices(shown)[2][0]
     talk = shown.split('<div class="tour-asked"')[1]
     assert 'data-n="2"' in talk and "Asked before the tour was updated" in talk and "data-questions" in shown
 

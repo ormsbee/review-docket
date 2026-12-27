@@ -29,6 +29,7 @@
   const ANSWERING = 1000;      // and while Claude is answering you
   const SMALLEST = 0.8;        // of its own size: a map that would have to be smaller to fit is a list of its arrows
   const LINE = 16;             // characters in a line of what an arrow says, where a word allows it
+  const STANDINGS = ["is-done", "is-part", "is-coming", "is-changed", "is-fresh", "is-unseen"];     // how a step can stand
 
   let tour = root.querySelector(".tour");
   let parts = partsOf(tour);
@@ -84,22 +85,18 @@
     if (!sections().length) return;
     const at = wanted();
     for (const section of sections()) section.hidden = Number(section.dataset.step) !== at;
-    for (const dot of tour.querySelectorAll(".tour-dot")) {
-      if (Number(dot.dataset.go) === at) dot.setAttribute("aria-current", "step");
-      else dot.removeAttribute("aria-current");
+    for (const place of tour.querySelectorAll(".step-choice, [data-strip]")) {
+      if (Number(place.dataset.go ?? place.dataset.strip) === at) place.setAttribute("aria-current", "step");
+      else place.removeAttribute("aria-current");
     }
     const section = here();
-    tour.querySelector(".tour-at").textContent = at ? `Step ${at} of ${steps()}` : "";
     tour.querySelector("[data-turn='-1']").disabled = at === 0;
     tour.querySelector("[data-turn='1']").disabled = at === steps();
-    // How many questions there are here, whether they are on show or not, so that you know if there is anything to see.
+    // How many questions there are here, whether they are on show or not, so that you know if there is anything to see. The
+    // switch is there only where there is something for it to show. The step's name takes the room it leaves.
     const count = Number(section.dataset.asks);
     tour.querySelector("[data-ask-count]").textContent = count;
-    // It is there only where there is something for it to show. What is beside it stays where it is as it comes and goes,
-    // and there is no room kept for it in a tour with no such questions at all.
-    const questions = tour.querySelector(".tour-questions");
-    questions.hidden = !sections().some((each) => each.dataset.step !== "0" && Number(each.dataset.asks));
-    questions.classList.toggle("is-away", at === 0 || count === 0);
+    tour.querySelector(".tour-questions").hidden = at === 0 || count === 0;
     if (at === 0) drawMap();
     else {
       sayFoot(section);
@@ -108,8 +105,44 @@
     }
     if (top) window.scrollTo(0, 0);
     if (offer) offer.hidden = true;
+    if (picked) section.querySelector("h1").focus({ preventScroll: true });
+    picked = false;
+    sayHere();
     keepPlace();
   }
+
+  // The button that opens the list of the steps says which one you are at, with how it stands. At the top of a step, where
+  // its heading is right under the bar, that is its number out of how many. Once the heading has gone by, it is its name.
+  function sayHere() {
+    const button = tour.querySelector(".step-menu > summary");
+    if (!button) return;
+    const at = wanted();
+    const choice = choiceOf(at);
+    for (const how of STANDINGS) button.classList.toggle(how, choice.classList.contains(how));
+    button.style.setProperty("--part", choice.style.getPropertyValue("--part"));
+    button.classList.toggle("is-start", at === 0);
+    button.querySelector("[data-here-n]").textContent = at || "";
+    button.setAttribute("aria-label", at ? `Step ${at} of ${steps()}: ${choice.dataset.title}. Go to another step` : "Start page. Go to a step");
+    nameHere();
+  }
+
+  function nameHere() {
+    const button = tour.querySelector(".step-menu > summary");
+    if (!button) return;
+    const at = wanted();
+    const gone = here().querySelector("h1").getBoundingClientRect().bottom <= underBar();
+    const [says, of] = !at ? [titleOf(0), ""] : gone ? [titleOf(at), `${at} of ${steps()}`] : [`Step ${at} of ${steps()}`, ""];
+    for (const [name, words] of [[".tour-at", says], [".tour-of", of]]) {
+      const place = button.querySelector(name);
+      if (place.textContent !== words) place.textContent = words;
+    }
+  }
+
+  window.addEventListener("scroll", nameHere, { passive: true });
+
+  const underBar = () => tour.querySelector(".tour-bar").getBoundingClientRect().bottom;
+  const choiceOf = (number) => tour.querySelector(`.step-choice[data-go="${number}"]`);
+  const titleOf = (number) => choiceOf(number).dataset.title;
 
   // An address that names no section is one the tour has just been opened at: it goes on where you left it.
   function goOnWhereLeft() {
@@ -135,7 +168,7 @@
   // A step you were done with before it was updated is news until you have looked at it. It says so for as long as you do.
   function seeNews(section) {
     const { unseen, step } = section.dataset;
-    const marked = tour.querySelectorAll(`[data-go="${step}"].is-unseen`);
+    const marked = tour.querySelectorAll(`:is([data-go="${step}"], [data-strip="${step}"]).is-unseen`);
     if (!unseen || !marked.length || document.hidden) return;
     for (const place of marked) place.classList.remove("is-unseen");
     sayProgress();
@@ -148,6 +181,15 @@
     const hash = `#at-${number}`;
     if (location.hash === hash) show({ top: true });
     else location.hash = hash;             // and hashchange shows it, so that the browser's own Back works too
+  }
+
+  // From the list of the steps, which closes. The keyboard goes to the step's heading, and not to a button that is no longer
+  // there or back to the one that opened the list, so that the next key scrolls the step.
+  let picked = false;
+  function pick(choice) {
+    choice.closest(".step-menu").open = false;
+    picked = true;
+    go(Number(choice.dataset.go));
   }
 
   window.addEventListener("hashchange", () => show({ top: true }));
@@ -165,7 +207,8 @@
     if (inside && window.getSelection().isCollapsed) return openFile(inside.closest(".tour-item"));
     const button = event.target.closest("button");
     if (!button) return;
-    if (button.dataset.go) go(Number(button.dataset.go));
+    if (button.closest(".step-choices")) pick(button);
+    else if (button.dataset.go) go(Number(button.dataset.go));
     else if (button.dataset.turn) go(wanted() + Number(button.dataset.turn));
     else if ("questionsSwitch" in button.dataset) switchQuestions(button);
     else if ("closeItem" in button.dataset) toggle(button.closest(".tour-item"));
@@ -216,20 +259,23 @@
       finished += whole;
       if (whole) section.dataset.done = "";
       else delete section.dataset.done;
-      for (const place of tour.querySelectorAll(`[data-go="${n}"]:is(.tour-dot, .tour-row, .tour-node, .tour-related button)`)) {
+      for (const place of tour.querySelectorAll(`[data-go="${n}"]:is(.step-choice, .tour-row, .tour-node, .tour-related button), [data-strip="${n}"]`)) {
         place.classList.toggle("is-done", whole);
         place.classList.toggle("is-part", done > 0 && !whole);
         place.style.setProperty("--part", `${done / of * 100}%`);
       }
-      const dot = tour.querySelector(`.tour-dot[data-go="${n}"]`);
-      const old = whole && dot.classList.contains("is-fresh") && !dot.classList.contains("is-unseen");
-      const news = dot.dataset.newsOf && !old ? `, ${dot.dataset.newsOf}` : "";
-      dot.setAttribute("aria-label", `Step ${n}: ${dot.dataset.title}${whole ? ", done" : done ? `, ${done} of ${of} done` : ""}${news}`);
-      const part = tour.querySelector(`.tour-row[data-go="${n}"] [data-part]`);
-      part.hidden = whole || !done;
-      part.textContent = `${done} of ${of} done`;
+      for (const part of tour.querySelectorAll(`[data-go="${n}"] [data-part]`)) {
+        part.hidden = whole || !done;
+        part.textContent = `${done} of ${of} done`;
+      }
+      // What the list says of the step, and that it is done, which only its check says there.
+      const choice = choiceOf(n);
+      const old = whole && !choice.classList.contains("is-unseen");
+      const about = [...choice.querySelectorAll(".step-about > :not([hidden])")].filter((each) => !(old && each.matches(".tour-fresh")));
+      choice.setAttribute("aria-label", [`Step ${n}: ${choice.dataset.title}`, ...(whole ? ["done"] : []), ...about.map((each) => each.textContent)].join(", "));
     }
-    tour.querySelector("[data-done-count]").textContent = `${finished} of ${steps()} done`;
+    for (const count of tour.querySelectorAll("[data-done-count]")) count.textContent = `${finished} of ${steps()} done`;
+    sayHere();
   }
 
   // Where the button at the foot of a step goes: to the next one, or from the last to the first you left something in, or
@@ -239,8 +285,6 @@
     const left = sections().slice(1).find((section) => Number(section.dataset.step) !== number && progress(section).done < progress(section).of);
     return left ? Number(left.dataset.step) : 0;
   }
-
-  const titleOf = (number) => tour.querySelector(`.tour-dot[data-go="${number}"]`).dataset.title;
 
   // What the foot of a step offers. With nothing marked, one button says that you are done with all of it. Once you have
   // marked some and not the rest, going on leaves the rest as it is, for you to come back to.
@@ -309,7 +353,7 @@
 
   // What is at the top of what you can see, for holding, leaving out what is about to change.
   function topmost(besides) {
-    const under = tour.querySelector(".tour-bar").getBoundingClientRect().bottom;
+    const under = underBar();
     return [...here().querySelectorAll("tr, p, h1, h2, h3, header, .tour-whole")].find(
       (each) => each.offsetParent && !each.closest(besides) && each.getBoundingClientRect().bottom > under,
     );
@@ -983,7 +1027,9 @@
       return;
     }
     button.dataset.toQuestion = awaited;
-    button.replaceChildren(...(waiting ? [element("span", "tour-pulse"), "Answering"] : ["Answered"]));
+    // In a narrow panel it is the dot alone, which is still once Claude has answered.
+    button.replaceChildren(element("span", waiting ? "tour-pulse" : "tour-pulse is-still"), element("span", "tour-wide", waiting ? "Answering" : "Answered"));
+    button.setAttribute("aria-label", waiting ? "Answering" : "Answered");
     button.title = waiting ? "Go to the question Claude is answering" : "Go to Claude’s answer";
     if (waiting) return;
     if (before) document.getElementById("told").textContent = "Claude has answered.";
@@ -1117,6 +1163,7 @@
     } else {
       const reading = whereReading();
       const written = whatWritten();
+      const choosing = whatChoosing();
       // Once the tour has been updated, the step you are at can have another number, or be gone.
       const renewed = fresh.dataset.updatedFrom && fresh.dataset.updatedFrom === tour.dataset.commit;
       const now = partsOf(fresh);
@@ -1135,10 +1182,25 @@
       const stepNow = (step) => sections().find((section) => (renewed ? section.dataset.was : section.dataset.step) === step);
       if (renewed && wanted()) history.replaceState(null, "", `#at-${stepNow(String(wanted()))?.dataset.step ?? 0}`);
       putBack(written, stepNow);
+      if (choosing) goOnChoosing(choosing);
       start();
       return goOnReading(reading);
     }
     start();
+  }
+
+  // The list of the steps, if you have it open, and which of them the keyboard is on. The bar is drawn anew with each step
+  // that Claude has written.
+  function whatChoosing() {
+    const menu = tour.querySelector(".step-menu[open]");
+    return menu && { menu, on: menu.contains(document.activeElement) ? document.activeElement.dataset.go ?? "" : null };
+  }
+
+  function goOnChoosing({ menu, on }) {
+    if (menu.isConnected) return;
+    const now = tour.querySelector(".step-menu");
+    now.open = true;
+    if (on !== null) (on ? choiceOf(on) : now.querySelector("summary"))?.focus({ preventScroll: true });
   }
 
   // What you have written about a step, or after a question in it, and not sent yet, for when the step is drawn anew.
@@ -1422,7 +1484,7 @@
     const map = JSON.parse(place.dataset.map);
     // The boxes come first, on the page for a moment, to be measured: each is as tall as its words need, and as wide as
     // its longest one.
-    const newsOf = (step) => ["is-changed", "is-fresh", "is-unseen"].filter((name) => tour.querySelector(`.tour-dot[data-go="${step}"]`)?.classList.contains(name));
+    const newsOf = (step) => ["is-changed", "is-fresh", "is-unseen"].filter((name) => choiceOf(step)?.classList.contains(name));
     const next = sections().find((section) => Number(section.dataset.step) > 0 && progress(section).done < progress(section).of)?.dataset.step;
     const boxes = new Map(map.nodes.map((node) => {
       const button = element(
@@ -1508,9 +1570,7 @@
   let measured = 0;
   let fitting = 0;
   function fit() {
-    // The bar can take two lines in a narrow panel, and what sticks under it has to know.
-    const bar = tour.querySelector(".tour-bar");
-    if (bar) root.style.setProperty("--tour-bar", `${bar.offsetHeight}px`);
+    if (sections().length) nameHere();
     if (root.clientWidth === measured) return;
     measured = root.clientWidth;
     if (!sections().length) return;

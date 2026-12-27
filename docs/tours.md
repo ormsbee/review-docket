@@ -80,8 +80,14 @@ many are left and goes on without them, so that you can come back, and **Mark al
 beside it. **Related steps** are those that an arrow on the map joins to this one, with what the
 arrow says. For a step that is not on the map, they are the ones that show the same files.
 
-**The numbers in the bar at the top** say how far you are. A step's ring fills as you mark its
-items done, and once all of them are, the number is a check. Your marks are kept with the tour.
+**The bar at the top** says which step you are at. Its arrows go to the step before and the step
+after. Click the step's name for a list of them all, and the start page, to go to any of them. The
+list says which is the hardest part, how much of each you have done, which ones new commits
+changed, and which have something to ask the author.
+
+**How far you are** shows as you mark items done. The ring around a step's number fills, and once
+all of its items are done, the number is a check. The line along the foot of the bar has a stretch
+for each step, which fills with green in the same way. Your marks are kept with the tour.
 
 **A tour opens where you left it**, at the top of the step you had open, even after you quit the
 app. That is kept with your marks, so it is the same on another machine that shares them.
@@ -119,8 +125,9 @@ questions and the answers are kept with the tour, and the start page lists them 
 **What you asked**, with the file and lines each is about.
 
 - **You can go on reading while Claude answers.** The bar at the top says **Answering**, and then
-  **Answered** until you have seen it. Click it to go there. If you have left the tour by then,
-  its row in the list says **Finished**.
+  **Answered** until you have seen it. In a narrow panel it is a dot, which is still once Claude
+  has answered. Click it to go there. If you have left the tour by then, its row in the list says
+  **Finished**.
 - **One question at a time.** You can write the next one while you wait. **Stop** ends an answer
   you no longer want.
 - **An answer takes the model and effort the tour was made with**, or was last updated with, and
@@ -194,8 +201,9 @@ commits from GitHub when you open the tour.
 
 - **The start page** says how many commits are new and which steps they change, with a link to
   what changed on GitHub.
-- **A number in the bar at the top** has an amber dot if its step changed, and so does its row in
-  the order and its place on the map.
+- **The bar at the top** has an amber stretch for each step that changed. The step's number has an
+  amber dot in the list that the bar opens, and on the map. Its row in the order says **Changed
+  since**.
 - **The step** says **Changed since**, and links to the lines on GitHub. So does each item that no
   longer shows what the code says. The step itself is still as it was.
 - **New changed lines that are in no step** are listed on the start page.
