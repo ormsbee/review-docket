@@ -1,7 +1,7 @@
 """Stands in for Claude Code in the demo server with `--new-commits`: it does what Claude would with the made-up pull request.
 
-The demo runs it as the app would run `claude`. It makes the tour again, brings it up to date, and answers questions about it,
-each with what is in tour_case.py, after a few seconds, and leaves a transcript as Claude Code does. It reads nothing but
+The demo runs it as the app would run `claude`. It makes the guide again, brings it up to date, and answers questions about it,
+each with what is in guide_case.py, after a few seconds, and leaves a transcript as Claude Code does. It reads nothing but
 that, asks nobody anything, and costs nothing.
 """
 
@@ -17,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tests.tour_case import STEPS, answer, updated, write_tour  # noqa: E402
+from tests.guide_case import STEPS, answer, updated, write_guide  # noqa: E402
 
 MODEL = "claude-opus-5-6"
 
@@ -31,20 +31,20 @@ def main(arguments: list[str]) -> int:
     tree = Path(json.loads(arguments[arguments.index("--settings") + 1])["permissions"]["additionalDirectories"][0])
     prompt = sys.stdin.read()
     say({"type": "system", "subtype": "init", "model": MODEL})
-    where = re.search(r"Write these in (tour/update-\d+)/", prompt)
-    if where or prompt.startswith("Make a guided tour"):
+    where = re.search(r"Write these in (guide/update-\d+)/", prompt)
+    if where or prompt.startswith("Make a guide"):
         outline, steps = as_it_is_now(tree)
         if where is None:
             steps[1] = json.loads(json.dumps(STEPS[1]))
             for step in outline["steps"]:
                 step.pop("keep", None)
             outline["steps"][0]["covers"] = [{"path": "libraries/lookup.py", "side": "new", "start": 1, "end": 8}]
-        folder = Path(where[1] if where else "tour")
+        folder = Path(where[1] if where else "guide")
         for name, part in (("outline", {}), *((f"step-{number}", {number: step}) for number, step in sorted(steps.items()))):
             work(session, "Read", str(tree / "libraries" / "cache.py"))
             work(session, "Write", str(folder / f"{name}.json"))
-            write_tour(folder, outline, part)
-        text = "The tour is written."
+            write_guide(folder, outline, part)
+        text = "The guide is written."
     else:
         work(session, "Read", str(tree / "libraries" / "cache.py"))
         text = answer(tree)

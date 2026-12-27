@@ -72,7 +72,7 @@ the filters, search, and grouping you left it with.
 In the window and in a browser alike, `j` and `k` move between pull requests, `Enter` opens
 the selected one, `g` shows it on GitHub, `c` shows its Claude review (or, with none, the
 ways to start one: its Claude panel in the desktop window, the Review button's list in a
-browser), `d` shows its details, `t` shows the [guided tour](tours.md) of it, or the way to
+browser), `d` shows its details, `u` shows the [guide](review-guides.md) to it, or the way to
 have one made, `n` shows your notes on it, `e` opens its checkout in your
 editor, `p` pins it, `s` snoozes it (or
 wakes a snoozed one), `m` opens the list of lanes to move it to, `@` opens the list of
@@ -287,6 +287,6 @@ stops. A browser has no panels to put beside
 it, so the views arrive differently. A row's title opens its details in a panel over
 the list. Each row has a **GitHub** link, and every GitHub link loads into one separate
 window, which opens to the right of the list and is reused from one pull request to the
-next. A review's terminal gets a second window of the same kind, and `n` and `t` open your
-notes on the selected row, and its tour, in windows of their own. Hold Ctrl (Cmd on a Mac)
+next. A review's terminal gets a second window of the same kind, and `n` and `u` open your
+notes on the selected row, and its guide, in windows of their own. Hold Ctrl (Cmd on a Mac)
 as you click to get a browser tab instead.

@@ -217,12 +217,12 @@ in full.
 ## 5. Work through it
 
 In the desktop window, press `Enter` on a row, or choose its title, and the pull request
-opens beside the list with five tabs: **GitHub**, **Claude**, **Details**, **Tour**, and
+opens beside the list with five tabs: **GitHub**, **Claude**, **Details**, **Guide**, and
 **Notes**.
 Review it in the GitHub tab as you would in a browser. A few seconds after you submit a
 review, comment, or merge there, the row moves to the lane it now belongs in: merged, to
-Recently finished. With Claude turned on, the Tour tab can take you through a large pull
-request part by part: see [Guided tours](tours.md). The Notes tab is for whatever you want to remember as you review, saved
+Recently finished. With Claude turned on, the Guide tab can take you through a large pull
+request part by part: see [Review guides](review-guides.md). The Notes tab is for whatever you want to remember as you review, saved
 as you type: see [Your notes](desktop-window.md#your-notes).
 
 ![A pull request open beside the list, with its Details tab in front.](pictures/window.png)
@@ -233,7 +233,7 @@ The list is made to be worked from the keyboard:
 |---|---|
 | `j` `k` | Move down and up the list |
 | `Enter` | Open the selected pull request |
-| `g` `c` `d` `t` `n` | Show its GitHub page, its Claude review, its details, its tour, your notes on it |
+| `g` `c` `d` `u` `n` | Show its GitHub page, its Claude review, its details, its guide, your notes on it |
 | `e` | Open its checkout in your editor |
 | `p` | Pin it to the top of its lane |
 | `s` | Snooze it: set it aside for a week, or until someone next acts on it |

@@ -10,7 +10,7 @@ closed, and the pull request that was beside it then is there again, with the pa
 was in front, if it is still on the list. If not, the list has the window to itself until
 a pull request is chosen. Every pull request
 you open then has five panels of its own beside the list: its page on GitHub, its
-Claude review, its details, a guided tour of it, and your notes on it. They are tabs, all in one place to begin with, drawn by
+Claude review, its details, a guide to it, and your notes on it. They are tabs, all in one place to begin with, drawn by
 the Advanced Docking System (ADS, through PySide6-QtAds): a tab can be dragged out of
 its row and dropped beside, above or below another panel, or onto another place as one
 of its tabs, and the dividers between the places set their sizes. No panel can be
@@ -33,8 +33,8 @@ to start one, or to connect a Claude Code session you already have. A pull reque
 have several sessions: the panel's page lists them, to switch to another, and starts or
 connects another in dialogs of its own. Each session has one pane, whichever pull
 request shows it: one on several pull requests goes with the one on show. A Details
-panel shows this app's own page about the pull request, a Tour panel the guided tour Claude
-made of it, or the way to have one made (see tour.py), and a Notes panel the page you
+panel shows this app's own page about the pull request, a Guide panel the guide Claude
+made to it, or the way to have one made (see guide.py), and a Notes panel the page you
 write your own notes on it in (see notes.py). That page saves as you type; before its pane
 is closed, or the window, the window has it save anything it has not yet saved, and waits.
 
@@ -85,6 +85,7 @@ from PySide6.QtCore import (
     QTimer,
     QUrl,
     Signal,
+    qCompress,
     qUncompress,
 )
 from PySide6.QtGui import (
@@ -244,7 +245,7 @@ ROW_PATH = "/shell/row"            # show a pull request beside the list, with o
 TABS_PATH = "/shell/tabs"          # which review a pull request has, and so what its Claude panel shows
 CHANGED_PATH = "/shell/changed"    # the page changed something that this app's other pages may be showing
 BAR_PATH = "/shell/bar"            # the list's top bar is this tall, in these colours: the strip over the panels matches it
-LINK_PATH = "/shell/link"          # a link clicked in a Claude terminal or a tour: to the pull request's GitHub tab, or a tab of your own
+LINK_PATH = "/shell/link"          # a link clicked in a Claude terminal or a guide: to the pull request's GitHub tab, or a tab of your own
 BROWSER_PATH = "/shell/browser"    # open a page in your usual browser: an issue or pull request from the list of mentions
 SESSION_ID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 ARRANGEMENT = re.compile(r"[A-Za-z0-9+/]{1,20000}={0,2}")      # ADS's record of the panels, as base64
@@ -340,7 +341,7 @@ CSS_RGB = re.compile(r"rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*(?:
 # A pull request's panels, in the order of their tabs to begin with, and what each is called. Every pull
 # request has all five, as tabs of one place at first, with the first in front. One with no Claude review
 # to show has a Claude panel that offers to start one, or to connect a session.
-PANELS = {"github": "GitHub", "claude": "Claude", "details": "Details", "tour": "Tour", "notes": "Notes"}
+PANELS = {"github": "GitHub", "claude": "Claude", "details": "Details", "guide": "Guide", "notes": "Notes"}
 FIRST_PANEL = next(iter(PANELS))
 # Besides those, a pull request can have browser tabs of your own, opened with a tab's plus, Ctrl+T, or a link
 # asked to open in a new tab. Each is a panel too, of this name, and at most so many to a pull request: each is a
@@ -353,8 +354,8 @@ TAB_TITLE_LONGEST = 100    # characters: the most a name you give a tab of your 
 # What GitHub calls each page of a pull request, by the part of its address after the number: a tab of your own on
 # one of them goes by it.
 PULL_PAGES = {"": "Conversation", "files": "Files changed", "changes": "Files changed", "commits": "Commits", "checks": "Checks"}
-# Two of the panels, as tabs, went by other names for their first day. The zoom that day's window wrote down still counts.
-ONCE_CALLED = {"history": "details", "review": "claude"}
+# Three of the panels went by other names for their first day or so. What a window of those days wrote down still counts.
+ONCE_CALLED = {"history": "details", "review": "claude", "tour": "guide"}
 # What ADS may do with a panel itself: nothing. It closes none, floats none out of the window, and drags none: this
 # window drags them (see PanelDrag), and puts each where it is let go (see drop_zone).
 NO_FEATURES = ads.CDockWidget.DockWidgetFeature.NoDockWidgetFeatures
@@ -377,7 +378,7 @@ BLANK = {
     "list": {"light": "#eef1f5", "dark": "#1a1f26"},
     "github": {"light": "#ffffff", "dark": "#0d1117"},
     "details": {"light": "#eef1f5", "dark": "#1a1f26"},
-    "tour": {"light": "#eef1f5", "dark": "#1a1f26"},
+    "guide": {"light": "#eef1f5", "dark": "#1a1f26"},
     "notes": {"light": "#eef1f5", "dark": "#1a1f26"},
 }
 # A terminal is dark or light as the desktop is, or by the app's setting whatever the desktop is.
@@ -2231,8 +2232,17 @@ def _kept_arrangements(kept: dict) -> dict[str, str]:
     for row, layout in (layouts.items() if isinstance(layouts, dict) else ()):
         arrangement = layout.get("docking") if isinstance(layout, dict) else None
         if isinstance(arrangement, str) and ARRANGEMENT.fullmatch(arrangement):
-            found[row] = arrangement
+            found[row] = _by_todays_names(arrangement)
     return found
+
+
+def _by_todays_names(arrangement: str) -> str:
+    """An arrangement with the Guide panel by that name. ADS's record of one from when it was the Tour panel has it by the
+    old one, and ADS would leave it out."""
+    said = bytes(qUncompress(QByteArray.fromBase64(arrangement.encode())))
+    if b'"panel-tour"' not in said:
+        return arrangement
+    return bytes(qCompress(QByteArray(said.replace(b'"panel-tour"', b'"panel-guide"'))).toBase64()).decode()
 
 
 def _kept_left_on(kept: dict, base: str) -> dict[str, str]:
@@ -2293,6 +2303,7 @@ def _kept_beside(kept: dict) -> tuple[str, str] | None:
     if not isinstance(row, str) or not 0 < len(row) <= 300:
         return None
     tab = beside.get("tab")
+    tab = ONCE_CALLED.get(tab, tab) if isinstance(tab, str) else None
     return row, tab if isinstance(tab, str) and (tab in PANELS or tab in EXTRAS) else FIRST_PANEL
 
 
@@ -2344,13 +2355,13 @@ class DocketWindow(QMainWindow):
         self.remember = True               # turned off for a self-check, which sets a layout of its own
         self._kept = self._read_state()
         # How far each kind of view is zoomed. The GitHub panes share one size, the terminals another,
-        # and the details, the tours and the notes one each: a size suits your eyes, not one page.
+        # and the details, the guides and the notes one each: a size suits your eyes, not one page.
         kept_zoom = self._kept.get("zoom")
         kept_zoom = {ONCE_CALLED.get(side, side): zoom for side, zoom in kept_zoom.items()} if isinstance(kept_zoom, dict) else {}
         self.zoom = {side: _a_zoom(kept_zoom.get(side)) for side in SIDES}
         if "details" not in kept_zoom:
             self.zoom["details"] = self.zoom["list"]       # both are this app's own pages: they start alike
-        for side in ("tour", "notes"):
+        for side in ("guide", "notes"):
             if side not in kept_zoom:
                 self.zoom[side] = self.zoom["details"]     # and so are these
         # How each pull request's panels were last arranged, least recently shown first. One left as
@@ -2485,7 +2496,7 @@ class DocketWindow(QMainWindow):
         self.editor: dict[str, str] = {"name": "", "checkout": ""}
         self._opening: set[str] = set()
         self._marked: str | None = None                # the mark the tab has: one of MARKS' values, or None
-        self._marked_panel = "claude"                  # whose tab has it: the Tour's, for a session that makes a tour
+        self._marked_panel = "claude"                  # whose tab has it: the Guide's, for a session that makes a guide
         self._pulse = QTimer(self)
         self._pulse.setInterval(PULSE_STEP)
         self._pulse.timeout.connect(self._step_pulse)
@@ -2566,7 +2577,7 @@ class DocketWindow(QMainWindow):
         return view if isinstance(view, QWebEngineView) else None
 
     def side(self) -> str:
-        """The kind of page in front: 'github', 'claude' for a terminal, 'details', 'tour', 'notes', or 'list' with nothing beside the list."""
+        """The kind of page in front: 'github', 'claude' for a terminal, 'details', 'guide', 'notes', or 'list' with nothing beside the list."""
         return self.view().property("side") or "github"
 
     def tab(self) -> str | None:
@@ -2602,7 +2613,7 @@ class DocketWindow(QMainWindow):
             return f"{START}{row}", f"{self.base}/pr/{place}/claude"
         if panel == "details":
             return f"details:{row}", f"{self.base}/pr/{place}"
-        if panel in ("tour", "notes"):
+        if panel in ("guide", "notes"):
             return f"{panel}:{row}", f"{self.base}/pr/{place}/{panel}"
         if panel in EXTRAS:
             # A tab of your own. Its home is its pull request's own page, by the app's way there, as GitHub's is.
@@ -2645,9 +2656,9 @@ class DocketWindow(QMainWindow):
         self._bring(row, [keys[each] for each in panels if each != front and keys[each] in self.panes] + [keys[front]])
         if stale is not None:
             self._discard(stale, typing_there)
-        if asked and panel in ("claude", "tour"):
-            # Asked for by name, the keys go to it at once: a terminal is for typing in, and a tour is for reading, with
-            # the keys that scroll. A tour counts as looked at once it has them.
+        if asked and panel in ("claude", "guide"):
+            # Asked for by name, the keys go to it at once: a terminal is for typing in, and a guide is for reading, with
+            # the keys that scroll. A guide counts as looked at once it has them.
             self.view().setFocus()
 
     def _open(self, row: str, panel: str) -> QWebEngineView:
@@ -4258,14 +4269,14 @@ class DocketWindow(QMainWindow):
 
     def _mark_claude(self) -> None:
         """Mark the Claude tab with what the session on the row of the pull request on show is doing, and say it
-        in the row's words when the pointer rests on the tab. A session that makes a tour marks the Tour tab.
+        in the row's words when the pointer rests on the tab. A session that makes a guide marks the Guide tab.
 
-        A session at work pulses only while its panel is out of sight: in view, the terminal, or the tour as it is
+        A session at work pulses only while its panel is out of sight: in view, the terminal, or the guide as it is
         written, shows as much itself. Any other mark stays in view as well. One that waits on you goes once you have
         looked at the session, as the row's does.
         """
         claude = self.claude or {}
-        panel = "tour" if claude.get("panel") == "tour" else "claude"
+        panel = "guide" if claude.get("panel") == "guide" else "claude"
         if panel != self._marked_panel:
             self._marked = None                       # the other tab has nothing to say any more
             self._draw_mark()
@@ -4286,7 +4297,7 @@ class DocketWindow(QMainWindow):
         self.docks[panel].setTabToolTip(joined.join(filter(None, (label, sentence))))
 
     def _draw_mark(self) -> None:
-        """Give the Claude tab, or the Tour tab, its mark as it is now, at this step of its pulse if it has one.
+        """Give the Claude tab, or the Guide tab, its mark as it is now, at this step of its pulse if it has one.
 
         The mark is drawn at the right of a square as big as a tab's icon, next to the name. While it has one, the
         tab gives up as much of its padding as is empty to the left of the mark, so the mark starts where the other
@@ -4923,7 +4934,7 @@ class DocketWindow(QMainWindow):
 
         In a terminal every key but one is Claude Code's: Shift+F9, Ctrl+T, F5, Ctrl+R and the Alt arrows included.
         The one is the key that splits a tab off to the right, since Claude's is a tab often wanted beside another,
-        and Claude Code has no use for the key. The details, the tour and the notes are each one page of this app, with
+        and Claude Code has no use for the key. The details, the guide and the notes are each one page of this app, with
         nothing to go back to or reload; there Shift+F9 still puts the panels away, Ctrl+T opens a new tab, and
         the tab can be split off. Ctrl+F, Ctrl+L, and Ctrl+D are a browser panel's only while the keyboard is in
         it: its page, its address, or its find box.
@@ -4941,9 +4952,9 @@ class DocketWindow(QMainWindow):
             if focused is not None and slot.isAncestorOf(focused):
                 side = self.stacks[panel].currentWidget().property("side")
         in_terminal = side == "claude"
-        # The details, the tour or the notes, or a Claude panel with no review; or a tab's name being typed: the keys are
+        # The details, the guide or the notes, or a Claude panel with no review; or a tab's name being typed: the keys are
         # the page's, and some are for typing.
-        in_details = side in ("details", "tour", "notes") or isinstance(focused, TabNameBox)
+        in_details = side in ("details", "guide", "notes") or isinstance(focused, TabNameBox)
         anywhere = (self.close_panels_action, self.new_tab_action, self.split_action)
         for action, keys in self._keys:
             if action is self.close_tab_action:

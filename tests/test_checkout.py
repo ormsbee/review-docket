@@ -165,7 +165,7 @@ def test_looking_for_new_commits_moves_nothing(upstream):
     assert is_at(tree, head) and not is_at(tree, newest)
     (tree / "app.py").write_text("print('mine')\n")
     assert not is_at(tree, head)
-    # A force push is no different, and the commit a tour was made at stays.
+    # A force push is no different, and the commit a guide was made at stays.
     hold(tree, 7, newest)
     after = push("Again", "print('four')\n", force=True)
     assert look(tree, 7, "main") == (after, base)

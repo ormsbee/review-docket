@@ -1,40 +1,40 @@
-# Guided tours
+# Review guides
 
-A tour is a way through a large pull request. Claude reads the change once, and writes a map of
+A guide is a way through a large pull request. Claude reads the change once, and writes a map of
 its parts, an order to read them in, and a step for each. A step shows the lines that
 matter, says why they are the way they are, and leaves the rest of the diff to GitHub.
 
-Each pull request has a **Tour** tab in the desktop window, after Details. Press `t` in the
-list to open it. In a browser, `t` opens the tour in a window of its own.
+Each pull request has a **Guide** tab in the desktop window, after Details. Press `u` in the
+list to open it. In a browser, `u` opens the guide in a window of its own.
 
-![The Tour tab beside the list, with a tour's map and its first steps.](pictures/tour.png)
+![The Guide tab beside the list, with a guide's map and its first steps.](pictures/guide.png)
 
 ## Making one
 
-A tour is made only when you ask. Choose a model and an effort, and press **Make a tour**.
-The two start at what `[tour]` in `config.toml` says: Opus at xhigh effort, unless you
-change it. Tours need `notes_dir` set under `[sessions]`, as reviews do.
+A guide is made only when you ask. Choose a model and an effort, and press **Make a guide**.
+The two start at what `[guide]` in `config.toml` says: Opus at xhigh effort, unless you
+change it. Guides need `notes_dir` set under `[sessions]`, as reviews do.
 
 - **It takes some minutes, and you can start before it is done.** The map and the order come
   first, and then the steps, one by one. For a pull request with 2,000 changed lines, the order
-  was ready after 7 minutes and the whole tour after 12.
-- **Nothing limits what a tour costs.** That one came to $6.62. At high effort, one of the same
+  was ready after 7 minutes and the whole guide after 12.
+- **Nothing limits what a guide costs.** That one came to $6.62. At high effort, one of the same
   pull request took half as long and cost $2.87. Once you have made some, the form says what
-  your latest ones with the model and effort you have chosen came to. While a tour is being
+  your latest ones with the model and effort you have chosen came to. While a guide is being
   made, the tab says about how much it has cost so far, with a **Stop** button beside it. Stop
   one partway and what is written of it is kept.
 - **It counts as starting a review.** The pull request moves from Not started or Stalled to
   Your turn, as it does when Claude reviews it: see [A Claude session in
-  hand](lanes.md#a-claude-session-in-hand). A tour that fails, or that you stop, moves nothing.
-- **It can be made while a review runs,** and a review can be started while a tour is made.
+  hand](lanes.md#a-claude-session-in-hand). A guide that fails, or that you stop, moves nothing.
+- **It can be made while a review runs,** and a review can be started while a guide is made.
   Both count toward `max_running`.
 
-The row in the list says **Making a tour**, and then **Tour ready** until you look at the
-tour. Its **Tour** button opens the tab.
+The row in the list says **Making a guide**, and then **Guide ready** until you look at the
+guide. Its **Guide** button opens the tab.
 
 ## Reading one
 
-**The start page** says what the change does, draws how its parts fit together, and lists the
+**The overview** says what the change does, draws how its parts fit together, and lists the
 steps in the order to read them, with why each comes where it does. In a panel too narrow for
 the drawing to be read, it is a list of the same arrows. One step may be marked **Hardest
 part**. **Mostly moved** marks one where most of the code only changed its place, and the step
@@ -67,12 +67,12 @@ code that the pull request does not change, when that is what explains it.
   request adds and removes. The class and function you are in stay at the top as you scroll.
   The strip by the scrollbar shows the whole file at once: where you came from, and where the
   changes are. The arrows go from one change to the next, and Esc closes it. It is only for
-  looking around: there is nothing in it to comment on. It needs the commit the tour was made
+  looking around: there is nothing in it to comment on. It needs the commit the guide was made
   at, so it is not there on a machine that has no clone with that commit.
 - **GitHub** goes to those lines in the pull request's GitHub tab, selected. If new commits have
   moved them, it goes by the numbers they have now. GitHub shows only the lines that changed and
   a few around them, so for others it goes to the file in the list of changed files, and for a file
-  that the pull request does not change, to that file at the tour's commit, in a tab of your own.
+  that the pull request does not change, to that file at the guide's commit, in a tab of your own.
 
 **At the foot of a step** is the way on. **Done with this step** marks all of its items done and
 goes to the next step, which it names. If you have marked some items and not others, it says how
@@ -80,36 +80,36 @@ many are left and goes on without them, so that you can come back, and **Mark al
 beside it. **Related steps** are those that an arrow on the map joins to this one, with what the
 arrow says. For a step that is not on the map, they are the ones that show the same files.
 
-**The bar at the top** says which pull request the tour is of and, under that, which step you are
+**The bar at the top** says which pull request the guide is to and, under that, which step you are
 at. Rest the pointer there for the pull request's whole title. The arrows go to the step before
 and the step after, and so do the left and right arrow keys. Click the step's name for a list of
-them all, and the start page, to go to any of them. The list says which is the hardest part, how
+them all, and the overview, to go to any of them. The list says which is the hardest part, how
 much of each you have done, which ones new commits changed, and which have something to ask the
 author.
 
 **How far you are** shows as you mark items done. The ring around a step's number fills, and once
 all of its items are done, the number is a check. The line along the foot of the bar has a stretch
-for each step, which fills with green in the same way. Your marks are kept with the tour.
+for each step, which fills with green in the same way. Your marks are kept with the guide.
 
-**A tour opens where you left it**, at the top of the step you had open, even after you quit the
+**A guide opens where you left it**, at the top of the step you had open, even after you quit the
 app. That is kept with your marks, so it is the same on another machine that shares them.
 
-**Make it again**, at the foot of the start page, is for a new tour in place of this one. It asks
-for a model and an effort. A pull request has one tour at a time, so the one you have goes away as
+**Make it again**, at the foot of the overview, is for a new guide in place of this one. It asks
+for a model and an effort. A pull request has one guide at a time, so the one you have goes away as
 soon as you begin another, with what you marked and asked in it. The new one shows as it is
-written. If it fails, or you stop it before there is any of it to show, there is no tour until you
+written. If it fails, or you stop it before there is any of it to show, there is no guide until you
 make one: the old one does not come back.
 
 **Questions to ask**, in the bar at the top, shows what Claude thinks is worth asking the
-author. It is off for each new tour, because a tour is there to explain the change, and you may
+author. It is off for each new guide, because a guide is there to explain the change, and you may
 want to form your own view first. It is in the bar only at a step that has any, with how many.
 Turn it on and each question shows right under the lines it is about, and what you are looking at does
 not move. An item you had closed opens if it has a question, and closes again when you turn the
-questions off. The switch stays as you leave it for that tour.
+questions off. The switch stays as you leave it for that guide.
 
 ## Asking about it
 
-You can ask Claude about any of it. The question goes to the session that made the tour, so
+You can ask Claude about any of it. The question goes to the session that made the guide, so
 Claude knows what it read then, and reads more if it has to.
 
 - **About some lines**: drag over their numbers, or press one and then another with Shift held.
@@ -122,31 +122,31 @@ Claude knows what it read then, and reads more if it has to.
   **What would break without it?**, and **Draw this** ask just that about the lines.
 
 The answer shows right under the lines, or at the end of the step, and says where it comes from
-as the tour does. **Reply** goes on from there. A drawing is a row or two of boxes. Your
-questions and the answers are kept with the tour, and the start page lists them by step under
+as the guide does. **Reply** goes on from there. A drawing is a row or two of boxes. Your
+questions and the answers are kept with the guide, and the overview lists them by step under
 **What you asked**, with the file and lines each is about.
 
 - **You can go on reading while Claude answers.** The bar at the top says **Answering**, and then
   **Answered** until you have seen it. In a narrow panel it is a dot, which is still once Claude
-  has answered. Click it to go there. If you have left the tour by then, its row in the list says
+  has answered. Click it to go there. If you have left the guide by then, its row in the list says
   **Finished**.
 - **One question at a time.** You can write the next one while you wait. **Stop** ends an answer
   you no longer want.
-- **An answer takes the model and effort the tour was made with**, or was last updated with, and
-  nothing limits what it costs. Under each is how long it took and about what it came to. One about a tour of 2,000
+- **An answer takes the model and effort the guide was made with**, or was last updated with, and
+  nothing limits what it costs. Under each is how long it took and about what it came to. One about a guide to 2,000
   changed lines took 15 seconds and cost $0.19.
 - **The first question after an hour costs more.** Claude Code keeps a session ready for an hour
   after it last worked. Later than that, Claude has to read all of it again, which came to about
-  $1.10 for one long tour and $2.45 for another. The box says about how much before you ask, and
+  $1.10 for one long guide and $2.45 for another. The box says about how much before you ask, and
   the questions that follow cost what they did before.
-- **The session can be in one place at a time.** While it is open in its terminal, the tour says
+- **The session can be in one place at a time.** While it is open in its terminal, the guide says
   so and offers to end the terminal and ask. It can be opened there again later, and has your
   questions and their answers in it. If you have carried it on in the Claude desktop app, close
   it there before you ask: this app cannot tell whether it is open.
-- **Remove** takes a question and its answer out of the tour. The session still has them.
+- **Remove** takes a question and its answer out of the guide. The session still has them.
 
-You can ask only on the machine the tour was made on, while its session is in the pull request's
-list. Elsewhere you can read what was asked and answered, and the tour says why you cannot ask.
+You can ask only on the machine the guide was made on, while its session is in the pull request's
+list. Elsewhere you can read what was asked and answered, and the guide says why you cannot ask.
 
 ## Adding to your notes
 
@@ -157,7 +157,7 @@ what, under a line with the file, the lines, and the step it is from. What you h
 notes stays as it is, even if you are typing there at that moment. Afterwards the button says
 **In your notes** and goes to them.
 
-This works for a pull request that has merged or closed, too, and for a tour that can no longer be
+This works for a pull request that has merged or closed, too, and for a guide that can no longer be
 asked about.
 
 ## Commenting on the pull request
@@ -173,7 +173,7 @@ whether you began it on GitHub or it came from [a Claude review](claude.md#the-p
   the comment ends with a line that says so, *Claude suggested this question.* You can take that
   out.
 - **On lines you choose**: drag over their numbers, and press **Comment** in the box that opens.
-  What you have written in the box comes along. Where the tour cannot be asked about, the box is
+  What you have written in the box comes along. Where the guide cannot be asked about, the box is
   for a comment to begin with.
 - **To put it on other lines**, drag over their numbers while the box is open, in any step. The box
   goes there, with what is in it. A question about a whole step is on no lines until you do.
@@ -185,7 +185,7 @@ on lines that the pull request's diff shows, so this is not always the lines the
 
 - **If new commits only moved the lines**, the comment goes on them by the numbers they have now.
 - **If new commits changed them, or the diff does not show them**, the comment goes on the file as a
-  whole. It then begins with a link to the lines as the tour has them.
+  whole. It then begins with a link to the lines as the guide has them.
 - **If you began your pending review at another commit**, where the lines have other numbers, the
   comment goes on the file as well. GitHub does not say which of the two commits it would count by.
 - **If the pull request does not change the file**, GitHub takes no comment on it. Drag over lines of
@@ -197,70 +197,70 @@ comments from here.
 
 ## When there are new commits
 
-A tour is of one commit. When the pull request has newer ones, the app compares the two versions
+A guide covers one commit. When the pull request has newer ones, the app compares the two versions
 of each file and marks what changed. Claude is not asked, and it costs nothing. The app gets the
-commits from GitHub when you open the tour.
+commits from GitHub when you open the guide.
 
-- **The start page** says how many commits are new and which steps they change, with a link to
+- **The overview** says how many commits are new and which steps they change, with a link to
   what changed on GitHub.
 - **The bar at the top** has an amber stretch for each step that changed. The step's number has an
   amber dot in the list that the bar opens, and on the map. Its row in the order says **Changed
   since**.
 - **The step** says **Changed since**, and links to the lines on GitHub. So does each item that no
   longer shows what the code says. The step itself is still as it was.
-- **New changed lines that are in no step** are listed on the start page.
+- **New changed lines that are in no step** are listed on the overview.
 
 A line that only has another number has not changed, and neither has a block of code that moved
 within its file, or a file with a new name. A force push is compared in the same way. What it
 brought from the branch the pull request targets counts only where a step shows it.
 
-**Update the tour** brings it up to date, once you press it. Claude goes on in the session that
-made the tour, and writes the outline and the steps that changed. You choose the model and effort,
-which start as the tour's own. The dialog says about how much it costs for Claude to read the
+**Update the guide** brings it up to date, once you press it. Claude goes on in the session that
+made the guide, and writes the outline and the steps that changed. You choose the model and effort,
+which start as the guide's own. The dialog says about how much it costs for Claude to read the
 session again, if it has to: when an hour has passed since it last worked, or when you choose
 another model. The rest is not estimated, and nothing limits it.
 
-- **You have the tour as it is until the update is done.** You can go on reading, mark items, and
-  write a question, but not ask it. The app checks the update as it checks a new tour. If the
-  update fails, or you stop it, the tour stays as it was, and the start page says why it failed.
+- **You have the guide as it is until the update is done.** You can go on reading, mark items, and
+  write a question, but not ask it. The app checks the update as it checks a new guide. If the
+  update fails, or you stop it, the guide stays as it was, and the overview says why it failed.
 - **A step that did not change stays as it is**, with your marks and conversations. Only its line
   numbers are new. Claude writes one again only if the new code made something in it untrue.
 - **In a step that changed**, an item stays done if it shows the same lines and says the same about
   them. Each step that Claude wrote again says what changed, and has **Updated** beside its title,
   or **New**, until you are done with it. If all its items were done already and still are, it says
   so until you have looked at it.
-- **The step you had open** is the one the tour opens at, even if its number is another now. If the
-  step is gone, the tour opens at the start page.
-- **What you asked about a step that changed** stays under its lines if they are still in the tour.
+- **The step you had open** is the one the guide opens at, even if its number is another now. If the
+  step is gone, the guide opens at the overview.
+- **What you asked about a step that changed** stays under its lines if they are still in the guide.
   If they are not, it is over the step's code, closed, with the lines as they were. If the step is
-  gone, it is on the start page.
+  gone, it is on the overview.
 - **Sometimes it does not take Claude.** If no code in the steps changed, as after most rebases, the
   app puts in the new line numbers by itself, at no cost.
 
 An update and a question wait for each other, and an update needs the session to itself, as a
-question does. It can only be done on the machine the tour was made on. Elsewhere, and once the
+question does. It can only be done on the machine the guide was made on. Elsewhere, and once the
 session is gone, there is [**Make it again**](#reading-one).
 
 ## How far to trust one
 
-The app checks a tour before you see it. Claude names lines and never copies code, so the
+The app checks a guide before you see it. Claude names lines and never copies code, so the
 code in a step is always the pull request's own. A file, line, commit, or review thread that
 does not exist is found out, and so is a changed line that no step covers. Claude gets one
 chance to correct what does not hold. Whatever is still wrong is left out, and lines still in no
-step are listed on the start page. Lock files and others that tools write are not counted.
+step are listed on the overview. Lock files and others that tools write are not counted.
 
 What the app cannot check is whether an explanation is right. The links are there so that you
 can.
 
 ## What Claude may do
 
-Less than in a review, since a tour needs less and nobody watches it work. Claude can read the
+Less than in a review, since a guide needs less and nobody watches it work. Claude can read the
 checkout and what the app wrote out for it: the diff, the commits, and the conversation. It can
-write the tour, and nothing else. It has no way to run a command, so it cannot run the pull
+write the guide, and nothing else. It has no way to run a command, so it cannot run the pull
 request's code. Your own Claude Code settings, skills, and instructions are left out, and so are
 any that the pull request brings. When it answers a question, it can only read.
 
-If your Claude Code is too old to be held to this, no tour is made, and the tab says why.
+If your Claude Code is too old to be held to this, no guide is made, and the tab says why.
 `review-docket doctor` checks for it.
 
 The code and the conversation were written by other people, and Claude reads all of it but what
@@ -268,25 +268,28 @@ bots said: those GitHub marks as bots, and those you name in `bots` under `[stat
 app shows what Claude wrote as text only, and puts together every link and drawing itself.
 
 The session is in the pull request's Claude tab with its others, to watch as it works or to
-carry on in a terminal once the tour is done. There it is an ordinary session, and Claude asks
+carry on in a terminal once the guide is done. There it is an ordinary session, and Claude asks
 before it runs anything.
 
 ## Settings
 
 ```toml
-[tour]
+[guide]
 model = "opus"
 effort = "xhigh"
-# Added to what Claude is asked, for every tour.
+# Added to what Claude is asked, for every guide.
 instructions = "Assume I know Django well. Say more about the JavaScript."
 ```
 
-A finished tour is kept beside your notes on the pull request, in `pr-<number>-tour/` in
+A finished guide is kept beside your notes on the pull request, in `pr-<number>-guide/` in
 `notes_dir`, with the lines it shows. So it can be read on another machine that shares that
-folder, and after a force push. A sensitive pull request's tour never leaves this machine, and is
+folder, and after a force push. A sensitive pull request's guide never leaves this machine, and is
 hidden while names are masked: see [Sensitive pull
 requests](data-and-privacy.md#sensitive-pull-requests).
 
-When you make a tour again, the files of the one before it go to `replaced/` in that folder, and
+When you make a guide again, the files of the one before it go to `replaced/` in that folder, and
 are deleted once all of the new one is written. The app does not read them. They are there in case
-the new one fails, since a tour costs money to make.
+the new one fails, since a guide costs money to make.
+
+Guides were called tours at first. Those made then are guides now, with your marks and questions, and
+a `[tour]` section in `config.toml` still works.

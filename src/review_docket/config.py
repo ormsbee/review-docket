@@ -225,8 +225,8 @@ class MentionsConfig:
 
 
 @dataclass(frozen=True)
-class TourConfig:
-    """How a guided tour of a pull request is made, unless you choose otherwise as you make one. Nothing caps its cost."""
+class GuideConfig:
+    """How a guide to a pull request is made, unless you choose otherwise as you make one. Nothing caps its cost."""
 
     model: str = "opus"
     effort: str = "xhigh"
@@ -251,7 +251,7 @@ class Config:
     ai: AiConfig = field(default_factory=AiConfig)
     desktop: DesktopConfig = field(default_factory=DesktopConfig)
     mentions: MentionsConfig = field(default_factory=MentionsConfig)
-    tour: TourConfig = field(default_factory=TourConfig)
+    guide: GuideConfig = field(default_factory=GuideConfig)
 
     @property
     def cache_db_path(self) -> Path:
@@ -274,9 +274,12 @@ class Config:
         return self.data_dir / "history.db"
 
     @property
-    def tours_dir(self) -> Path:
-        """Where tours are made, each in a folder of its session's own. Finished ones are kept with your notes."""
-        return self.data_dir / "tours"
+    def guides_dir(self) -> Path:
+        """Where guides are made, each in a folder of its session's own. Finished ones are kept with your notes.
+
+        Those made when a guide was called a tour are in `tours` beside it, and stay there: Claude Code knows a session by
+        the folder it ran in, which its record has as `cwd`."""
+        return self.data_dir / "guides"
 
     @property
     def session_logs_dir(self) -> Path:
@@ -413,9 +416,11 @@ def parse_config(raw: dict, base_dir: Path, *, environ: Mapping[str, str] | None
     Relative paths in it are read from base_dir, the configuration file's folder.
     """
     known_sections = {
-        "github", "track", "sensitive", "paths", "status", "server", "sessions", "profiles", "environments", "prices", "tour",
+        "github", "track", "sensitive", "paths", "status", "server", "sessions", "profiles", "environments", "prices", "guide",
         "ai", "desktop", "mentions",
     }
+    if "tour" in raw and "guide" not in raw:
+        raw = {"guide" if name == "tour" else name: section for name, section in raw.items()}       # what it was called at first
     unknown = set(raw) - known_sections
     if unknown:
         raise ConfigError(f"Unknown configuration section(s): {', '.join(sorted(unknown))}")
@@ -484,16 +489,16 @@ def parse_config(raw: dict, base_dir: Path, *, environ: Mapping[str, str] | None
         ai=_ai(raw),
         desktop=_desktop(raw),
         mentions=_mentions(raw),
-        tour=_tour(raw),
+        guide=_guide(raw),
     )
 
 
-def _tour(raw: dict) -> TourConfig:
-    section = _section(raw, "tour", {"model": str, "effort": str, "instructions": str})
-    _check_model(section.get("model", TourConfig.model), "[tour] model")
-    if section.get("effort", TourConfig.effort) not in EFFORTS:
-        raise ConfigError(f"[tour] effort must be one of: {', '.join(EFFORTS)}")
-    return TourConfig(**section)
+def _guide(raw: dict) -> GuideConfig:
+    section = _section(raw, "guide", {"model": str, "effort": str, "instructions": str})
+    _check_model(section.get("model", GuideConfig.model), "[guide] model")
+    if section.get("effort", GuideConfig.effort) not in EFFORTS:
+        raise ConfigError(f"[guide] effort must be one of: {', '.join(EFFORTS)}")
+    return GuideConfig(**section)
 
 
 def _mentions(raw: dict) -> MentionsConfig:

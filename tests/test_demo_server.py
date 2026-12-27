@@ -3,7 +3,7 @@
 import time
 from datetime import datetime, timezone
 
-from review_docket import db, tour
+from review_docket import db, guide
 from review_docket.config import parse_config
 from review_docket.sessions import PullRequest
 from review_docket.state import StateStore
@@ -46,18 +46,18 @@ def test_the_demo_never_syncs_reads_or_runs_reviews(tmp_path, monkeypatch):
     assert config.data_dir.is_relative_to(tmp_path)
 
 
-def test_the_demo_has_a_tour_with_a_step_done_and_a_question_answered(tmp_path):
+def test_the_demo_has_a_guide_with_a_step_done_and_a_question_answered(tmp_path):
     config = parse_config({"paths": {"data_dir": "data", "state_dir": "state"}}, base_dir=tmp_path)
-    demo_server.seed_tour(config, tmp_path / "tour")
-    folder = tour.tour_folder(config, demo_server.CORE, 101, sensitive=False)
-    kept = tour.kept_tour(folder)
-    shown = tour.shown(kept, tour.marks(folder, kept["session"]), repo=demo_server.CORE, number=101)
+    demo_server.seed_guide(config, tmp_path / "guide")
+    folder = guide.guide_folder(config, demo_server.CORE, 101, sensitive=False)
+    kept = guide.kept_guide(folder)
+    shown = guide.shown(kept, guide.marks(folder, kept["session"]), repo=demo_server.CORE, number=101)
     assert [step["done"] for step in shown["steps"]] == [True, False]
-    talk, = tour.talks(kept, tour.asked(folder, kept["session"]), repo=demo_server.CORE, number=101)
+    talk, = guide.talks(kept, guide.asked(folder, kept["session"]), repo=demo_server.CORE, number=101)
     assert talk["turns"][0]["answer"] and len(talk["turns"][0]["sources"]) == 4
 
 
-def test_the_demo_can_have_new_commits_and_a_stand_in_to_update_the_tour_with(tmp_path, monkeypatch):
+def test_the_demo_can_have_new_commits_and_a_stand_in_to_update_the_guide_with(tmp_path, monkeypatch):
     monkeypatch.setenv("STAND_IN_SECONDS", "0")
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "mine"))            # which it takes the place of, and this puts back
     served = []
@@ -68,15 +68,15 @@ def test_the_demo_can_have_new_commits_and_a_stand_in_to_update_the_tour_with(tm
     conn = db.connect(config.cache_db_path)
     head, = conn.execute("SELECT head_sha FROM pull_requests WHERE id = 'D1'").fetchone()
     conn.close()
-    folder = tour.tour_folder(config, demo_server.CORE, 101, sensitive=False)
+    folder = guide.guide_folder(config, demo_server.CORE, 101, sensitive=False)
     pull = PullRequest(id="D1", repo=demo_server.CORE, number=101, title="", url="", author="alice", base_ref="main", head_ref="", is_sensitive=False)
     sessions._spawn = lambda work, *args: work(*args)
-    found = sessions.new_commits(pull, tour.kept_tour(folder), head)
+    found = sessions.new_commits(pull, guide.kept_guide(folder), head)
     assert found.since.changed == [2] and found.since.elsewhere and found.since.commits == 2
-    sessions.update_tour(pull, demo_server.TOUR_SESSION, folder)
+    sessions.update_guide(pull, demo_server.GUIDE_SESSION, folder)
     until = time.monotonic() + 30
-    while sessions.store.get(demo_server.TOUR_SESSION).is_active and time.monotonic() < until:
+    while sessions.store.get(demo_server.GUIDE_SESSION).is_active and time.monotonic() < until:
         time.sleep(0.05)
         sessions.tick(named=False)
-    kept = tour.kept_tour(folder)
-    assert kept["head"] == head and len(kept["steps"]) == 3 and sessions.store.get(demo_server.TOUR_SESSION).error is None
+    kept = guide.kept_guide(folder)
+    assert kept["head"] == head and len(kept["steps"]) == 3 and sessions.store.get(demo_server.GUIDE_SESSION).error is None

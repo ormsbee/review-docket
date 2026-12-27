@@ -1,9 +1,9 @@
-"""A made-up pull request with a tour of it, for the tests of tours and for the demo server.
+"""A made-up pull request with a guide to it, for the tests of guides and for the demo server.
 
 `make_tree` lays the pull request out as checkout.prepare leaves one: a working tree at its newest commit, with the
 branch it targets as origin/main. `OUTLINE` and `STEPS` are what Claude might write for it, every line of which holds.
 
-`push` and `rebase` are what its author might do next, and `updated` is what Claude might write to bring the tour up to date
+`push` and `rebase` are what its author might do next, and `updated` is what Claude might write to bring the guide up to date
 with `BIGGER`, the commit that raises the limit and adds a way to forget.
 """
 
@@ -236,7 +236,7 @@ def forget(key):
 
 
 def updated(tree: Path) -> tuple[dict, dict[int, dict]]:
-    """What Claude might write to bring the tour up to date with BIGGER: the outline, and the one step that changed."""
+    """What Claude might write to bring the guide up to date with BIGGER: the outline, and the one step that changed."""
     newest = git(tree, "rev-parse", "--short=10", "HEAD")
     first, second = OUTLINE["steps"]
     outline = {
@@ -287,8 +287,8 @@ def as_written(tree: Path) -> tuple[dict, dict[int, dict]]:
     return outline, {int(number): step for number, step in steps.items()}
 
 
-def write_tour(folder: Path, outline: dict, steps: dict[int, dict]) -> None:
-    """Put a tour where Claude would write it."""
+def write_guide(folder: Path, outline: dict, steps: dict[int, dict]) -> None:
+    """Put a guide where Claude would write it."""
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "outline.json").write_text(json.dumps(outline))
     for number, step in steps.items():

@@ -1,12 +1,12 @@
-"""Where GitHub has the lines that a tour shows (see tour.py): for a link to them, and for a review comment on them.
+"""Where GitHub has the lines that a guide shows (see guide.py): for a link to them, and for a review comment on them.
 
-A tour can show any code, as it was at one commit. GitHub shows a pull request as it is now, and of its files only the lines
+A guide can show any code, as it was at one commit. GitHub shows a pull request as it is now, and of its files only the lines
 that changed and a few around them. It takes a review comment on those lines alone, or on a file of the pull request as a
 whole. So before a link or a comment is made, the lines are looked for in the pull request's diff as GitHub has it.
 
 A comment never goes on other lines than the ones you were looking at. The lines a comment is on are named by their numbers,
 and what numbers they have goes by the commit. So the lines are found again at the commit GitHub has the pull request at, and
-they have to say there what they say in the tour, with nothing new between them. If you have a pending review, it was begun at
+they have to say there what they say in the guide, with nothing new between them. If you have a pending review, it was begun at
 some commit, too, which may be an older one, and GitHub does not say which of the two it goes by. Then they have to have the
 same numbers at both. Where any of that is not so, the comment goes on the file, with a link in it to the lines.
 """
@@ -18,10 +18,10 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
-from . import tour
+from . import guide
 from .checkout import CheckoutError
-from .tour import Change, FileChange, Files, numbers_said
-from .tour_since import Since, Versions
+from .guide import Change, FileChange, Files, numbers_said
+from .guide_since import Since, Versions
 
 # Why a comment goes on a file and not on lines of it, or on neither, for the page to say. See comment_says in web.py.
 OUTSIDE, CHANGED, REVIEW, AWAY, UNCHANGED = "outside", "changed", "review", "away", "unchanged"
@@ -53,7 +53,7 @@ class Spot:
 
     def on_github(self, repo: str, number: int) -> str | None:
         """Where GitHub shows it among the pull request's changed files."""
-        file = tour.changed_on_github(repo, number, self.path)
+        file = guide.changed_on_github(repo, number, self.path)
         if file is None or self.line is None:
             return file
         ends = [(self.start_side, self.start_line)] if self.start_line is not None else []
@@ -63,7 +63,7 @@ class Spot:
 @lru_cache(maxsize=4)
 def diff_at(tree: str, base: str, head: str) -> dict[str, FileChange]:
     """What a pull request changes between two commits, which is always the same."""
-    return tour.diff_of(Path(tree), base, head)
+    return guide.diff_of(Path(tree), base, head)
 
 
 def _hunks(file: FileChange) -> list[list[tuple]]:
@@ -80,8 +80,8 @@ def _hunks(file: FileChange) -> list[list[tuple]]:
 
 
 def find(files: Files, path: str, rows: list, *, base: str, head: str) -> Spot:
-    """Where a comment on some lines of a tour can go, with the pull request at the commit `head`. `rows` are the lines as the
-    tour shows them, and `base` is where the pull request leaves the branch it targets."""
+    """Where a comment on some lines of a guide can go, with the pull request at the commit `head`. `rows` are the lines as the
+    guide shows them, and `base` is where the pull request leaves the branch it targets."""
     tree, was = files.tree, diff_at(str(files.tree), files.base, files.head)
     now = was if head == files.head else diff_at(str(tree), base, head)
     lines = [(path, "new", row[2]) if row[2] is not None else (path, "old", row[1]) for row in rows]
@@ -118,7 +118,7 @@ def _numbered(row: tuple) -> tuple[str, int]:
 
 
 def _same(rows: list, found: list[tuple]) -> bool:
-    """Whether a part of the diff says what the tour showed. An excerpt that was not all in the diff leaves out the lines
+    """Whether a part of the diff says what the guide showed. An excerpt that was not all in the diff leaves out the lines
     that were removed among its own."""
     def told(rows: Iterable, removed: bool) -> list[str]:
         return [row[3] for row in rows if (row[0] == "-") == removed and row[3].strip()]
@@ -139,12 +139,12 @@ def agreed(spots: list[Spot]) -> Spot:
 
 
 class Places:
-    """Where GitHub shows the places of a tour: among the pull request's changed files where it does, and otherwise in the
-    file at the tour's commit. With no clone that has the commit, there is no telling which lines are in the diff."""
+    """Where GitHub shows the places of a guide: among the pull request's changed files where it does, and otherwise in the
+    file at the guide's commit. With no clone that has the commit, there is no telling which lines are in the diff."""
 
     def __init__(self, kept: dict, repo: str, number: int, files: Files | None, since: Since | None = None) -> None:
         self.kept, self.repo, self.number, self.files, self.since = kept, repo, number, files, since
-        self.touched = tour.changed_files(kept)
+        self.touched = guide.changed_files(kept)
         try:
             self.diff = since.now.files if since is not None else diff_at(str(files.tree), files.base, files.head) if files is not None else None
         except CheckoutError:
@@ -156,13 +156,13 @@ class Places:
             now = self.since.place(place)                  # with the numbers its lines have in the newest commits
             path = self.since.versions.name(path)
         if self.diff is None:
-            return tour.in_the_diff(self.repo, self.number, place) if path in self.touched else self._in_the_file(place)
+            return guide.in_the_diff(self.repo, self.number, place) if path in self.touched else self._in_the_file(place)
         if path not in self.diff or not self.diff[path].rows:
             return self._in_the_file(place)
         part = shown_part(self.diff[path], now) if now is not None else None
         if part is not None:
-            return tour.in_the_diff(self.repo, self.number, {**now, **part})
-        href = tour.changed_on_github(self.repo, self.number, path)
+            return guide.in_the_diff(self.repo, self.number, {**now, **part})
+        href = guide.changed_on_github(self.repo, self.number, path)
         why = "New commits have changed these lines" if now is None else "These lines are not in the part of it that GitHub shows"
         return href and {"href": href, "says": f"Show this file on GitHub. {why}.", "on_pr": True}
 
@@ -170,7 +170,7 @@ class Places:
         old = place["side"] == "old"
         commit = str(self.kept["base"] if old else self.kept["head"])
         name = self.files.before(place["path"]) if old and self.files is not None else str(place["path"])
-        href = tour.file_on_github(self.repo, commit, name, place["start"], place["end"])
+        href = guide.file_on_github(self.repo, commit, name, place["start"], place["end"])
         said = numbers_said(place)
         return href and {"href": href, "says": f"Show line{'s' if '-' in said else ''} {said.replace('-', ' to ')} in the whole file on GitHub. The pull request does not change it.", "on_pr": False}
 

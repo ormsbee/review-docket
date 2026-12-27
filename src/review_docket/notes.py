@@ -10,7 +10,7 @@ The Notes tab saves as you type, and the file can change under it: in your edito
 notes folder is shared with, or by Claude. So each save names the version of the file it was written over,
 and is refused if the file has changed since. Nothing is written over unseen.
 
-The app adds to the notes itself when you ask it to, as with an answer from a pull request's tour: always at the end, with
+The app adds to the notes itself when you ask it to, as with an answer from a pull request's guide: always at the end, with
 nothing before it touched. You may be typing in the Notes tab at that moment. So a save from a page that has not seen the
 addition yet is not refused for it. It is saved with the addition after it, and the page is told what that was.
 
@@ -79,7 +79,7 @@ def notes_folder(config: Config, *, sensitive: bool) -> Path:
 
 def notes_path(config: Config, repo: str, number: int, *, sensitive: bool, suffix: str = SUFFIX) -> Path:
     """Where a pull request's notes are kept: beside Claude's notes and drafts for it. Something else of its that is
-    kept there, such as its tour (see tour.py), has a `suffix` of its own."""
+    kept there, such as its guide (see guide.py), has a `suffix` of its own."""
     owner, _, name = repo.partition("/")
     if not (_SAFE_NAME.fullmatch(owner) and _SAFE_NAME.fullmatch(name)) or int(number) < 1:
         raise ValueError(f"Not a pull request reference: {repo}#{number}")

@@ -8,16 +8,16 @@ The configuration file is `~/.config/review-docket/config.toml`, or wherever `--
 
 | Folder | Holds | Leaves this machine? |
 |---|---|---|
-| `data_dir`, by default `~/.local/share/review-docket/local/` | The cache of GitHub data, with Claude's readings and the mentions of you found lately; the app's clones and pull request checkouts; the list of Claude sessions and the logs of their first passes; what Claude read and wrote as it made each tour, in `tours/`; the desktop window's browser profile, with its GitHub sign-in, and its layout: its size, zoom, each pull request's arrangement of panels, the page its GitHub panel was left on, and the pages its browser tabs of your own were left on and any names you gave them, and the pull request it last had open; your bookmarks, in `bookmarks.json`; the words you added to the spellcheck's dictionary, in `words.txt`; when you last opened the list of mentions on this machine; History, where your pull requests moved, day by day, and what Claude's readings cost each day; the figures behind the Claude usage meter, and the model each model's own limit belongs to, in `claude-usage.json`; the sockets of Claude sessions' terminals, in `terminals/`; which process serves the app over this data, and on which port, in `server.lock`; and, for sensitive pull requests, your pins (and when you set them), lane changes, snoozes, pull requests you chose to watch, the finished ones you cleared off the list, review notes, finished tours, and your own notes from the Notes panel (all of them, without `notes_dir`) | Never |
+| `data_dir`, by default `~/.local/share/review-docket/local/` | The cache of GitHub data, with Claude's readings and the mentions of you found lately; the app's clones and pull request checkouts; the list of Claude sessions and the logs of their first passes; what Claude read and wrote as it made each guide, in `guides/`; the desktop window's browser profile, with its GitHub sign-in, and its layout: its size, zoom, each pull request's arrangement of panels, the page its GitHub panel was left on, and the pages its browser tabs of your own were left on and any names you gave them, and the pull request it last had open; your bookmarks, in `bookmarks.json`; the words you added to the spellcheck's dictionary, in `words.txt`; when you last opened the list of mentions on this machine; History, where your pull requests moved, day by day, and what Claude's readings cost each day; the figures behind the Claude usage meter, and the model each model's own limit belongs to, in `claude-usage.json`; the sockets of Claude sessions' terminals, in `terminals/`; which process serves the app over this data, and on which port, in `server.lock`; and, for sensitive pull requests, your pins (and when you set them), lane changes, snoozes, pull requests you chose to watch, the finished ones you cleared off the list, review notes, finished guides, and your own notes from the Notes panel (all of them, without `notes_dir`) | Never |
 | `state_dir`, by default `~/.local/share/review-docket/shared/` | Your pins (and when you set them), lane changes, snoozes, pull requests you chose to watch, and finished ones you cleared off the list, for all other pull requests, one small file each | Meant to be shared between your machines (not automated yet) |
-| `notes_dir` | Review notes and drafts for all other pull requests, and your own notes on them from each one's Notes panel (`pr-<number>-my-notes.md`), and finished tours of them with the lines of code they show and what you asked about them (`pr-<number>-tour/`) | Yours to share; a git repository works well |
+| `notes_dir` | Review notes and drafts for all other pull requests, and your own notes on them from each one's Notes panel (`pr-<number>-my-notes.md`), and finished guides to them with the lines of code they show and what you asked about them (`pr-<number>-guide/`) | Yours to share; a git repository works well |
 
 When `XDG_DATA_HOME` is set, the two defaults are under `$XDG_DATA_HOME/review-docket/`
 instead.
 
-Opening the Tour tab of a pull request that has commits newer than its tour fetches them from
+Opening the Guide tab of a pull request that has commits newer than its guide fetches them from
 GitHub into the app's clone, to say which steps they change (see [When there are new
-commits](tours.md#when-there-are-new-commits)). Nothing is sent to Claude for that.
+commits](review-guides.md#when-there-are-new-commits)). Nothing is sent to Claude for that.
 
 Pull request checkouts can be moved out of `data_dir`: all of them with `checkouts_dir`
 under `[sessions]`, or one repository's with `checkouts_by_repo`. Wherever they go, the app
@@ -41,15 +41,15 @@ the pass has finished, unless `post_reviews = false` is set (see [The pending
 review](claude.md#the-pending-review)). Nobody but you can see a pending review, and the app has no
 way to submit one.
 
-Of a review comment that you write in a guided tour:
+Of a review comment that you write in a guide:
 
 - **Opening the box for one sends nothing you have written.** The app asks GitHub for the pull
   request's newest commit and for your pending review on it, to say where the comment can go. If it
   lacks that commit, it fetches it into its own clone.
 - **Add to pending review sends the text in the box, as you see it there,** with the file and lines
-  it goes on. Nothing else of the tour is sent, and Claude is not asked for any of it.
+  it goes on. Nothing else of the guide is sent, and Claude is not asked for any of it.
 
-Your notes are never sent to GitHub, and what you add to them from a tour stays in their file.
+Your notes are never sent to GitHub, and what you add to them from a guide stays in their file.
 
 ## Sensitive pull requests
 
@@ -92,7 +92,7 @@ masked the page shows its state and cost but not what Claude is doing.
 
 Your own notes on a sensitive pull request, from its Notes panel, go in that same folder, and
 while names are masked the panel shows none of them. A pull request that becomes sensitive
-has its notes, and its tour, moved there from the folder you share. One that stops being
+has its notes, and its guide, moved there from the folder you share. One that stops being
 sensitive leaves them there: the app never moves notes into the folder you share.
 
 The web app listens on the loopback address only, refuses requests addressed to any other

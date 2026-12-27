@@ -168,9 +168,9 @@ def test_prices_fill_in_the_usual_cache_rates(tmp_path):
     ({"sessions": {"default_profile": "nope"}}, "is not a profile"),
     ({"sessions": {"clone_url": "https://example.com/repo.git"}}, "{repo} placeholder"),
     ({"sessions": {"max_running": 0}}, "at least 1"),
-    ({"tour": {"model": "opus; rm -rf /"}}, "does not look like a model name"),
-    ({"tour": {"effort": "extreme"}}, "[tour] effort must be one of"),
-    ({"tour": {"max_budget_usd": 5}}, "Unknown setting 'max_budget_usd' in [tour]"),
+    ({"guide": {"model": "opus; rm -rf /"}}, "does not look like a model name"),
+    ({"guide": {"effort": "extreme"}}, "[guide] effort must be one of"),
+    ({"guide": {"max_budget_usd": 5}}, "Unknown setting 'max_budget_usd' in [guide]"),
     ({"sessions": {"terminal_theme": "sepia"}}, "'auto', 'dark' or 'light'"),
     ({"sessions": {"editor": "  "}}, "editor must name the command"),
     ({"sessions": {"editor": "code 'unclosed"}}, "editor cannot be read as a command"),
@@ -212,7 +212,15 @@ def test_the_example_configuration_loads(tmp_path):
     assert config.sessions.notes_dir is None           # off until the user chooses a folder
     assert config.sessions.profiles[0].label == "Full review"
     assert config.track.owners == ()
-    assert (config.tour.model, config.tour.effort, config.tour.instructions) == ("opus", "xhigh", "")
+    assert (config.guide.model, config.guide.effort, config.guide.instructions) == ("opus", "xhigh", "")
+
+
+def test_a_guides_settings_are_read_from_a_file_that_still_calls_it_a_tour(tmp_path):
+    assert parse_config({"tour": {"effort": "high"}}, base_dir=tmp_path).guide.effort == "high"
+    with pytest.raises(ConfigError, match=r"\[guide\] effort"):
+        parse_config({"tour": {"effort": "extreme"}}, base_dir=tmp_path)
+    with pytest.raises(ConfigError, match="Unknown configuration section.*tour"):       # which of the two would count?
+        parse_config({"tour": {}, "guide": {}}, base_dir=tmp_path)
 
 
 def test_init_writes_the_example_where_the_app_will_look(xdg_dirs, tmp_path, monkeypatch, capsys):

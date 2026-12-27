@@ -402,7 +402,7 @@ def tab_order(window, panel: str = "github") -> list[str]:
     return [dock.property("panel") for dock in area.openedDockWidgets()]
 
 
-ALL = ["github", "claude", "details", "tour", "notes"]
+ALL = ["github", "claude", "details", "guide", "notes"]
 EXTRAS = [f"extra-{number}" for number in range(1, 9)]
 
 
@@ -455,7 +455,7 @@ def has_keyboard(window, widget) -> bool:
     return focused is not None and (focused is widget or widget.isAncestorOf(focused))
 
 
-ALL_ZOOMS_AT_REST = {"list": 1.0, "github": 1.0, "claude": 1.0, "details": 1.0, "tour": 1.0, "notes": 1.0}
+ALL_ZOOMS_AT_REST = {"list": 1.0, "github": 1.0, "claude": 1.0, "details": 1.0, "guide": 1.0, "notes": 1.0}
 
 
 @needs_qt
@@ -1296,10 +1296,10 @@ def test_a_panel_let_go_on_a_row_of_tabs_goes_in_where_the_pointer_is(qt, tmp_pa
     try:
         window.show_row("PR1")
         drop(window, "claude", ads.DockWidgetArea.RightDockWidgetArea, onto="github")
-        assert tab_order(window) == ["github", "details", "tour", "notes"]
+        assert tab_order(window) == ["github", "details", "guide", "notes"]
         on_details = window.docks["details"].tabWidget()
         drag(window, window.docks["claude"].tabWidget(), on_details.mapToGlobal(on_details.rect().center()))
-        assert tab_order(window) == ["github", "claude", "details", "tour", "notes"]
+        assert tab_order(window) == ["github", "claude", "details", "guide", "notes"]
         assert window.tab() == "claude" and in_front(window) == ["claude"]
     finally:
         window.close()
@@ -1328,11 +1328,11 @@ def test_a_place_dragged_by_its_strip_goes_whole_with_the_same_tab_in_front(qt, 
         assert in_front(window) == ["github", "details"]
         # Into GitHub's place, after its tabs.
         drag(window, strip("claude"), zone_point(window, "github", side.CenterDockWidgetArea))
-        assert tab_order(window) == ["github", "tour", "notes", "claude", "details"] and in_front(window) == ["details"]
+        assert tab_order(window) == ["github", "guide", "notes", "claude", "details"] and in_front(window) == ["details"]
         # The first place, which keeps the tabs of your own this pull request does not have, closed: they go with it, still closed.
         drop(window, "notes", side.RightDockWidgetArea, onto="github")
         drag(window, strip("github"), zone_point(window, "notes", side.RightDockWidgetArea))
-        assert beside(window, "notes", "github") and tab_order(window) == ["github", "tour", "claude", "details"]
+        assert beside(window, "notes", "github") and tab_order(window) == ["github", "guide", "claude", "details"]
         assert on_show(window) == ALL and all(window.docks[panel].dockAreaWidget() is window.docks["github"].dockAreaWidget() for panel in EXTRAS)
         assert not window.dock_manager.floatingWidgets()
     finally:
@@ -1615,7 +1615,7 @@ def test_what_a_window_from_before_the_panels_wrote_down_keeps_its_zoom_and_noth
     )
     window = a_window(tmp_path)
     try:
-        assert window.zoom == {"list": 1.25, "github": 1.1, "claude": 1.0, "details": 1.5, "tour": 1.5, "notes": 1.5}
+        assert window.zoom == {"list": 1.25, "github": 1.1, "claude": 1.0, "details": 1.5, "guide": 1.5, "notes": 1.5}
         assert window.arrangements == {}
         # The list was put away when the window last closed. Nothing is beside it now, so it is on show.
         assert not window.list.isHidden() and window.list_toggle.isChecked()
@@ -1906,7 +1906,7 @@ def test_a_places_plus_opens_a_tab_of_your_own_as_its_last_with_the_keyboard_in_
         window.panes["github:PR1"].setFocus()
         qt.processEvents()
         window.new_tab_action.trigger()
-        assert tab_order(window) == ["github", "claude", "tour", "notes", "extra-1", "extra-3"] and window.tab() == "extra-3"
+        assert tab_order(window) == ["github", "claude", "guide", "notes", "extra-1", "extra-3"] and window.tab() == "extra-3"
         # With the keyboard in no panel, in the place of the panel in front.
         window.show_row("PR1", "details")
         window.list.setFocus()
@@ -3454,6 +3454,7 @@ def test_what_was_written_down_about_last_times_pull_request_is_taken_only_if_it
 
     assert _kept_beside({}) is None
     assert _kept_beside({"beside": {"row": "PR1", "tab": "claude"}}) == ("PR1", "claude")
+    assert _kept_beside({"beside": {"row": "PR1", "tab": "tour"}}) == ("PR1", "guide")        # as it was called at first
     # A panel that is not one of today's is taken for the first.
     assert _kept_beside({"beside": {"row": "PR1", "tab": "wiki"}}) == ("PR1", "github")
     assert _kept_beside({"beside": {"row": "PR1", "tab": ["claude"]}}) == ("PR1", "github")
@@ -4530,7 +4531,7 @@ def test_details_have_a_zoom_of_their_own_that_starts_at_the_lists(qt, tmp_path)
     (tmp_path / "desktop").mkdir()
     (tmp_path / "desktop" / "window.json").write_text('{"zoom": {"list": 1.25, "github": 1.1, "claude": 1.0}}')
     window = a_window(tmp_path)                     # as saved before the details had a zoom to save
-    assert window.zoom == {"list": 1.25, "github": 1.1, "claude": 1.0, "details": 1.25, "tour": 1.25, "notes": 1.25}
+    assert window.zoom == {"list": 1.25, "github": 1.1, "claude": 1.0, "details": 1.25, "guide": 1.25, "notes": 1.25}
     window.show_row("PR1", "details")
     assert window.view().zoomFactor() == pytest.approx(1.25)
     assert window.zoom_side() == "details"          # with nothing clicked yet, the zoom keys act on the panel in front
@@ -6189,18 +6190,18 @@ def test_a_pull_requests_notes_are_a_panel_of_their_own_with_the_keys_of_the_det
 
 
 @needs_qt
-def test_a_pull_requests_tour_is_a_panel_of_its_own_and_takes_the_keyboard_when_asked_for(qt, tmp_path):
+def test_a_pull_requests_guide_is_a_panel_of_its_own_and_takes_the_keyboard_when_asked_for(qt, tmp_path):
     window = a_window(tmp_path)
     try:
         window.show()
         window.activateWindow()
-        asking(window.list.page())("row", id="PR1", tab="tour")
+        asking(window.list.page())("row", id="PR1", tab="guide")
         qt.processEvents()
-        assert (window.row, window.tab(), window.side(), window.current) == ("PR1", "tour", "tour", "tour:PR1")
-        assert window.view().page().requestedUrl().toString() == f"{BASE}/pr/PR1/tour"
-        assert together(window, "github", "tour") and tab_order(window) == ALL and window.docks["tour"].windowTitle() == "Tour"
-        assert has_keyboard(window, window.view())            # to scroll with, and so that the tour counts as looked at
-        assert [key.toString() for key in window.reload.shortcuts()] == [] and window.zoom_side() == "tour"
+        assert (window.row, window.tab(), window.side(), window.current) == ("PR1", "guide", "guide", "guide:PR1")
+        assert window.view().page().requestedUrl().toString() == f"{BASE}/pr/PR1/guide"
+        assert together(window, "github", "guide") and tab_order(window) == ALL and window.docks["guide"].windowTitle() == "Guide"
+        assert has_keyboard(window, window.view())            # to scroll with, and so that the guide counts as looked at
+        assert [key.toString() for key in window.reload.shortcuts()] == [] and window.zoom_side() == "guide"
         # Its links: a place in the pull request goes to its GitHub panel, and any other page to a tab of your own.
         window.addresses["PR1"] = "https://github.com/acme/widgets/pull/1"
         guard = offline(window)
@@ -6218,32 +6219,32 @@ def test_a_pull_requests_tour_is_a_panel_of_its_own_and_takes_the_keyboard_when_
 
 
 @needs_qt
-def test_a_tour_being_made_marks_the_tour_tab_and_not_claudes(qt, tmp_path):
+def test_a_guide_being_made_marks_the_guide_tab_and_not_claudes(qt, tmp_path):
     window = a_shown_window(qt, tmp_path)
     try:
         window.show_row("PR1", "github")
         def told(**claude):
             window._show_status({"reason": "r", "said": "s", "claude": claude})
 
-        told(kind="running", label="Making a tour", sentence="Claude started on a tour.", panel="tour")
-        tour, claude = window.docks["tour"], window.docks["claude"]
-        assert not tour.icon().isNull() and claude.icon().isNull() and window._marked == "busy"
-        assert tour.tabWidget().toolTip() == "Making a tour. Claude started on a tour."
+        told(kind="running", label="Making a guide", sentence="Claude started on a guide.", panel="guide")
+        guide, claude = window.docks["guide"], window.docks["claude"]
+        assert not guide.icon().isNull() and claude.icon().isNull() and window._marked == "busy"
+        assert guide.tabWidget().toolTip() == "Making a guide. Claude started on a guide."
         # A review that comes to matter more takes the mark to its own tab.
         told(kind="ready", label="Review ready", sentence="Done.", panel="claude")
-        assert tour.icon().isNull() and not claude.icon().isNull()
-        assert tour.tabWidget().toolTip() == "" and claude.tabWidget().toolTip() == "Review ready. Done."
-        # In view, a tour being written says as much itself.
-        window.show_row("PR1", "tour")
-        told(kind="running", label="Making a tour", sentence="Claude started on a tour.", panel="tour")
-        assert tour.icon().isNull() and claude.icon().isNull()
+        assert guide.icon().isNull() and not claude.icon().isNull()
+        assert guide.tabWidget().toolTip() == "" and claude.tabWidget().toolTip() == "Review ready. Done."
+        # In view, a guide being written says as much itself.
+        window.show_row("PR1", "guide")
+        told(kind="running", label="Making a guide", sentence="Claude started on a guide.", panel="guide")
+        assert guide.icon().isNull() and claude.icon().isNull()
     finally:
         window.close()
         window.release()
 
 
 @needs_qt
-def test_an_arrangement_from_before_the_tour_puts_it_with_githubs_tab(qt, tmp_path):
+def test_an_arrangement_from_before_the_guide_puts_it_with_githubs_tab(qt, tmp_path):
     import base64
     import re
 
@@ -6256,13 +6257,46 @@ def test_an_arrangement_from_before_the_tour_puts_it_with_githubs_tab(qt, tmp_pa
         window.show_row("PR2")
         # As a window with four panels wrote it down. ADS reads its record unpacked as well as packed.
         record = bytes(qUncompress(QByteArray.fromBase64(window.arrangement_of("PR1").encode()))).decode()
-        record = re.sub(r'<Widget Name="panel-tour"[^>]*/>', "", record)
-        assert "panel-tour" not in record and "panel-notes" in record
+        record = re.sub(r'<Widget Name="panel-guide"[^>]*/>', "", record)
+        assert "panel-guide" not in record and "panel-notes" in record
         window.arrangements["PR1"] = base64.b64encode(record.encode()).decode()
         window.show_row("PR1")
         qt.processEvents()
-        assert under(window, "github", "details") and together(window, "github", "tour")
-        assert on_show(window) == ALL and tab_order(window)[-1] == "tour" and not window.dock_manager.floatingWidgets()
+        assert under(window, "github", "details") and together(window, "github", "guide")
+        assert on_show(window) == ALL and tab_order(window)[-1] == "guide" and not window.dock_manager.floatingWidgets()
+    finally:
+        window.close()
+        window.release()
+
+
+@needs_qt
+def test_an_arrangement_from_when_the_guide_was_called_a_tour_keeps_it_where_you_put_it(qt, tmp_path):
+    from PySide6.QtCore import QByteArray, qCompress, qUncompress
+
+    window = a_shown_window(qt, tmp_path)
+    try:
+        window.show_row("PR1", "guide")
+        drop(window, "guide", 8, onto="github")                   # under GitHub: a place of its own
+        window.zoom["guide"] = 1.5
+        window.show_row("PR2")
+    finally:
+        window.close()
+        window.release()
+    path = tmp_path / "desktop" / "window.json"
+    kept = json.loads(path.read_text())
+    record = bytes(qUncompress(QByteArray.fromBase64(kept["layouts"]["PR1"]["docking"].encode())))
+    assert b"panel-guide" in record
+    record = QByteArray(record.replace(b"panel-guide", b"panel-tour"))
+    kept["layouts"]["PR1"]["docking"] = bytes(qCompress(record).toBase64()).decode()
+    kept["zoom"]["tour"] = kept["zoom"].pop("guide")
+    path.write_text(json.dumps(kept))
+
+    window = a_shown_window(qt, tmp_path)
+    try:
+        assert window.zoom["guide"] == 1.5
+        window.show_row("PR1")
+        qt.processEvents()
+        assert under(window, "github", "guide") and on_show(window) == ALL and not window.dock_manager.floatingWidgets()
     finally:
         window.close()
         window.release()

@@ -210,7 +210,7 @@
   const BESIDE = "review-docket-github";
   const TERMINAL = "review-docket-claude";
   const NOTES = "review-docket-notes";
-  const TOUR = "review-docket-tour";
+  const GUIDE = "review-docket-guide";
   const besides = {};             // the windows this page has opened in a browser, by name
   // The row on show beside the list, the view of it in front, and every view of it on show: in the
   // desktop window, its panels side by side; in a browser, the one window this page opened for it.
@@ -327,10 +327,10 @@
     else if (openBeside(`/pr/${encodeURIComponent(id)}/notes`, NOTES)) nowShowing(id, "notes");
   }
 
-  // The guided tour of a pull request, or the way to make one, in the same way.
-  function showTour(id) {
-    if (inDesktop) showRow(id, "tour");
-    else if (openBeside(`/pr/${encodeURIComponent(id)}/tour`, TOUR)) nowShowing(id, "tour");
+  // The guide to a pull request, or the way to make one, in the same way.
+  function showGuide(id) {
+    if (inDesktop) showRow(id, "guide");
+    else if (openBeside(`/pr/${encodeURIComponent(id)}/guide`, GUIDE)) nowShowing(id, "guide");
   }
 
   // A pull request's details: their panel in the desktop window, the drawer in a browser.
@@ -395,8 +395,8 @@
       showGitHub(id, link.href, link.dataset.beside === "exact");
     } else if (link.dataset.terminal) {
       showReview(id, link.dataset.terminal, link.href);
-    } else if ("tour" in link.dataset) {
-      showTour(id);
+    } else if ("guide" in link.dataset) {
+      showGuide(id);
     } else if ("notes" in link.dataset) {
       showNotes(id);
     } else if ("claude" in link.dataset) {
@@ -432,13 +432,13 @@
     // that row beside the list, so selecting it would mark a row other than the one on show.
     const menu = event.target.closest?.(".review-menu, .move-menu, .group-menu, .step-menu");
     closeReviewMenus(event.target.closest?.(".review-choices a") ? null : menu);
-    const link = event.target.closest?.("a[data-beside], a[data-terminal], a[data-claude], a[data-tour], a[data-notes], a[data-detail]");
+    const link = event.target.closest?.("a[data-beside], a[data-terminal], a[data-claude], a[data-guide], a[data-notes], a[data-detail]");
     // A modified click keeps its usual meaning: a new tab, a new window, a download.
     if (link && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
       const row = link.closest(".row");
       if (row) setCursor(row, false);       // the review you went to is the one you are on
-      // A link in a pull request's details, or in its tour, belongs to the pull request they describe.
-      if (follow(link, row?.dataset.id || openId || document.getElementById("tour")?.dataset.id)) event.preventDefault();
+      // A link in a pull request's details, or in its guide, belongs to the pull request they describe.
+      if (follow(link, row?.dataset.id || openId || document.getElementById("guide")?.dataset.id)) event.preventDefault();
       return;
     }
     if (panel && !solo && !panel.hidden && !panel.contains(event.target) && !event.target.closest?.(".row, dialog")) closeDetail();
@@ -1387,8 +1387,8 @@
     } else if (event.key === "n" && current) {
       event.preventDefault();      // or the n would be typed into the notes, which take the keyboard as they open
       showNotes(current.dataset.id);
-    } else if (event.key === "t" && current) {
-      showTour(current.dataset.id);
+    } else if (event.key === "u" && current) {
+      showGuide(current.dataset.id);
     } else if (event.key === "e" && current) {
       openInEditor(current.dataset.id);
     } else if (event.key === "p" && current) {
@@ -1401,7 +1401,7 @@
       // Show the row's Claude panel. In the desktop window, with the session it showed you last, or with
       // none to show, the ways to start one or connect a session you have. In a browser, the row's review in
       // its terminal, or with none, the ways to start one.
-      const control = current.querySelector(".claude:not(.claude-start, [data-tour])");
+      const control = current.querySelector(".claude:not(.claude-start, [data-guide])");
       const menu = current.querySelector(".review-menu");
       if (inDesktop) {
         event.preventDefault();

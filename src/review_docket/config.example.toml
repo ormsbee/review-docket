@@ -231,14 +231,14 @@ summarize what you found.
 # /app/.claude/review-docket/pr-{number} in it. Run its tests from there with docker exec.
 # """
 
-[tour]
-# A guided tour of a pull request, made from its Tour tab: a map, an order to read in, and
+[guide]
+# A guide to a pull request, made from its Guide tab: a map, an order to read in, and
 # a step for each part, with why the code is as it is. These are what the tab offers to
-# begin with; you can choose another model and effort for each tour there. Nothing limits
+# begin with; you can choose another model and effort for each guide there. Nothing limits
 # what one costs. The tab shows what it has cost as it is made, with a button to stop it.
 model = "opus"
 effort = "xhigh"
-# Anything you want of every tour, in your own words, added to what Claude is asked.
+# Anything you want of every guide, in your own words, added to what Claude is asked.
 # instructions = "Assume I know Django well. Say more about the JavaScript."
 
 # The first pass reports its exact cost. Turns you take later in the desktop app are

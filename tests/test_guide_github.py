@@ -1,12 +1,12 @@
-"""Where GitHub has the lines a tour shows: for the links to them, and for a review comment on them."""
+"""Where GitHub has the lines a guide shows: for the links to them, and for a review comment on them."""
 
 import pytest
 
-from review_docket import tour
-from review_docket.tour_github import AWAY, CHANGED, OUTSIDE, REVIEW, UNCHANGED, Places, Spot, agreed, find
-from review_docket.tour_since import compare
+from review_docket import guide
+from review_docket.guide_github import AWAY, CHANGED, OUTSIDE, REVIEW, UNCHANGED, Places, Spot, agreed, find
+from review_docket.guide_since import compare
 
-from .tour_case import BIGGER, CACHE, LOOKUP, LOOKUP_AFTER, as_written, git, make_tree, push, rebase, talk, write_tour
+from .guide_case import BIGGER, CACHE, LOOKUP, LOOKUP_AFTER, as_written, git, make_tree, push, rebase, talk, write_guide
 
 REPO, NUMBER = "acme/widgets", 7
 
@@ -22,11 +22,11 @@ def ends(tree):
 
 
 def lines(tree, path, start, end, side="new"):
-    """Some lines as a tour shows them, and the clone's files at that commit."""
+    """Some lines as a guide shows them, and the clone's files at that commit."""
     base, head = ends(tree)
-    checker = tour.Checker(tree, tour.change_between(tree, base, head))
+    checker = guide.Checker(tree, guide.change_between(tree, base, head))
     place = {"path": path, "side": side, "start": start, "end": end}
-    return checker.rows(place, checker.file(path, side)), tour.Files(tree, base, head)
+    return checker.rows(place, checker.file(path, side)), guide.Files(tree, base, head)
 
 
 def spot(tree, path, shown):
@@ -114,49 +114,49 @@ def test_two_commits_have_to_agree_on_the_lines():
 
 @pytest.fixture
 def kept(tree, tmp_path):
-    working = tour.Working(tmp_path / "work")
+    working = guide.Working(tmp_path / "work")
     change = working.prepare(tree, "main", talk())
     outline, steps = as_written(tree)
     steps[1]["places"].append({"path": "libraries/lookup.py", "side": "new", "start": 14, "end": 16, "note": "As before."})
-    write_tour(working.written, outline, steps)
-    return tour.keep(tmp_path / "kept", {"session": "s"}, change, working.read(tree))
+    write_guide(working.written, outline, steps)
+    return guide.keep(tmp_path / "kept", {"session": "s"}, change, working.read(tree))
 
 
 def links(kept, tree, since=None):
     base, head = kept["base"], kept["head"]
-    to = Places(kept, REPO, NUMBER, tour.Files(tree, base, head) if tree else None, since)
+    to = Places(kept, REPO, NUMBER, guide.Files(tree, base, head) if tree else None, since)
     return [to(place) for step in kept["steps"] for place in step["places"]]
 
 
 def test_a_link_goes_to_the_lines_the_diff_shows_or_to_the_file(kept, tree):
     lookup, rest, cache, errors = links(kept, tree)
     assert lookup["href"].endswith("R3-R9") and lookup["says"] == "Show lines 3 to 9 on GitHub" and lookup["on_pr"]
-    assert rest["href"] == tour.changed_on_github(REPO, NUMBER, "libraries/lookup.py") and "not in the part of it that GitHub shows" in rest["says"]
+    assert rest["href"] == guide.changed_on_github(REPO, NUMBER, "libraries/lookup.py") and "not in the part of it that GitHub shows" in rest["says"]
     assert cache["href"].endswith("R9-R17")
-    # GitHub's list of changed files does not have this one, so the link is to the file, at the tour's commit.
+    # GitHub's list of changed files does not have this one, so the link is to the file, at the guide's commit.
     assert errors["href"] == f"https://github.com/{REPO}/blob/{kept['head']}/libraries/errors.py#L1-L2" and not errors["on_pr"]
 
 
-def test_without_a_clone_the_links_are_as_good_as_the_tour_knows(kept):
+def test_without_a_clone_the_links_are_as_good_as_the_guide_knows(kept):
     lookup, rest, cache, errors = links(kept, None)
     assert lookup["href"].endswith("R3-R9") and rest["href"].endswith("R14-R16") and cache["on_pr"] and not errors["on_pr"]
 
 
 def test_a_place_only_part_of_which_the_diff_shows_has_that_part_selected(kept, tree):
     place = {"path": "libraries/lookup.py", "side": "new", "start": 8, "end": 16}
-    link = Places(kept, REPO, NUMBER, tour.Files(tree, kept["base"], kept["head"]))(place)
+    link = Places(kept, REPO, NUMBER, guide.Files(tree, kept["base"], kept["head"]))(place)
     assert link["href"].endswith("R8-R10") and link["says"] == "Show lines 8 to 10 on GitHub"
 
 
 def test_after_new_commits_the_links_go_by_the_numbers_lines_have_now(kept, tree):
     push(tree, {"libraries/cache.py": "# New.\n" + CACHE, "libraries/lookup.py": LOOKUP_AFTER.replace("@remembered\n", "@remembered  # once\n")})
-    since = compare(tree, kept, tour.change_between(tree, *ends(tree)))
+    since = compare(tree, kept, guide.change_between(tree, *ends(tree)))
     lookup, _, cache, _ = links(kept, tree, since)
     assert cache["href"].endswith("R10-R18")
-    assert lookup["href"] == tour.changed_on_github(REPO, NUMBER, "libraries/lookup.py") and "New commits have changed these lines" in lookup["says"]
+    assert lookup["href"] == guide.changed_on_github(REPO, NUMBER, "libraries/lookup.py") and "New commits have changed these lines" in lookup["says"]
 
 
 def test_the_newest_commit_may_leave_every_shown_line_where_it_was(kept, tree):
     push(tree, BIGGER)
-    since = compare(tree, kept, tour.change_between(tree, *ends(tree)))
+    since = compare(tree, kept, guide.change_between(tree, *ends(tree)))
     assert [link["href"][-6:] for link in links(kept, tree, since)][2] == "R9-R17"

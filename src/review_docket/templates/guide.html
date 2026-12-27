@@ -1,0 +1,20 @@
+{% extends "layout.html" %}
+{% block title %}Guide | {{ page.ref }} | Review Docket{% endblock %}
+{% block body_attributes %} class="solo guide-body"{% endblock %}
+{% block scripts %}<script src="/static/vendor/dagre/dagre.min.js?v={{ asset_version }}" defer></script>
+  <script src="/static/guide.js?v={{ asset_version }}" defer></script>{% endblock %}
+{% block body %}
+{# A guide to a pull request: the row's Guide tab in the desktop window. The whole guide is on the page at once, one
+   section for the overview and one for each step, and guide.js shows one at a time. While the guide is being written it asks
+   for the page's contents again and takes in the sections that have changed, so that the one you are reading stays as it
+   is. Everything Claude wrote is text here: see guide.py. #}
+<header class="bar">
+  <a href="/">Back to all pull requests</a>
+</header>
+<p id="notice" class="notice" role="alert" hidden></p>
+<p id="told" class="visually-hidden" role="status"></p>
+<main id="guide" data-id="{{ page.id }}">
+{% include "_guide.html" %}
+<dialog id="whole-file" class="file-dialog" aria-labelledby="whole-file-title"></dialog>
+</main>
+{% endblock %}

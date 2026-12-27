@@ -80,11 +80,11 @@ def test_the_app_adds_at_the_end_and_leaves_what_is_there_as_it_is(config):
     def add(said):
         return add_to_notes(config, REPO, 7, sensitive=False, said=said)
 
-    assert add("> From the tour") and read_notes(config, REPO, 7, sensitive=False).text == "> From the tour\n"
+    assert add("> From the guide") and read_notes(config, REPO, 7, sensitive=False).text == "> From the guide\n"
     path = read_notes(config, REPO, 7, sensitive=False).path
     path.write_text("Mine, with no line break")
-    assert add("> From the tour") and path.read_text() == "Mine, with no line break\n\n> From the tour\n"
-    assert not add("> From the tour") and path.read_text().count("From the tour") == 1        # they have it already
+    assert add("> From the guide") and path.read_text() == "Mine, with no line break\n\n> From the guide\n"
+    assert not add("> From the guide") and path.read_text().count("From the guide") == 1        # they have it already
     assert joined("a\n", "b") == "a\n\nb\n" and joined("a\n\n\n", "b") == "a\n\n\nb\n"
     path.write_text("x" * 999_990)
     with pytest.raises(ValueError, match="too long to add to"):

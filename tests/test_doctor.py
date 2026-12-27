@@ -245,12 +245,12 @@ def test_an_old_claude_code_on_linux_cannot_hand_sessions_to_the_desktop_app(env
     assert "Desktop hand-off" not in by_topic(diagnose(machine=a_machine(env, run=old, platform="darwin")))
 
 
-def test_a_claude_code_that_cannot_be_held_to_reading_makes_no_tours(env, configure, tmp_path):
+def test_a_claude_code_that_cannot_be_held_to_reading_makes_no_guides(env, configure, tmp_path):
     configure(f'[sessions]\nnotes_dir = "{tmp_path}"\n')
-    assert "Tours" not in by_topic(diagnose(machine=a_machine(env)))
+    assert "Guides" not in by_topic(diagnose(machine=a_machine(env)))
     found = by_topic(diagnose(machine=a_machine(env, run=runner(knows="  --strict-mcp-config  --tools"))))
-    assert found["Tours"].status == WARN and found["Tours"].fix == "claude update"
-    assert "with --restricted and --safe-mode, and Claude Code 2.1.346 does not know them" in found["Tours"].said
+    assert found["Guides"].status == WARN and found["Guides"].fix == "claude update"
+    assert "with --restricted and --safe-mode, and Claude Code 2.1.346 does not know them" in found["Guides"].said
 
 
 def test_claude_code_is_asked_its_version_as_the_app_would_start_it(env, configure):

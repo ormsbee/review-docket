@@ -22,32 +22,32 @@ figures, which are in `usage.py`.
   --system-prompt ... --model haiku --output-format stream-json --verbose
   --no-session-persistence --tools ""`, with a one-word prompt on standard input. Checked
   against 2.1.351.
-- **Make a tour**: `claude -p --session-id <uuid> --name ... --model ... --effort ...
+- **Make a guide**: `claude -p --session-id <uuid> --name ... --model ... --effort ...
   --permission-mode dontAsk --restricted --safe-mode --strict-mcp-config --settings
   '{"permissions": {"additionalDirectories": ["<checkout>"]}}' --tools Read,Grep,Glob,Write
-  --allowedTools Read Grep Glob "Edit(tour/**)"` runs in a folder made for it under
-  `data_dir/tours/`. Checked against 2.1.358: it can read that folder and the checkout, and
-  nothing else, and write only under `tour/`. A correction is the same command with
+  --allowedTools Read Grep Glob "Edit(guide/**)"` runs in a folder made for it under
+  `data_dir/guides/`. Checked against 2.1.358: it can read that folder and the checkout, and
+  nothing else, and write only under `guide/`. A correction is the same command with
   `--resume <uuid>` in place of the ID and name. The `total_cost_usd` of a resumed run
   includes the runs before it.
-- **Answer a question about a tour**: the same command with `--resume <uuid>`, less `Write` and
+- **Answer a question about a guide**: the same command with `--resume <uuid>`, less `Write` and
   what allows it, and the question on standard input. The answer is the run's `result`. What it
   cost is worked out from the session's transcript, since the run gives only the whole session's.
   The app keeps the question in its logs until it is answered, so an answer that is on its way
   when the app stops is taken in when it starts again.
-- **Update a tour**: the same command as a correction, with a prompt of its own and the model and
-  effort you chose. What Claude reads is in `material/update-1/` in the tour's folder, and what it
-  writes in `tour/update-1/`, with the next number each time, so what it wrote before is left
+- **Update a guide**: the same command as a correction, with a prompt of its own and the model and
+  effort you chose. What Claude reads is in `material/update-1/` in the guide's folder, and what it
+  writes in `guide/update-1/`, with the next number each time, so what it wrote before is left
   alone. The app takes the update in only once all of it is there and has been checked. To say
   which steps changed, it fetches the pull request's newest commit and its base branch into refs
   of its own, `refs/review-docket/newest/<number>/`, and no checkout moves. It keeps the commit the
-  tour is of under `refs/review-docket/tour/<number>`, since after a force push nothing else might.
+  guide covers under `refs/review-docket/guide/<number>`, since after a force push nothing else might.
 - **Post the review**: when a first pass ends, the app reads the file it wrote and posts it
   through GitHub's GraphQL API, signed in as the GitHub command-line tool is:
   `addPullRequestReview` with no `event`, which is what leaves a review pending, and then
-  `addPullRequestReviewThread` for each comment (`pending.py`). A comment you write in a tour goes
+  `addPullRequestReviewThread` for each comment (`pending.py`). A comment you write in a guide goes
   the same way, and takes nothing of Claude. If you have no pending review, it is in the request
-  that begins one, at the commit its lines were found at (`tour_github.py`).
+  that begins one, at the commit its lines were found at (`guide_github.py`).
 - **Carry on in a terminal**: `claude --resume <uuid> --model ... --effort ...
   --permission-mode ...`, with the same `--settings`, runs on a pseudo-terminal held by a
   small process of its own (`holder.py`), started detached for each session so that the

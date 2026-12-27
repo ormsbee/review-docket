@@ -1,7 +1,7 @@
 """Put a drafted review on GitHub as a pending review: one that only you can see until you submit it.
 
 Claude writes the review to a file, and this module reads that file and posts it. It also puts a comment of
-your own there, one you wrote in a tour of the pull request (see tour_github.py): in the pending review you
+your own there, one you wrote in a guide to the pull request (see guide_github.py): in the pending review you
 have, whoever began it, with nothing else in it touched, or in a new one.
 
 The session that wrote it is given no way to post anything itself. It reads code

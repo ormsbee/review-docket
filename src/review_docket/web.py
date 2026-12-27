@@ -32,8 +32,8 @@ from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import claude, db, finished, pending, queries, synclog, tour_github, tour_since
-from . import tour as tours
+from . import claude, db, finished, guide_github, guide_since, pending, queries, synclog
+from . import guide as guides
 from .ai import PassStats, ReadingPass
 from .checkout import CheckoutError
 from .config import EFFORTS, Config
@@ -41,7 +41,7 @@ from .github import GitHubClient, GitHubError, find_token
 from .history import Recorder, build_history, listed_ids, note_reading, seen_url, spent_today
 from .mentions import build_mentions, count_new
 from .notes import NotesChanged, add_to_notes, read_notes, write_notes
-from .sessions import BLANK, TOUR, Looked, PullRequest, SessionError, SessionManager, describe, editor_name
+from .sessions import BLANK, GUIDE, Looked, PullRequest, SessionError, SessionManager, describe, editor_name
 from .state import StateStore
 from .status import FINISHED, LANE_TITLES, LANES
 from .sync import Syncer, SyncStats
@@ -72,8 +72,8 @@ SESSION_ID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 # there looks through: the latest that many, which on most machines is all of them.
 SHOWN = 20
 SEARCHED = 2000
-TOUR_MARK = re.compile(r"[0-9a-f]{20}")      # what names a step of a tour, or an item of one, by what it says: see tour.py
-TOUR_QUESTION = re.compile(r"[0-9a-f]{12}")  # and what names a question you asked about one
+GUIDE_MARK = re.compile(r"[0-9a-f]{20}")      # what names a step of a guide, or an item of one, by what it says: see guide.py
+GUIDE_QUESTION = re.compile(r"[0-9a-f]{12}")  # and what names a question you asked about one
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
         "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
@@ -859,9 +859,9 @@ def create_app(
             "times": short, "said": said, "review": review, "github": safe_url(data.row["url"]) or "",
             # Why it is on your list, when you only watch it: the strip shows binoculars, as the row does.
             "watching": view.watching,
-            # A session that makes a tour is the Tour tab's to mark.
+            # A session that makes a guide is the Guide tab's to mark.
             "claude": {"kind": session.kind, "label": session.label, "sentence": session.sentence,
-                       "panel": "tour" if session.tour else "claude"} if session else None,
+                       "panel": "guide" if session.guide else "claude"} if session else None,
             "editor": editor_name(config.sessions.editor),
             "checkout": _folder(str(tree)) if (tree := checkout_of(pr_id)) else None,
         })
@@ -989,80 +989,80 @@ def create_app(
             "where": None if notes is None else _folder(str(notes.path)),
         })
 
-    # ------------------------------------------------------- the tour
+    # ------------------------------------------------------- the guide
 
-    def tour_page_data(request: Request, pr_id: str) -> dict | None:
-        """What a pull request's Tour tab shows: a tour being made, the one kept, or the way to make one. None for a
+    def guide_page_data(request: Request, pr_id: str) -> dict | None:
+        """What a pull request's Guide tab shows: a guide being made, the one kept, or the way to make one. None for a
         pull request not on your list."""
         row = on_list(pr_id, "repo, number, title, is_sensitive, additions, deletions, changed_files, head_sha")
         if row is None:
             return None
         sensitive = bool(row["is_sensitive"])
-        page = {"id": pr_id, "ref": f"{row['repo']}#{row['number']}", "title": row["title"] or "", "hidden": False, "version": tour_version(pr_id)}
+        page = {"id": pr_id, "ref": f"{row['repo']}#{row['number']}", "title": row["title"] or "", "hidden": False, "version": guide_version(pr_id)}
         if sensitive and not wants_sensitive(request):
             return {**page, "ref": "A sensitive pull request", "title": "", "hidden": True}
         now = clock() if clock else datetime.now(timezone.utc)
-        made = sessions.tours_of(pr_id)
+        made = sessions.guides_of(pr_id)
         latest = made[0] if made else None
         making = latest if latest is not None and latest.is_active else None
-        folder = tours.tour_folder(config, row["repo"], row["number"], sensitive=sensitive)
-        # A tour being made is the only one there is, from before it has anything to show. One being brought up to date is
+        folder = guides.guide_folder(config, row["repo"], row["number"], sensitive=sensitive)
+        # A guide being made is the only one there is, from before it has anything to show. One being brought up to date is
         # there to go on with as it was, until that is done.
         updating = next((session for session in made if session.updating), None)
-        kept = sessions.tour_so_far(making) if making is not None and updating is None else tours.kept_tour(folder)
+        kept = sessions.guide_so_far(making) if making is not None and updating is None else guides.kept_guide(folder)
         shown, files, about, since = None, None, None, None
         finished = finished_refusal(pr_id, "") is not None
         if kept is not None:
-            files = sessions.tour_files(kept, row["repo"], row["number"])
+            files = sessions.guide_files(kept, row["repo"], row["number"])
             try:
                 if making is None or updating is not None:
                     about = {
                         "ago": short_age(str(kept.get("made_at") or ""), now) if kept.get("made_at") else "",
                         "how": f"{kept.get('model')} at {kept.get('effort')} effort", "cost": kept.get("cost"),
-                        "updated": _tour_update(kept, now), "newer": bool(row["head_sha"]) and row["head_sha"] != str(kept["head"]),
+                        "updated": _guide_update(kept, now), "newer": bool(row["head_sha"]) and row["head_sha"] != str(kept["head"]),
                     }
                     if about["newer"] and not finished and (pull := tracked_pull(pr_id)) is not None:
                         since = sessions.new_commits(pull, kept, row["head_sha"])
                         if since is not None and since.known and since.since is None:
-                            about["newer"], since = False, None     # the tour knows more than the last sync did
-                places = tour_github.Places(kept, row["repo"], row["number"], files, since.since if since is not None else None)
-                shown = tours.shown(kept, tours.marks(folder, kept["session"]), repo=row["repo"], number=row["number"], files=files, to=places)
+                            about["newer"], since = False, None     # the guide knows more than the last sync did
+                places = guide_github.Places(kept, row["repo"], row["number"], files, since.since if since is not None else None)
+                shown = guides.shown(kept, guides.marks(folder, kept["session"]), repo=row["repo"], number=row["number"], files=files, to=places)
             except (KeyError, TypeError, ValueError):
                 kept, about, since = None, None, None        # not as this app wrote it: as good as none
         talks, why_not, later = [], "", None
         if shown is not None:
             answering = sessions.answering(shown["session"])
-            asked = [sessions.taken_apart(shown["session"], each) for each in tours.asked(folder, shown["session"])]
+            asked = [sessions.taken_apart(shown["session"], each) for each in guides.asked(folder, shown["session"])]
             if answering is not None:                # in the place it had, if you are asking it again
                 asked = [answering if each.get("id") == answering["id"] else each for each in asked]
                 asked += [] if answering in asked else [answering]
-            talks = tours.talks(kept, asked, repo=row["repo"], number=row["number"], marked=tours.marks(folder, shown["session"]))
-            # While the tour is being brought up to date, you can write a question, and ask it once that is done.
+            talks = guides.talks(kept, asked, repo=row["repo"], number=row["number"], marked=guides.marks(folder, shown["session"]))
+            # While the guide is being brought up to date, you can write a question, and ask it once that is done.
             why_not = "" if updating is not None else sessions.why_not_ask(shown["session"])
             later = None if why_not or updating is not None else sessions.asking_later(shown["session"])
         # One that did not get to its end says why, whether there is any of it to show or not.
         ended = latest if latest is not None and making is None and latest.state in ("failed", "stopped") else None
         view = describe(making or ended, now) if making or ended else None
         options = launch_options(config)
-        models = tuple(dict.fromkeys((config.tour.model, *options.models)))
+        models = tuple(dict.fromkeys((config.guide.model, *options.models)))
         return {
-            **page, "tour": shown,
-            "news": tour_news(kept, since, row, models) if since is not None and shown is not None else None,
+            **page, "guide": shown,
+            "news": guide_news(kept, since, row, models) if since is not None and shown is not None else None,
             "updating": updating is not None, "cost_so_far": sessions.cost_so_far(making) if making else None,
             "not_updated": next((session.error for session in made if session.not_updated and shown and session.id == shown["session"]), ""),
             "about": about, "talks": talks, "why_not_ask": why_not, "later": later, "whole": files is not None,
             "asked": asked_version(folder, shown["session"]) if shown else "", "answering": bool(shown) and sessions.answering(shown["session"]) is not None,
             "making": view if making else None, "ended": view if ended else None,
             "finished": finished, "can_comment": row["state"] == "OPEN" and not finished, "enabled": options.enabled, "models": models, "efforts": EFFORTS,
-            "model": config.tour.model, "effort": config.tour.effort, "costs": _tour_costs(sessions, models),
+            "model": config.guide.model, "effort": config.guide.effort, "costs": _guide_costs(sessions, models),
             "lines": (row["additions"] or 0) + (row["deletions"] or 0), "files": row["changed_files"] or 0,
         }
 
-    def tour_news(kept: dict, looked: Looked, row, models: tuple[str, ...]) -> dict:
-        """What the Tour tab says of commits newer than the tour, and what it takes to bring the tour up to date with them."""
+    def guide_news(kept: dict, looked: Looked, row, models: tuple[str, ...]) -> dict:
+        """What the Guide tab says of commits newer than the guide, and what it takes to bring the guide up to date with them."""
         if not looked.known or looked.since is None:
             return {"known": False, "error": looked.error}
-        found = tour_since.for_page(looked.since, repo=row["repo"], number=row["number"])
+        found = guide_since.for_page(looked.since, repo=row["repo"], number=row["number"])
         session = sessions.store.get(kept["session"])
         model, effort = sessions.goes_on_with(session, kept) if session is not None else ("", "")
         choices = tuple(dict.fromkeys(filter(None, (model, *models))))
@@ -1072,38 +1072,38 @@ def create_app(
             "reading": sessions.reading_again(kept["session"], choices) if found["for_claude"] else {},
         }
 
-    def tour_version(pr_id: str) -> str:
-        """Changes whenever the Tour tab has something else to show."""
-        made = sessions.tours_of(pr_id)
+    def guide_version(pr_id: str) -> str:
+        """Changes whenever the Guide tab has something else to show."""
+        made = sessions.guides_of(pr_id)
         latest = made[0] if made else None
         looked = sessions.looked_stamp(pr_id)
         if latest is None:
             return "none" + looked
-        # A tour that was brought up to date is by the same session as before, in the same state.
+        # A guide that was brought up to date is by the same session as before, in the same state.
         return ".".join((
-            latest.id[:8], latest.state, "s" if latest.stop_requested_at else "", sessions.tour_stamp(latest) if latest.is_active else "",
+            latest.id[:8], latest.state, "s" if latest.stop_requested_at else "", sessions.guide_stamp(latest) if latest.is_active else "",
             "f" if latest.not_updated else "", (latest.head_sha or "")[:7], looked,
         ))
 
     def asked_version(folder: Path, session: str) -> str:
-        """Changes whenever there is a question or an answer more, or less, in a tour."""
-        return f"{tours.asked_stamp(folder)}.{(sessions.answering(session) or {}).get('id', '')}"
+        """Changes whenever there is a question or an answer more, or less, in a guide."""
+        return f"{guides.asked_stamp(folder)}.{(sessions.answering(session) or {}).get('id', '')}"
 
-    @app.get("/pr/{pr_id}/tour", response_class=HTMLResponse)
-    def tour_page(request: Request, pr_id: str):
-        """A pull request's Tour tab: a guided tour of it (see tour.py), or the way to make one.
+    @app.get("/pr/{pr_id}/guide", response_class=HTMLResponse)
+    def guide_page(request: Request, pr_id: str):
+        """A pull request's Guide tab: a guide to it (see guide.py), or the way to make one.
 
-        `partial` is what the page asks for again as a tour is written, to take in what is new.
+        `partial` is what the page asks for again as a guide is written, to take in what is new.
         """
-        data = tour_page_data(request, pr_id)
+        data = guide_page_data(request, pr_id)
         if data is None:
             return PlainTextResponse("That pull request is not tracked, or has closed.", status_code=404)
-        template = "_tour.html" if request.query_params.get("partial") == "1" else "tour.html"
+        template = "_guide.html" if request.query_params.get("partial") == "1" else "guide.html"
         return templates.TemplateResponse(request, template, {"page": data})
 
-    @app.get("/pr/{pr_id}/tour/file", response_class=HTMLResponse)
-    def tour_file(request: Request, pr_id: str):
-        """The whole file that an item of a tour shows lines of, with those lines and the pull request's changes marked.
+    @app.get("/pr/{pr_id}/guide/file", response_class=HTMLResponse)
+    def guide_file(request: Request, pr_id: str):
+        """The whole file that an item of a guide shows lines of, with those lines and the pull request's changes marked.
 
         The page names the item, by its mark, and never the file.
         """
@@ -1112,139 +1112,139 @@ def create_app(
         if row is None or (sensitive and not wants_sensitive(request)):
             return PlainTextResponse("That pull request is not tracked, or has closed.", status_code=404)
         session, item = request.query_params.get("session") or "", request.query_params.get("item") or ""
-        making = next((made for made in sessions.tours_of(pr_id) if made.id == session and made.is_active), None)
-        kept = (sessions.tour_so_far(making) if making else None) or tours.kept_tour(
-            tours.tour_folder(config, row["repo"], row["number"], sensitive=sensitive)
+        making = next((made for made in sessions.guides_of(pr_id) if made.id == session and made.is_active), None)
+        kept = (sessions.guide_so_far(making) if making else None) or guides.kept_guide(
+            guides.guide_folder(config, row["repo"], row["number"], sensitive=sensitive)
         )
-        if kept is None or kept["session"] != session or not TOUR_MARK.fullmatch(item):
-            return PlainTextResponse("Those lines are not in this tour. Reload to see it as it is.", status_code=404)
-        gone = "The commit this tour was made at is no longer on this machine, so the whole file cannot be shown here."
-        files = sessions.tour_files(kept, row["repo"], row["number"])
+        if kept is None or kept["session"] != session or not GUIDE_MARK.fullmatch(item):
+            return PlainTextResponse("Those lines are not in this guide. Reload to see it as it is.", status_code=404)
+        gone = "The commit this guide was made at is no longer on this machine, so the whole file cannot be shown here."
+        files = sessions.guide_files(kept, row["repo"], row["number"])
         if files is None:
             return PlainTextResponse(gone, status_code=410)
         try:
-            found = tours.whole_file(kept, item, files, repo=row["repo"])
+            found = guides.whole_file(kept, item, files, repo=row["repo"])
         except ValueError as error:
             return PlainTextResponse(str(error), status_code=413)
         except CheckoutError:
             found = None
         if found is None:
             return PlainTextResponse(gone, status_code=410)
-        return templates.TemplateResponse(request, "_tour_file.html", {"file": found})
+        return templates.TemplateResponse(request, "_guide_file.html", {"file": found})
 
-    @app.get("/pr/{pr_id}/tour/status")
-    def tour_status(request: Request, pr_id: str):
-        """Whether the Tour tab has something new to show, and what a tour being made has come to so far.
+    @app.get("/pr/{pr_id}/guide/status")
+    def guide_status(request: Request, pr_id: str):
+        """Whether the Guide tab has something new to show, and what a guide being made has come to so far.
 
-        With `session`, the one that made the tour on show, it also says where that tour's questions stand. The page says
+        With `session`, the one that made the guide on show, it also says where that guide's questions stand. The page says
         with `looking` that you have the keyboard in it: an answer that comes while you do is not news on the list.
         """
         row = on_list(pr_id, "repo, number, is_sensitive")
         if row is None:
             return JSONResponse({"tracked": False}, status_code=404)
-        made = sessions.tours_of(pr_id)
+        made = sessions.guides_of(pr_id)
         making = made[0] if made and made[0].is_active else None
         cost = sessions.cost_so_far(making) if making else None
-        answer = {"version": tour_version(pr_id), "making": making is not None, "cost": cost}
+        answer = {"version": guide_version(pr_id), "making": making is not None, "cost": cost}
         session = request.query_params.get("session") or ""
         if SESSION_ID.fullmatch(session):
             if request.query_params.get("looking") == "1" and any(each.id == session for each in made):
-                sessions.looking_at_tour(session)
+                sessions.looking_at_guide(session)
             sensitive = bool(row["is_sensitive"])
-            answer["asked"] = asked_version(tours.tour_folder(config, row["repo"], row["number"], sensitive=sensitive), session)
+            answer["asked"] = asked_version(guides.guide_folder(config, row["repo"], row["number"], sensitive=sensitive), session)
             # What Claude reads names the pull request's files, so it is masked like the rest.
             answer["doing"] = sessions.answer_so_far(session) if not sensitive or wants_sensitive(request) else ""
         return JSONResponse(answer)
 
-    @app.post("/pr/{pr_id}/tour")
-    async def make_tour(request: Request, pr_id: str):
-        """Have Claude make a tour of a pull request, with the model and effort chosen for it."""
+    @app.post("/pr/{pr_id}/guide")
+    async def make_guide(request: Request, pr_id: str):
+        """Have Claude make a guide to a pull request, with the model and effort chosen for it."""
         form = await _form(request)
-        refused = finished_refusal(pr_id, "It has finished, so no tour of it can be made here.")
+        refused = finished_refusal(pr_id, "It has finished, so no guide to it can be made here.")
         if refused is not None:
             return refused
         pull = tracked_pull(pr_id)
         if pull is None:
             return PlainTextResponse("That pull request is not tracked.", status_code=404)
         try:
-            started = sessions.start_tour(pull, model=form.get("model") or None, effort=form.get("effort") or None)
+            started = sessions.start_guide(pull, model=form.get("model") or None, effort=form.get("effort") or None)
         except SessionError as error:
             return PlainTextResponse(str(error), status_code=409)
-        await run_in_threadpool(recorder.record_quietly)      # a tour counts as a review begun
+        await run_in_threadpool(recorder.record_quietly)      # a guide counts as a review begun
         return JSONResponse({"session": started.id}) if _wants_json(request) else _done(request)
 
-    @app.post("/pr/{pr_id}/tour/update")
-    async def update_tour(request: Request, pr_id: str):
-        """Bring a pull request's tour up to date with its new commits, with the model and effort chosen for it.
+    @app.post("/pr/{pr_id}/guide/update")
+    async def update_guide(request: Request, pr_id: str):
+        """Bring a pull request's guide up to date with its new commits, with the model and effort chosen for it.
 
         With `alone`, the page said that it takes nothing of Claude. As with a question, the answer is 423 while a terminal
-        has the tour's session, and `end` ends the terminal first.
+        has the guide's session, and `end` ends the terminal first.
         """
         form = await _form(request)
-        refused = finished_refusal(pr_id, "It has finished, so its tour cannot be brought up to date here.")
+        refused = finished_refusal(pr_id, "It has finished, so its guide cannot be brought up to date here.")
         if refused is not None:
             return refused
-        found, pull = await tour_asked_of(form, pr_id), tracked_pull(pr_id)
+        found, pull = await guide_asked_of(form, pr_id), tracked_pull(pr_id)
         if isinstance(found, Response):
             return found
         if pull is None:
             return PlainTextResponse("That pull request is not tracked.", status_code=404)
         folder, session, alone = found[0], found[1]["session"], form.get("alone") == "1"
         update = functools.partial(
-            sessions.update_tour, pull, session, folder, model=form.get("model") or None, effort=form.get("effort") or None, alone=alone,
+            sessions.update_guide, pull, session, folder, model=form.get("model") or None, effort=form.get("effort") or None, alone=alone,
         )
         # What the app does by itself takes nothing of the session, so a terminal can have it meanwhile.
-        return await with_the_tours_session(request, form, session, update, "The tour could not be updated", shared=alone)
+        return await with_the_guides_session(request, form, session, update, "The guide could not be updated", shared=alone)
 
-    @app.post("/pr/{pr_id}/tour/marks")
-    async def mark_tour(request: Request, pr_id: str):
-        """Note one thing you did with a tour: that you are done with an item of a step, or with the whole step, or not
+    @app.post("/pr/{pr_id}/guide/marks")
+    async def mark_guide(request: Request, pr_id: str):
+        """Note one thing you did with a guide: that you are done with an item of a step, or with the whole step, or not
         after all; an item closed, or opened again; the questions for the author shown, or put away; or, with `at`, the step
-        you went to, or "start" for the start page."""
+        you went to, or "overview"."""
         form = await _form(request)
         row = pr_identity(pr_id)
         if row is None:
             return PlainTextResponse("That pull request is not tracked, or has closed.", status_code=404)
         session, step, item = form.get("session") or "", form.get("step") or None, form.get("item") or None
-        if any(mark is not None and not TOUR_MARK.fullmatch(mark) for mark in (step, item)):
-            return PlainTextResponse("That is not a tour.", status_code=404)
-        found = await run_in_threadpool(tour_on_show, row, pr_id, session)
+        if any(mark is not None and not GUIDE_MARK.fullmatch(mark) for mark in (step, item)):
+            return PlainTextResponse("That is not a guide.", status_code=404)
+        found = await run_in_threadpool(guide_on_show, row, pr_id, session)
         if isinstance(found, Response):
             return found
         folder, kept = found
         if at := form.get("at"):
-            if at != "start" and at not in {about["mark"] for about in kept["outline"]["steps"]}:
-                return PlainTextResponse("That is not in this tour. Reload to see it as it is.", status_code=404)
-            await run_in_threadpool(tours.keep_place, folder, session, "" if at == "start" else at)
+            if at != "overview" and at not in {about["mark"] for about in kept["outline"]["steps"]}:
+                return PlainTextResponse("That is not in this guide. Reload to see it as it is.", status_code=404)
+            await run_in_threadpool(guides.keep_place, folder, session, "" if at == "overview" else at)
             return _done(request)
         said = {part: {"1": True, "0": False}.get(form.get(part) or "") for part in ("done", "closed", "opened", "questions")}
-        items = tours.items_of(kept, step) if step else []
+        items = guides.items_of(kept, step) if step else []
         if said["done"] is not None and item is not None and item not in items:
-            return PlainTextResponse("That is not in this tour. Reload to see it as it is.", status_code=404)
-        await run_in_threadpool(functools.partial(tours.set_marks, folder, session, step=step, items=items, item=item, **said))
+            return PlainTextResponse("That is not in this guide. Reload to see it as it is.", status_code=404)
+        await run_in_threadpool(functools.partial(guides.set_marks, folder, session, step=step, items=items, item=item, **said))
         return _done(request)
 
-    def tour_on_show(row, pr_id: str, session: str) -> tuple[Path, dict] | Response:
-        """The tour a page has on show, by the session that made it, finished or as far as it is written, and the folder it is
+    def guide_on_show(row, pr_id: str, session: str) -> tuple[Path, dict] | Response:
+        """The guide a page has on show, by the session that made it, finished or as far as it is written, and the folder it is
         kept in. Or what to answer instead."""
         if not SESSION_ID.fullmatch(session):
-            return PlainTextResponse("That is not a tour.", status_code=404)
-        folder = tours.tour_folder(config, row["repo"], row["number"], sensitive=bool(row["is_sensitive"]))
-        kept = tours.kept_tour(folder)
+            return PlainTextResponse("That is not a guide.", status_code=404)
+        folder = guides.guide_folder(config, row["repo"], row["number"], sensitive=bool(row["is_sensitive"]))
+        kept = guides.kept_guide(folder)
         if session != (kept or {}).get("session"):
-            making = next((made for made in sessions.tours_of(pr_id) if made.id == session and made.is_active), None)
-            kept = sessions.tour_so_far(making) if making is not None else None
+            making = next((made for made in sessions.guides_of(pr_id) if made.id == session and made.is_active), None)
+            kept = sessions.guide_so_far(making) if making is not None else None
             if kept is None:
-                return PlainTextResponse("There is a newer tour of this pull request. Reload to see it.", status_code=409)
+                return PlainTextResponse("There is a newer guide to this pull request. Reload to see it.", status_code=409)
         return folder, kept
 
-    @app.post("/pr/{pr_id}/tour/note")
-    async def note_from_tour(request: Request, pr_id: str):
-        """Put something a tour says at the end of your notes on the pull request, with where it is from: one of Claude's
+    @app.post("/pr/{pr_id}/guide/note")
+    async def note_from_guide(request: Request, pr_id: str):
+        """Put something a guide says at the end of your notes on the pull request, with where it is from: one of Claude's
         questions with its answer, a question for the author, or one of yours with its answer.
 
-        The page names it by its mark. The words come from the tour, never from the page. A pull request that has finished
-        takes notes, and so does one whose tour's session is gone.
+        The page names it by its mark. The words come from the guide, never from the page. A pull request that has finished
+        takes notes, and so does one whose guide's session is gone.
         """
         form = await _form(request)
         row = pr_identity(pr_id)
@@ -1252,17 +1252,17 @@ def create_app(
             return PlainTextResponse("That pull request is not tracked, or has closed.", status_code=404)
 
         def add() -> Response:
-            found = tour_on_show(row, pr_id, form.get("session") or "")
+            found = guide_on_show(row, pr_id, form.get("session") or "")
             if isinstance(found, Response):
                 return found
             folder, kept = found
-            entries = [sessions.taken_apart(kept["session"], each) for each in tours.asked(folder, kept["session"])]
+            entries = [sessions.taken_apart(kept["session"], each) for each in guides.asked(folder, kept["session"])]
             try:
-                said = tours.for_notes(kept, entries, **{part: form.get(part) or "" for part in ("step", "why", "ask", "question")})
+                said = guides.for_notes(kept, entries, **{part: form.get(part) or "" for part in ("step", "why", "ask", "question")})
             except (KeyError, TypeError, ValueError):
                 said = None                       # not as this app wrote it
             if said is None:
-                return PlainTextResponse("That is not in this tour. Reload to see it as it is.", status_code=404)
+                return PlainTextResponse("That is not in this guide. Reload to see it as it is.", status_code=404)
             try:
                 added = add_to_notes(config, row["repo"], row["number"], sensitive=bool(row["is_sensitive"]), said=said)
             except (OSError, ValueError) as error:
@@ -1272,33 +1272,33 @@ def create_app(
         return await run_in_threadpool(add)
 
     def commented_on(request: Request, pr_id: str, asked, client) -> dict | Response:
-        """Where a review comment on some lines of a tour would go, with the pull request as GitHub has it now: the lines, by
+        """Where a review comment on some lines of a guide would go, with the pull request as GitHub has it now: the lines, by
         the marks its page gives them, and what the page says of it. Or what to answer instead."""
         row = on_list(pr_id, "repo, number, is_sensitive, base_ref")
         if row is None or (row["is_sensitive"] and not wants_sensitive(request)):
             return PlainTextResponse("That pull request is not tracked, or has closed.", status_code=404)
         if row["state"] != "OPEN":
             return PlainTextResponse("It has finished, so no review comment is added to it from here.", status_code=409)
-        found = tour_on_show(row, pr_id, asked.get("session") or "")
+        found = guide_on_show(row, pr_id, asked.get("session") or "")
         if isinstance(found, Response):
             return found
         _, kept = found
         try:
-            about = tours.asked_about(
+            about = guides.asked_about(
                 kept, asked.get("step") or "", asked.get("item") or "", int(asked.get("first") or 0), int(asked.get("last") or 0),
             )
         except (KeyError, TypeError, ValueError):
             about = None
         if about is None or not about["rows"]:
-            return PlainTextResponse("Those lines are not in this tour. Reload to see it as it is.", status_code=404)
+            return PlainTextResponse("Those lines are not in this guide. Reload to see it as it is.", status_code=404)
         now = pending.standing(client, pr_id)
         spot = sessions.comment_spot(kept, row["repo"], row["number"], row["base_ref"] or "", about, now)
-        files = sessions.tour_files(kept, row["repo"], row["number"])
+        files = sessions.guide_files(kept, row["repo"], row["number"])
         return {"row": row, "now": now, "spot": spot, "page": _comment_page(kept, row["repo"], about, spot, files, begun=bool(now.review))}
 
-    @app.get("/pr/{pr_id}/tour/comment")
+    @app.get("/pr/{pr_id}/guide/comment")
     def where_a_comment_goes(request: Request, pr_id: str):
-        """Say where a review comment on some lines of a tour would go, before it is written. It asks GitHub how the pull
+        """Say where a review comment on some lines of a guide would go, before it is written. It asks GitHub how the pull
         request stands, and sends it nothing of yours."""
         try:
             with connect_github() as client:
@@ -1307,9 +1307,9 @@ def create_app(
             return PlainTextResponse(f"GitHub could not be asked where this can go. {error}", status_code=502)
         return found if isinstance(found, Response) else JSONResponse(found["page"])
 
-    @app.post("/pr/{pr_id}/tour/comment")
-    async def comment_from_tour(request: Request, pr_id: str):
-        """Put a review comment you have written on some lines of a tour in your pending review on GitHub, beginning one if you
+    @app.post("/pr/{pr_id}/guide/comment")
+    async def comment_from_guide(request: Request, pr_id: str):
+        """Put a review comment you have written on some lines of a guide in your pending review on GitHub, beginning one if you
         have none. Nothing here submits a review: see pending.py.
 
         It goes where the page said it would, or nowhere. `seal` names what the page said. If that is not so any more, because
@@ -1346,48 +1346,48 @@ def create_app(
         except GitHubError as error:
             return PlainTextResponse(f"GitHub did not take the comment: {str(error).rstrip('.')}.", status_code=502)
 
-    async def tour_asked_of(form: dict, pr_id: str) -> tuple[Path, dict] | Response:
-        """The tour that a request about its questions is for, and the folder it is kept in, or what to answer instead."""
+    async def guide_asked_of(form: dict, pr_id: str) -> tuple[Path, dict] | Response:
+        """The guide that a request about its questions is for, and the folder it is kept in, or what to answer instead."""
         row = pr_identity(pr_id)
         if row is None:
             return PlainTextResponse("That pull request is not tracked, or has closed.", status_code=404)
-        folder = tours.tour_folder(config, row["repo"], row["number"], sensitive=bool(row["is_sensitive"]))
-        kept = await run_in_threadpool(tours.kept_tour, folder)
+        folder = guides.guide_folder(config, row["repo"], row["number"], sensitive=bool(row["is_sensitive"]))
+        kept = await run_in_threadpool(guides.kept_guide, folder)
         if kept is None or kept["session"] != form.get("session"):
-            return PlainTextResponse("There is a newer tour of this pull request. Reload to see it.", status_code=409)
+            return PlainTextResponse("There is a newer guide to this pull request. Reload to see it.", status_code=409)
         return folder, kept
 
-    @app.post("/pr/{pr_id}/tour/ask")
-    async def ask_about_tour(request: Request, pr_id: str):
-        """Put a question about a tour to the session that made it: about a step, about some lines of an item of one, or
-        after a question that the tour itself answers.
+    @app.post("/pr/{pr_id}/guide/ask")
+    async def ask_about_guide(request: Request, pr_id: str):
+        """Put a question about a guide to the session that made it: about a step, about some lines of an item of one, or
+        after a question that the guide itself answers.
 
         That session can be in one place at a time. While a terminal has it, the answer is 423, and why; with `end`, the
         terminal is ended first.
         """
         form = await _form(request)
-        found = await tour_asked_of(form, pr_id)
+        found = await guide_asked_of(form, pr_id)
         if isinstance(found, Response):
             return found
         folder, kept = found
         try:
-            about = tours.asked_about(
+            about = guides.asked_about(
                 kept, form.get("step") or "", form.get("item") or None, int(form.get("first") or 0), int(form.get("last") or 0), why=form.get("why") or None,
             )
         except (KeyError, TypeError, ValueError):
             about = None
         again = form.get("again") or ""
-        if about is None or (again and not TOUR_QUESTION.fullmatch(again)):
-            return PlainTextResponse("Those lines are not in this tour. Reload to see it as it is.", status_code=404)
-        question = tours.as_asked(form.get("question") or "")
+        if about is None or (again and not GUIDE_QUESTION.fullmatch(again)):
+            return PlainTextResponse("Those lines are not in this guide. Reload to see it as it is.", status_code=404)
+        question = guides.as_asked(form.get("question") or "")
         if not question:
             return PlainTextResponse("Write a question first.", status_code=422)
         session = kept["session"]
         ask = functools.partial(sessions.ask, session, folder, about, question, again=again)
-        return await with_the_tours_session(request, form, session, ask, "The question could not be sent")
+        return await with_the_guides_session(request, form, session, ask, "The question could not be sent")
 
-    async def with_the_tours_session(request: Request, form: dict, session: str, do, failed: str, *, shared: bool = False) -> Response:
-        """Do something that goes on with the session that made a tour, once no terminal has it: see ask_about_tour. `shared`
+    async def with_the_guides_session(request: Request, form: dict, session: str, do, failed: str, *, shared: bool = False) -> Response:
+        """Do something that goes on with the session that made a guide, once no terminal has it: see ask_about_guide. `shared`
         is for what a terminal can have the session during."""
         def alone() -> bool:
             if shared:
@@ -1407,37 +1407,37 @@ def create_app(
             made = sessions.store.get(session)
             busy = made is not None and made.later_state == "working"
             return PlainTextResponse(
-                "The session that made this tour is open in its terminal, and can only be in one place at a time. "
+                "The session that made this guide is open in its terminal, and can only be in one place at a time. "
                 + ("Claude is at work there: ending it now cuts that short." if busy else "It is kept, and you can open it there again later."),
                 status_code=423,
             )
         return _done(request)
 
-    @app.post("/pr/{pr_id}/tour/ask/stop")
+    @app.post("/pr/{pr_id}/guide/ask/stop")
     async def stop_answer(request: Request, pr_id: str):
-        """Stop Claude answering a question about a tour."""
-        found = await tour_asked_of(form := await _form(request), pr_id)
+        """Stop Claude answering a question about a guide."""
+        found = await guide_asked_of(form := await _form(request), pr_id)
         if isinstance(found, Response):
             return found
         await run_in_threadpool(sessions.stop_answer, form["session"])
         return _done(request)
 
-    @app.post("/pr/{pr_id}/tour/ask/remove")
+    @app.post("/pr/{pr_id}/guide/ask/remove")
     async def remove_question(request: Request, pr_id: str):
-        """Take a question and its answer out of a tour."""
-        found = await tour_asked_of(form := await _form(request), pr_id)
+        """Take a question and its answer out of a guide."""
+        found = await guide_asked_of(form := await _form(request), pr_id)
         if isinstance(found, Response):
             return found
-        await run_in_threadpool(tours.drop_asked, found[0], form["session"], form.get("question") or "")
+        await run_in_threadpool(guides.drop_asked, found[0], form["session"], form.get("question") or "")
         return _done(request)
 
     @app.post("/session/{session_id}/seen")
     def seen_session(request: Request, session_id: str):
-        """Note that you have looked at a tour, so that its row stops saying it is ready. Only a tour: any other session
+        """Note that you have looked at a guide, so that its row stops saying it is ready. Only a guide: any other session
         is looked at in its terminal, which says so itself."""
         def seen(session_id: str) -> None:
             session = sessions.store.get(session_id)
-            if session is not None and session.profile == TOUR:
+            if session is not None and session.profile == GUIDE:
                 sessions.note_seen(session_id)
 
         return session_action(request, session_id, seen)
@@ -2223,16 +2223,16 @@ def _is_same_origin(websocket: WebSocket) -> bool:
     return origin is not None and urlparse(origin).netloc == websocket.headers.get("host", "")
 
 
-# Why a review comment goes on a file and not on the lines it is about: see tour_github.py.
+# Why a review comment goes on a file and not on the lines it is about: see guide_github.py.
 ON_THE_FILE = {
-    tour_github.OUTSIDE: "GitHub takes comments only on lines that the pull request's diff shows, and it does not show these.",
-    tour_github.CHANGED: "New commits have changed these lines.",
-    tour_github.REVIEW: "You began your pending review at another commit, where these lines have other numbers, and GitHub does not say which it goes by.",
-    tour_github.AWAY: "This computer does not have the commits it takes to say where these lines are in the diff now.",
+    guide_github.OUTSIDE: "GitHub takes comments only on lines that the pull request's diff shows, and it does not show these.",
+    guide_github.CHANGED: "New commits have changed these lines.",
+    guide_github.REVIEW: "You began your pending review at another commit, where these lines have other numbers, and GitHub does not say which it goes by.",
+    guide_github.AWAY: "This computer does not have the commits it takes to say where these lines are in the diff now.",
 }
 
 
-def _comment_page(kept: dict, repo: str, about: dict, spot: tour_github.Spot, files: tours.Files | None, *, begun: bool) -> dict:
+def _comment_page(kept: dict, repo: str, about: dict, spot: guide_github.Spot, files: guides.Files | None, *, begun: bool) -> dict:
     """Where a review comment would go, for the box it is written in: what that says, a link to the lines where it cannot
     go on them, and a seal, which is another if any of it is."""
     review = "in the pending review you have begun" if begun else "in a new pending review"
@@ -2251,13 +2251,13 @@ def _comment_page(kept: dict, repo: str, about: dict, spot: tour_github.Spot, fi
         lines = [row[2] for row in about["rows"] if row[2] is not None]
         old = [] if lines else [row[1] for row in about["rows"]]
         path = files.before(about["path"]) if old and files is not None else about["path"]
-        link = tours.file_on_github(repo, str(kept["base"] if old else kept["head"]), path, (lines or old)[0], (lines or old)[-1])
+        link = guides.file_on_github(repo, str(kept["base"] if old else kept["head"]), path, (lines or old)[0], (lines or old)[-1])
     seal = hashlib.sha256(json.dumps([begun, link, *dataclasses.astuple(spot)]).encode()).hexdigest()[:20]
     return {"can": bool(spot.path), "says": says, "link": link, "seal": seal}
 
 
-def _tour_update(kept: dict, now: datetime) -> dict | None:
-    """How a tour was last brought up to date with new commits, for the foot of its start page and the top of it."""
+def _guide_update(kept: dict, now: datetime) -> dict | None:
+    """How a guide was last brought up to date with new commits, for the foot of its overview and the top of it."""
     update = kept.get("update")
     if not isinstance(update, dict):
         return None
@@ -2267,17 +2267,17 @@ def _tour_update(kept: dict, now: datetime) -> dict | None:
     }
 
 
-def _tour_costs(sessions: SessionManager, models: tuple[str, ...]) -> dict[str, str]:
-    """What earlier tours came to, in words, by the model and effort they were made with, for those there are any of."""
+def _guide_costs(sessions: SessionManager, models: tuple[str, ...]) -> dict[str, str]:
+    """What earlier guides came to, in words, by the model and effort they were made with, for those there are any of."""
     said = {}
     for model in models:
         for effort in EFFORTS:
-            costs = sessions.tour_costs(model, effort)
+            costs = sessions.guide_costs(model, effort)
             if len(costs) == 1:
-                said[f"{model} {effort}"] = f"Your last tour with these cost ${costs[0]:.2f}."
+                said[f"{model} {effort}"] = f"Your last guide with these cost ${costs[0]:.2f}."
             elif costs:
                 least, most = f"${min(costs):.2f}", f"${max(costs):.2f}"
-                said[f"{model} {effort}"] = f"Your last {len(costs)} tours with these cost {least if least == most else f'{least} to {most}'} each."
+                said[f"{model} {effort}"] = f"Your last {len(costs)} guides with these cost {least if least == most else f'{least} to {most}'} each."
     return said
 
 

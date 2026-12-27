@@ -1,0 +1,363 @@
+{% from "_parts.html" import icon %}
+{% set guide = page.guide %}
+{% set making = page.making %}
+{% set news = page.news if page.news and page.news.known else none %}
+
+{# Where an explanation comes from. Claude's own reasoning is dotted, as a reading of Claude's is on a row. #}
+{% macro sources(found) -%}
+{% if found %}<p class="guide-sources"><span>From</span> {% for source in found %}{% if source.href %}<a href="{{ source.href }}" target="_blank" rel="noopener"{% if source.on_pr %} data-beside="exact"{% endif %}>{{ source.words }}</a>{% else %}<span{% if source.ours %} class="is-ours" title="Nobody wrote this down: Claude worked it out"{% endif %}>{{ source.words }}</span>{% endif %} {% endfor %}</p>{% endif %}
+{%- endmacro %}
+
+{# What opens and closes an item of a step, or a question in one, which is a fold. Closed, an item is this and the line
+   that says what it is, and a question is this alone. #}
+{% macro closer(item, name, does="data-close-item") -%}
+<button type="button" class="guide-closer" {{ does }} aria-expanded="{{ 'true' if item.open else 'false' }}"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="guide-name">{{ name }}</span></button>
+{%- endmacro %}
+
+{# What you can do with something the guide says: put it in your notes, or begin a review comment with the question in it.
+   guide.js does both. #}
+{% macro take(what, mark, starts) -%}
+<button type="button" class="guide-item-act" data-to-notes="{{ what }}" data-mark="{{ mark }}" title="Put this at the end of your notes on the pull request, with where it is from">{{ icon("note") }}Add to notes</button>
+{%- if page.can_comment and starts %}<button type="button" class="guide-item-act" data-comment data-starts="{{ starts }}" title="Draft a review comment that begins with this question. It goes in your pending review on GitHub, which only you can see until you submit it.">{{ icon("comment") }}Comment</button>{% endif %}
+{%- endmacro %}
+
+{# A question Claude answered as it made the guide. It is closed until you open it, unlike one you asked. What you ask after
+   it goes under its answer: guide.js puts it there, and counts it beside the question. #}
+{% macro why(item, step) -%}
+<div class="guide-why guide-fold" data-fold="{{ item.mark }}" data-begins-closed{% if not item.open %} data-closed{% endif %}>
+  {% set name %}<span>{{ item.question }}</span><span class="guide-more" data-follow-ups></span>{% endset %}
+  <h3>{{ closer(item, name, "data-open-fold") }}</h3>
+  <div class="guide-folded">{% for part in item.answer %}<p>{{ part }}</p>{% endfor %}{{ sources(item.sources) }}
+    <p class="guide-after">{{ take("why", item.mark, item.comment) }}</p>
+    <div data-following></div>
+    {% if not page.why_not_ask %}{{ question_box("Ask a follow-up", step=step.mark, hint="Ask a follow-up", why=item.mark) }}{% endif %}
+  </div>
+</div>
+{%- endmacro %}
+
+{# To the lines among the pull request's changed files, or, where they are not there, to the file itself. #}
+{% macro on_github(place) -%}
+<a class="button guide-item-act" href="{{ place.href }}" target="_blank" rel="noopener"{% if place.on_pr %} data-beside="exact"{% endif %} title="{{ place.says }}">{{ icon("external") }}GitHub</a>
+{%- endmacro %}
+
+{# A few boxes from left to right, the last colored by how it turns out. #}
+{% macro drawing(found) -%}
+<div class="guide-diagram">{% if found.title %}<h2>{{ found.title }}</h2>{% endif %}
+  {% for row in found.rows %}<div class="guide-flow">{% if row.label %}<p>{{ row.label }}</p>{% endif %}
+    <ol class="plain">{% for box in row.boxes %}<li{% if loop.last and row.end %} class="is-{{ row.end }}"{% endif %}><span>{{ box }}</span></li>{% endfor %}</ol></div>{% endfor %}
+</div>
+{%- endmacro %}
+
+{# Where you write a question for Claude: about a step, about lines of it (guide.js says which), or on from an answer. #}
+{% macro question_box(label, name="Ask", step="", talk=None, quick=False, cancel=False, hint="", why="") -%}
+<form class="guide-question" data-guide-question data-step="{{ step }}"{% if why %} data-why="{{ why }}"{% endif %}{% if talk %} data-item="{{ talk.item }}" data-first="{{ talk.first }}" data-last="{{ talk.last }}"{% endif %}>
+  <label><span{% if hint %} class="visually-hidden"{% endif %} data-about>{{ label }}</span>
+    <textarea name="question" rows="1" maxlength="4000" placeholder="{{ hint or 'Your question' }}"></textarea></label>
+  <span class="guide-question-acts"><button type="submit"{% if not hint %} class="primary"{% endif %}>{{ name }}</button>{% if cancel %}<button type="button" class="quiet" data-cancel-question>Cancel</button>{% endif %}</span>
+  {% if quick %}<p class="guide-quick">{% for asked in ("Why is it done this way?", "What would break without it?", "Draw this") %}<button type="button" data-quick="{{ asked }}">{{ asked }}</button>{% endfor %}{% if page.can_comment %}<button type="button" class="guide-item-act" data-comment-instead title="Draft a review comment on these lines instead. It goes in your pending review on GitHub, which only you can see until you submit it.">{{ icon("comment") }}Comment</button>{% endif %}</p>{% endif %}
+  <p class="guide-refused" role="alert" hidden></p>
+  <p class="fine guide-later" hidden></p>
+</form>
+{%- endmacro %}
+
+{# Where you write a review comment on lines of a step. It says where on GitHub that goes before it can be sent. #}
+{% macro comment_box() -%}
+<form class="guide-comment" data-guide-comment>
+  <label><span data-about>Review comment</span>
+    <textarea name="body" rows="3" maxlength="60000"></textarea></label>
+  <p class="fine" data-where role="status"></p>
+  <p class="guide-refused" role="alert" hidden></p>
+  <p class="guide-question-acts"><button type="submit" class="primary" disabled>Add to pending review</button><button type="button" class="quiet" data-cancel-question>Cancel</button></p>
+</form>
+{%- endmacro %}
+
+{# One question of yours, and its answer. #}
+{% macro exchange(turn, talk) -%}
+<div class="guide-exchange" data-question="{{ turn.id }}"{% if turn.waiting %} data-waiting{% endif %} data-asked-of="{{ talk.about }}" data-in="{{ talk.path }}">
+  <b>You</b><p class="guide-said" data-said>{{ turn.question }}</p>
+  <b class="is-claude">Claude</b>
+  <div class="guide-said">
+    {% if turn.waiting %}
+    <p class="guide-waiting"><span class="guide-pulse" aria-hidden="true"></span><span data-doing>Reading…</span><button type="button" class="quiet" data-stop-answer>Stop</button></p>
+    {% elif turn.error %}
+    <p class="session-error">{{ turn.error }}</p>
+    <p class="guide-after">{% if not talk.apart %}<button type="button" data-ask-again>Ask again</button>{% endif %}<button type="button" class="quiet" data-remove-question>Remove</button></p>
+    {% else %}
+    {% for part in turn.answer %}<p>{{ part }}</p>{% endfor %}
+    {% if turn.diagram %}{{ drawing(turn.diagram) }}{% endif %}
+    {{ sources(turn.sources) }}
+    <p class="guide-after fine">{% if turn.took %}{{ turn.took }}{% if turn.cost %}, about {{ "under $0.01" if turn.cost < 0.01 else "$%.2f" | format(turn.cost) }}{% endif %}{% endif %}{% if turn.before %}<span>Asked before the guide was updated</span>{% endif %}{{ take("question", turn.id, "" if talk.apart else turn.question) }}<button type="button" class="quiet" data-remove-question title="Take this question and its answer out of the guide. The session you asked it in keeps both.">Remove</button></p>
+    {% endif %}
+  </div>
+</div>
+{%- endmacro %}
+
+{# What you asked in one place, and what Claude answered. guide.js puts it there. #}
+{% macro conversation(talk) -%}
+{% if talk.apart %}
+{# About what an update took out of the guide. It stays in its step, or on the overview if that has gone, too. #}
+{% set was = ("“" ~ talk.title ~ "”, " if talk.title) ~ "a step this guide no longer has" if not talk.n else "“" ~ talk.after ~ "”, which is no longer here" if talk.after else talk.about ~ ", as it was" %}
+<section class="guide-talk guide-fold" data-fold="{{ talk.key }}" data-begins-closed{% if not talk.open %} data-closed{% endif %} data-talk="{{ talk.key }}" data-n="{{ talk.n }}" data-step="{{ talk.step }}" aria-label="What you asked about {{ was }}">
+  {% set name %}<span class="guide-when-open">{{ "After" if talk.n and talk.after else "About" }} {{ was }}</span><span class="guide-first"><b>You</b> {{ talk.turns[0].question }}</span>{% if talk.turns | length > 1 %}<span class="guide-more">and {{ talk.turns | length - 1 }} more</span>{% endif %}{% endset %}
+  <h3>{{ closer(talk, name, "data-open-fold") }}</h3>
+  <div class="guide-folded">
+  {% if talk.rows %}<div class="guide-code guide-were" tabindex="0"><table><tbody>{% for row in talk.rows %}<tr data-row{% if row.kind == "+" %} class="is-new"{% elif row.kind == "-" %} class="is-old"{% endif %}><td>{{ row.line }}</td><td>{{ row.kind }}</td><td>{{ row.code }}</td></tr>
+  {% endfor %}</tbody></table></div>{% endif %}
+  {% for turn in talk.turns %}{{ exchange(turn, talk) }}{% endfor %}
+  {% if talk.n %}<p class="fine">New commits changed this. To go on from here, ask about the step or its lines as they are now.</p>{% endif %}
+  </div>
+</section>
+{% elif talk.why %}
+<section class="guide-talk is-after" data-talk="{{ talk.key }}" data-n="{{ talk.n }}" data-step="{{ talk.step }}" data-why="{{ talk.why }}" aria-label="What you asked after this">
+  {% for turn in talk.turns %}{{ exchange(turn, talk) }}{% endfor %}
+</section>
+{% else %}
+<section class="guide-talk guide-fold" data-fold="{{ talk.key }}"{% if not talk.open %} data-closed{% endif %} data-talk="{{ talk.key }}" data-n="{{ talk.n }}" data-step="{{ talk.step }}" data-item="{{ talk.item }}" data-last="{{ talk.last }}" data-first="{{ talk.first }}" aria-label="What you asked about {{ talk.words or 'this step' }}">
+  {% set name %}<span class="guide-when-open">{{ "About " ~ talk.words if talk.words else "What you asked about this step" }}</span><span class="guide-first"><b>You</b> {{ talk.turns[0].question }}</span>{% if talk.turns | length > 1 %}<span class="guide-more">and {{ talk.turns | length - 1 }} more</span>{% endif %}{% endset %}
+  <h3>{{ closer(talk, name, "data-open-fold") }}</h3>
+  <div class="guide-folded">
+  {% for turn in talk.turns %}{{ exchange(turn, talk) }}{% endfor %}
+  {% if not page.why_not_ask %}{{ question_box("Reply", name="Reply", step=talk.step, talk=talk, hint="Reply") }}{% endif %}
+  </div>
+</section>
+{% endif %}
+{%- endmacro %}
+
+{# Put away until you ask for them, with the switch over the guide. #}
+{% macro ask(item) -%}
+<div class="guide-ask guide-fold" data-ask data-fold="{{ item.mark }}"{% if not item.open %} data-closed{% endif %}>
+  {% set name %}Worth asking the author<span class="guide-first">{{ item.parts[0] }}</span>{% endset %}
+  <h3>{{ closer(item, name, "data-open-fold") }}</h3>
+  <div class="guide-folded">{% for part in item.parts %}<p>{{ part }}</p>{% endfor %}
+    <p class="guide-after">{{ take("ask", item.mark, item.comment) }}</p></div>
+</div>
+{%- endmacro %}
+
+{# The model and effort to make a guide with, and what earlier ones cost. Nothing limits what this one will. #}
+{% macro make_form(label, dialog=False) -%}
+<form method="post" action="/pr/{{ page.id }}/guide" class="start guide-make" data-guide-make data-costs="{{ page.costs | tojson | forceescape }}">
+  <div class="start-pair">
+    <label>Model
+      <select name="model">{% for model in page.models %}<option value="{{ model }}"{% if model == page.model %} selected{% endif %}>{{ model }}</option>{% endfor %}</select>
+    </label>
+    <label>Effort
+      <select name="effort">{% for effort in page.efforts %}<option value="{{ effort }}"{% if effort == page.effort %} selected{% endif %}>{{ effort }}</option>{% endfor %}</select>
+    </label>
+  </div>
+  <p class="fine" data-cost-of hidden></p>
+  <div class="start-acts">{% if dialog %}<button type="button" class="quiet" data-cancel-dialog>Cancel</button>{% endif %}<button type="submit" class="primary">{{ label }}</button></div>
+</form>
+{%- endmacro %}
+
+{# Bring the guide up to date. The app does it alone where it can, and says that it will. #}
+{% macro update_form(dialog) -%}
+<form method="post" action="/pr/{{ page.id }}/guide/update" class="start guide-make" data-guide-update{% if dialog %} data-reading="{{ news.reading | tojson | forceescape }}"{% endif %}>
+  <input type="hidden" name="session" value="{{ guide.session }}">
+  {% if dialog %}
+  <div class="start-pair">
+    <label>Model
+      <select name="model">{% for model in news.models %}<option value="{{ model }}"{% if model == news.model %} selected{% endif %}>{{ model }}</option>{% endfor %}</select>
+    </label>
+    <label>Effort
+      <select name="effort">{% for effort in page.efforts %}<option value="{{ effort }}"{% if effort == news.effort %} selected{% endif %}>{{ effort }}</option>{% endfor %}</select>
+    </label>
+  </div>
+  <p class="fine" data-reading-again hidden></p>
+  {% else %}<input type="hidden" name="alone" value="1">{% endif %}
+  <p class="guide-refused" role="alert" hidden></p>
+  <div class="start-acts">{% if dialog %}<button type="button" class="quiet" data-cancel-dialog>Cancel</button>{% endif %}<button type="submit" class="primary">Update the guide</button></div>
+</form>
+{%- endmacro %}
+
+{# Where new commits changed lines, each a link to them on GitHub. #}
+{% macro at_lines(found, most=8) -%}
+{% for item in found[:most] %}{% if item.href %}<a href="{{ item.href }}" title="{{ item.title }}" target="_blank" rel="noopener" data-beside="exact">{{ item.words }}</a>{% else %}<span title="{{ item.title }}">{{ item.words }}</span>{% endif %}{{ ", " if not loop.last }}{% endfor %}{% if found | length > most %}, and {{ found | length - most }} more {{ "place" if found | length == most + 1 else "places" }}{% endif %}
+{%- endmacro %}
+
+{# What new commits did to a step, for its row in the order. "Updated" and "New" are for one you are not done with yet. #}
+{% macro step_news(step) -%}
+{% if news and step.n in news.steps %} <span class="tag guide-hard">Changed since</span>{% elif step.fresh %} <span class="tag guide-hard guide-fresh">{{ step.fresh }}</span>{% endif %}
+{%- endmacro %}
+
+{# How a step stands, as the classes that say so wherever it has its number. #}
+{% macro standing(step) -%}
+{% if step.done %} is-done{% endif %}{% if not step.ready %} is-coming{% endif %}{% if news and step.n in news.steps %} is-changed{% elif step.fresh %} is-fresh{% if step.news %} is-unseen{% endif %}{% endif %}
+{%- endmacro %}
+
+{% macro progress(words) -%}
+<div class="guide-progress" role="status">
+  <span class="guide-pulse" aria-hidden="true"></span>
+  <p>{{ words }} <span class="fine" data-cost>{% if page.cost_so_far %}Cost so far: {{ page.cost_so_far }}.{% endif %}</span></p>
+  <a class="button" href="/session/{{ making.id }}/terminal?pr={{ page.id | urlencode }}" target="_blank" rel="noopener" data-terminal="{{ making.id }}">Watch in the Claude tab</a>
+  {% if making.can_stop %}<form method="post" action="/session/{{ making.id }}/stop" data-guide-stop><button type="submit" title="{{ 'Stop updating the guide. It stays as it was.' if page.updating else 'Stop making the guide. What is written of it so far is kept.' }}">Stop</button></form>{% endif %}
+</div>
+{%- endmacro %}
+
+<div class="guide" data-version="{{ page.version }}"{% if making %} data-making{% endif %}{% if guide %} data-session="{{ guide.session }}" data-asked="{{ page.asked }}" data-commit="{{ guide.commit }}" data-at="{{ guide.at }}"{% if guide.updated_from %} data-updated-from="{{ guide.updated_from }}"{% endif %}{% if page.can_comment %} data-can-comment data-ref="{{ page.ref }}"{% endif %}{% if guide.questions %} data-questions{% endif %}{% if not page.why_not_ask %} data-can-ask{% endif %}{% if page.later %} data-later="{{ page.later[0] }}" data-later-cost="{{ page.later[1] }}"{% endif %}{% if page.answering %} data-answering{% endif %}{% if page.updating %} data-updating{% endif %}{% if page.news and not page.news.known and not page.news.error %} data-looking{% endif %}{% endif %}>
+{% if page.hidden %}
+  <div class="page"><p>A guide to a sensitive pull request is hidden while sensitive pull requests are masked.</p></div>
+{% elif not guide %}
+  <div class="page guide-none">
+    <header class="detail-head"><p class="ref">{{ page.ref }}</p><h1>{{ page.title }}</h1></header>
+    {% if making %}
+    {{ progress("Claude is reading the pull request." if making.kind == "running" else "Getting the pull request's code and conversation ready.") }}
+    <p class="fine">The order to read in comes first, usually after a few minutes, and then the steps, one by one. You can start on them as they come.</p>
+    {% elif page.finished %}
+    <p>There is no guide to this pull request. It has finished, so none can be made here.</p>
+    {% else %}
+    {% if page.ended %}<p class="session-error">{{ page.ended.sentence }}{% if page.ended.error %} {{ page.ended.error }}{% endif %}</p>{% endif %}
+    <p>No guide to this pull request yet. It changes {{ "{:,}".format(page.lines) }} line{{ "" if page.lines == 1 else "s" }} in {{ page.files }} file{{ "" if page.files == 1 else "s" }}.</p>
+    <section aria-labelledby="make-heading">
+      <h2 id="make-heading">Make a guide</h2>
+      {% if page.enabled %}
+      <p>Claude reads the code, the commits, and all that was said. Then it writes a map of the change, an order to read it in, and a step for each part, with why the code is as it is. It changes nothing, and posts nothing to GitHub. Making one counts as starting a review.</p>
+      {{ make_form("Make a guide") }}
+      {% else %}
+      <p class="fine">To make guides, set <code>notes_dir</code> under <code>[sessions]</code> in config.toml.</p>
+      {% endif %}
+    </section>
+    {% endif %}
+  </div>
+{% else %}
+  {# Which pull request this is, for when the list beside it is put away, and which step you are at, by its number and its
+     name, on a button that opens the list of them all. Under them, how much of each you are done with. guide.js says what the
+     button says of the step, and keeps the marks. In a narrow panel the pull request is its repository and number alone. #}
+  {% set owner, name = page.ref.split("/", 1) %}
+  {% set repo, number = name.rsplit("#", 1) %}
+  <nav class="guide-bar" aria-label="Guide">
+    <span class="guide-turn"><button type="button" data-turn="-1" aria-label="Previous step" aria-keyshortcuts="ArrowLeft" title="Previous step (←)">{{ icon("earlier") }}</button><button type="button" data-turn="1" aria-label="Next step" aria-keyshortcuts="ArrowRight" title="Next step (→)">{{ icon("later") }}</button></span>
+    <details class="step-menu">
+      <summary data-pr="{{ page.ref }}" title="{{ page.ref }}{% if page.title %}: {{ page.title }}{% endif %}"><span class="guide-n"><span data-here-n></span></span>{{ icon("map") }}<span class="guide-here"><span class="guide-pr" hidden><span class="guide-repo"><span class="guide-wide">{{ owner }}/</span>{{ repo }}</span><span>#{{ number }}</span>{% if page.title %}<span class="guide-title guide-wide">· {{ page.title }}</span>{% endif %}</span><span class="guide-at">Overview</span></span><span class="guide-of"></span>{{ icon("caret") }}</summary>
+      <div class="step-choices" role="group" aria-label="Go to">
+        <button type="button" class="step-choice" data-go="0" data-title="Overview">{{ icon("map") }}<span class="step-what">Overview</span><span class="fine" data-done-count>{{ guide.done }} of {{ guide.steps | length }} done</span></button>
+        {% for step in guide.steps %}
+        <button type="button" class="step-choice{{ standing(step) }}" data-go="{{ step.n }}" data-title="{{ step.plain }}"><span class="guide-n"><span>{{ step.n }}</span></span><span class="step-what">{{ step.title }}<span class="step-about">{% if step.tag %}<span>{{ step.tag }}</span>{% endif %}{% if not step.ready %}<span>{{ "Not written yet" if making and making.id == guide.session else "Not written" }}</span>{% endif %}<span data-part hidden></span>{% if news and step.n in news.steps %}<span class="step-news">Changed by new commits</span>{% elif step.fresh %}<span class="step-news guide-fresh">{{ "Updated for new commits" if step.fresh == "Updated" else step.fresh }}</span>{% endif %}{% if step.asks %}<span>{{ step.asks }} question{{ "" if step.asks == 1 else "s" }} to ask</span>{% endif %}</span></span></button>
+        {% endfor %}
+      </div>
+    </details>
+    <button type="button" class="guide-news" data-news hidden></button>
+    <button type="button" class="guide-questions" data-questions-switch aria-pressed="{{ 'true' if guide.questions else 'false' }}" title="Show the questions Claude thinks are worth asking the author, each under the lines it is about">Questions<span class="guide-wide"> to ask</span> <span class="count" data-ask-count>{{ guide.asks }}</span></button>
+    <span class="guide-strip" aria-hidden="true">{% for step in guide.steps %}<span class="{{ standing(step) | trim }}" data-strip="{{ step.n }}"></span>{% endfor %}</span>
+  </nav>
+  {% if page.updating %}{{ progress("Claude is updating the guide for the new commits. You can go on with this one until it is done." if making.kind == "running" else "Getting the new commits ready. You can go on with the guide as it is.") }}
+  {% elif making %}{{ progress("Claude is writing the guide. You can start reading now." if guide.steps[0].ready else "Claude is writing the guide.") }}{% endif %}
+
+  <section class="guide-page" id="overview" data-step="0" data-asks="{{ guide.asks }}">
+    <header><p class="ref">Guide to {{ page.ref }}</p><h1 tabindex="-1">{{ page.title }}</h1></header>
+    {% if page.not_updated and not page.updating %}<p class="guide-note">The guide could not be updated, and is as it was. {{ page.not_updated }}</p>{% endif %}
+    {% if news %}
+    <section class="guide-newer" aria-label="New commits">
+      <p><b>{% if news.rewritten %}The pull request was force-pushed after this guide was {{ "updated" if page.about.updated else "made" }}.{% else %}{{ news.commits }} new commit{{ "" if news.commits == 1 else "s" }} since this guide was {{ "updated" if page.about.updated else "made" }}.{% endif %}</b>
+      {% if news.steps %}{% if news.rewritten %}Code has changed{% else %}{{ "It changes" if news.commits == 1 else "They change" }} code{% endif %} in {% for n in news.steps %}{% if not loop.first %}{{ " and " if loop.last and loop.length == 2 else ", and " if loop.last else ", " }}{% endif %}<button type="button" class="guide-to" data-go="{{ n }}">{{ "step " if loop.first and news.steps | length == 1 else "steps " if loop.first }}{{ n }}</button>{% endfor %}.{% elif news.for_claude %}No code in its steps has changed.{% else %}No code in its steps has changed: at most, lines have other numbers. The app can update it without Claude, and that costs nothing.{% endif %}</p>
+      {% if news.elsewhere %}<p>{{ "{:,}".format(news.elsewhere_count) }} new changed line{{ " is" if news.elsewhere_count == 1 else "s are" }} in no step: {{ at_lines(news.elsewhere) }}.</p>{% endif %}
+      {% if not page.updating and page.enabled and news.why_not %}<p class="fine">{{ news.why_not }}</p>{% endif %}
+      <div class="guide-newer-acts">
+        {% if not page.updating and not making and page.enabled and not news.why_not %}{% if news.for_claude %}<button type="button" class="primary" data-update-guide>Update the guide…</button>{% else %}{{ update_form(False) }}{% endif %}{% endif %}
+        {% if news.compare %}<a class="button" href="{{ news.compare }}" target="_blank" rel="noopener"{% if not news.rewritten %} data-beside="exact"{% endif %}>{{ icon("external") }}See what changed on GitHub</a>{% endif %}
+      </div>
+    </section>
+    {% elif page.about and page.about.newer %}<p class="guide-note">The pull request has newer commits than this guide, which covers {{ guide.head }}.{% if page.news and page.news.error %} What they change could not be worked out. {{ page.news.error }}{% elif page.news %} Looking at what they change…{% endif %}</p>{% endif %}
+    {% if page.about and page.about.updated and guide.changed %}<p class="guide-latest"><b>Updated {% if page.about.updated.ago == "0m" %}just now{% else %}{{ page.about.updated.ago }} ago{% endif %} for new commits.</b> {{ guide.changed }}</p>{% endif %}
+    {% if page.ended and page.ended.id == guide.session %}<p class="guide-note">{{ page.ended.sentence }} This is as far as it got.{% if page.ended.error %} {{ page.ended.error }}{% endif %}</p>{% endif %}
+    <section class="guide-prose"><h2>What it does</h2>{% for part in guide.summary %}<p>{{ part }}</p>{% endfor %}</section>
+    {% if guide.map %}
+    <section><h2>How the parts fit</h2>
+      {# Drawn by guide.js, which puts this list of the same arrows out of sight. #}
+      <div class="guide-map" data-map="{{ guide.map | tojson | forceescape }}"></div>
+      <ul class="guide-arrows">{% for edge in guide.map.edges %}<li>{% for node in guide.map.nodes if node.id == edge.from %}{{ node.label }}{% endfor %} → {% for node in guide.map.nodes if node.id == edge.to %}{{ node.label }}{% endfor %}{% if edge.label %}: {{ edge.label }}{% endif %}</li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+    <section><h2>Read in this order <span class="fine" data-done-count>{{ guide.done }} of {{ guide.steps | length }} done</span></h2>
+      {% if guide.order_why %}<p class="guide-because">{{ guide.order_why }}</p>{% endif %}
+      <ol class="plain guide-order">
+        {% for step in guide.steps %}
+        <li><button type="button" data-go="{{ step.n }}" class="guide-row{% if step.done %} is-done{% endif %}{% if step.news %} is-unseen{% endif %}">
+          <span class="guide-n" data-n="{{ step.n }}"><span>{{ step.n }}</span></span>
+          <span class="guide-what"><b>{{ step.title }}</b>{% if step.tag %} <span class="tag{% if step.tag == 'Hardest part' %} guide-hard{% endif %}">{{ step.tag }}</span>{% endif %}{% if not step.ready %} <span class="tag">{{ "Not written yet" if making and making.id == guide.session else "Not written" }}</span>{% endif %}{{ step_news(step) }} <span class="tag guide-part" data-part hidden></span><span class="guide-why-here">{{ step.why_here }}</span></span>
+          <span class="guide-size" title="{{ step.all_files }}">{{ step.files }}<br>{{ step.size }}</span>
+        </button></li>
+        {% endfor %}
+      </ol>
+      <p class="fine">{% if guide.left_out or guide.missed %}{{ "{:,}".format(guide.total - guide.left_out - guide.missed_count) }} of the {{ "{:,}".format(guide.total) }} changed lines are in a step.{% else %}Every changed line is in a step.{% endif %}{% if guide.left_out %} {{ "{:,}".format(guide.left_out) }} left out on purpose{% if guide.left_why %}: {{ guide.left_why }}{% endif %}.{% endif %}{% if guide.generated %} Files that tools write are not counted: {{ guide.generated | join(", ") }}.{% endif %}</p>
+      {% if guide.missed %}<p class="guide-note">In no step, and not said to be left out: {% for item in guide.missed %}{% if item.href %}<a href="{{ item.href }}" target="_blank" rel="noopener" data-beside="exact">{{ item.words }}</a>{% else %}{{ item.words }}{% endif %}{{ ", " if not loop.last else "." }}{% endfor %}</p>{% endif %}
+    </section>
+    <section class="guide-yours" hidden><h2>What you asked</h2><div data-yours></div><div class="guide-whole" data-gone></div></section>
+    {% if page.about %}
+    <footer class="guide-foot">
+      <p class="fine">Made{% if page.about.ago == "0m" %} just now{% elif page.about.ago %} {{ page.about.ago }} ago{% endif %} with {{ page.about.how }}{% if page.about.cost %}, for ${{ "%.2f" | format(page.about.cost) }}{% endif %}{% if page.about.updated %}, and updated {% if page.about.updated.ago == "0m" %}just now{% else %}{{ page.about.updated.ago }} ago{% endif %} {% if page.about.updated.how %}with {{ page.about.updated.how }}{% if page.about.updated.cost %}, for about ${{ "%.2f" | format(page.about.updated.cost) }}{% endif %}{% else %}without Claude{% endif %}{% endif %}. It covers {{ guide.head }}.</p>
+      {% if page.enabled and not page.finished and not making %}<button type="button" data-make-again>Make it again…</button>
+      <dialog class="dialog" data-again aria-labelledby="again-title">
+        <h2 id="again-title">Make this guide again</h2>
+        <p class="fine dialog-lead">This guide goes away as soon as you begin a new one, with what you marked{% if page.talks %} and asked{% endif %} in it. It does not come back, even if the new one is not finished.</p>
+        {{ make_form("Make a new guide", dialog=True) }}
+      </dialog>{% endif %}
+    </footer>
+    {% endif %}
+  </section>
+
+  {% for step in guide.steps %}
+  <section class="guide-page" id="step-{{ step.n }}" data-step="{{ step.n }}" data-mark="{{ step.mark }}" data-asks="{{ step.asks }}"{% if step.done %} data-done{% endif %}{% if step.was %} data-was="{{ step.was }}"{% endif %}{% if step.news %} data-unseen="{{ step.news }}"{% endif %} hidden>
+    <header><h1 tabindex="-1">{{ step.title }}{% if step.tag %} <span class="tag{% if step.tag == 'Hardest part' %} guide-hard{% endif %}">{{ step.tag }}</span>{% endif %}{{ step_news(step) }}</h1></header>
+    {% set since = news.steps[step.n] if news and step.n in news.steps else none %}
+    {% if since %}<p class="guide-note">New commits change this step. {% if since.lines %}On GitHub, see {{ at_lines(since.lines) }}. {% elif since.gone %}They take some of its lines out. {% endif %}What it shows here is as it was at {{ guide.head }}.</p>
+    {% elif step.changed %}<p class="guide-latest"><b>What changed:</b> {{ step.changed }}</p>{% endif %}
+    {% if not step.ready %}
+    <p>{{ "Claude has not written this step yet. It shows here once it has." if making and making.id == guide.session else "This step was never written." }}</p>
+    {% else %}
+    <div class="guide-prose">{% for part in step.explain %}<p>{{ part }}</p>{% endfor %}{{ sources(step.sources) }}</div>
+    {% if step.diagram %}{{ drawing(step.diagram) }}{% endif %}
+    {# What there is to ask about the step as a whole, and then its code. #}
+    {% for item in step.whys %}
+    <div class="guide-alone">{{ why(item, step) }}</div>
+    {% endfor %}
+    {% for item in step.whole %}<div class="guide-alone" data-ask>{{ ask(item) }}</div>{% endfor %}
+    <div class="guide-whole" data-whole></div>
+    {% if page.why_not_ask %}<p class="fine">{{ page.why_not_ask }}</p>
+    {% else %}{{ question_box("Ask about this step", step=step.mark, hint="Ask about this step, or select lines below to ask about them") }}{% endif %}
+    {% for place in step.places %}
+    {% set path %}<span class="guide-path">{{ place.path }}{% if place.old %} <span class="tag">as it was</span>{% endif %}{% if since and place.mark in since["items"] %} <span class="tag guide-hard">Changed since</span>{% elif place.fresh %} <span class="tag guide-hard guide-fresh">Updated</span>{% endif %}</span>{% endset %}
+    {# One that the questions on show opened, though you had closed it, says so: they close it again as they go. #}
+    <section class="guide-item" data-item="{{ place.mark }}"{% if not place.open %} data-closed{% elif place.closed %} data-reopened{% endif %}{% if place.asks %} data-has-ask{% endif %}{% if place.done %} data-done{% endif %}{% if place.unchanged %} data-unchanged{% endif %} aria-label="{{ place.path }}, {{ place.lines }}">
+      <header>{{ closer(place, path) }}{% if page.whole %}<button type="button" class="guide-item-act" data-whole-file title="Show the whole file, with these lines and what the pull request changes marked">Show in file</button>{% endif %}{% if not page.why_not_ask %}<button type="button" class="guide-item-act" data-ask-item title="Ask Claude about these lines. For some of them, select those, or drag over their numbers.">Ask</button>{% elif page.can_comment and not place.unchanged %}<button type="button" class="guide-item-act" data-comment-item title="Draft a review comment on these lines. For some of them, select those, or drag over their numbers.">{{ icon("comment") }}Comment</button>{% endif %}{% if place.github %}{{ on_github(place.github) }}{% endif %}<button type="button" class="guide-item-act guide-tick" data-tick aria-pressed="{{ 'true' if place.done else 'false' }}" title="You are done with this, and need not come back to it. Press again if you do."><span aria-hidden="true"></span>Done</button></header>
+      {% if place.note %}<p class="guide-see">{{ place.note }}</p>{% endif %}
+      <div class="guide-inside">
+      <div class="guide-code" tabindex="0"><table><tbody>
+        {# What the lines are inside of, by the lines that begin it, as a diff on GitHub says over each part of it. #}
+        {% for row in place.within %}<tr class="guide-within"><td>{{ row.line }}</td><td></td><td>{{ row.code }}</td></tr>
+        {% endfor %}{% for row in place.rows %}<tr data-row{% if row.kind == "+" %} class="is-new"{% elif row.kind == "-" %} class="is-old"{% endif %}><td>{{ row.line }}</td><td>{{ row.kind }}</td><td>{{ row.code }}</td></tr>
+        {% endfor %}</tbody></table></div>
+      {% for item in place.whys %}{{ why(item, step) }}{% endfor %}
+      {% for item in place.asks %}{{ ask(item) }}{% endfor %}
+      </div>
+    </section>
+    {% endfor %}
+    {% endif %}
+    {% if step.ready %}
+    <footer class="guide-foot guide-end">
+      {% if step.related %}<nav class="guide-related" aria-label="Related steps"><h2>Related steps</h2>
+        <ul class="plain">{% for other in step.related %}<li><button type="button" data-go="{{ other.n }}"><span class="guide-n"><span>{{ other.n }}</span></span><span><b>{{ other.title }}</b>{% for words in other.words %}<span class="fine">{{ words }}</span>{% endfor %}</span></button></li>{% endfor %}</ul></nav>{% endif %}
+      {# What each of these says and does goes by how much of the step you are done with: see sayFoot in guide.js. #}
+      <div class="guide-on">
+        <button type="button" data-all-done hidden>Mark all Done</button>
+        <button type="button" class="quiet" data-none-done hidden>Mark as not Done</button>
+        <button type="button" class="primary" data-go-on><b></b><span></span></button>
+      </div>
+    </footer>
+    {% endif %}
+  </section>
+  {% endfor %}
+  {% if news and news.for_claude and not making and page.enabled and not news.why_not %}
+  <dialog class="dialog" id="update-guide" aria-labelledby="update-title">
+    <h2 id="update-title">Update this guide</h2>
+    {% set stay = guide.steps | length - news.to_write | length %}
+    <p class="fine dialog-lead">Claude goes on in the session that made this guide. It writes the outline{% if news.to_write %} and {{ "step" if news.to_write | length == 1 else "steps" }} {{ news.to_write_said }}{% endif %} again{% if news.elsewhere %}, and finds a place for the new lines that are in no step{% endif %}.{% if stay %} The other {{ "step stays as it is" if stay == 1 else stay ~ " steps stay as they are" }}, with what you marked and asked there, unless the new code makes something in {{ "it" if stay == 1 else "one of them" }} untrue.{% endif %} You have the guide as it is until all of that is done.</p>
+    {{ update_form(True) }}
+  </dialog>
+  {% endif %}
+  {# What guide.js puts where it belongs, and a box to ask about lines with. #}
+  <div class="guide-asked" hidden>{% for talk in page.talks %}{{ conversation(talk) }}{% endfor %}</div>
+  <template id="ask-lines">{{ question_box("", quick=True, cancel=True) }}</template>
+  {% if page.can_comment %}<template id="comment-lines">{{ comment_box() }}</template>{% endif %}
+  <template id="in-notes"><a class="button guide-item-act" href="/pr/{{ page.id | urlencode }}/notes" target="_blank" rel="noopener" data-notes title="Go to your notes on this pull request">{{ icon("noted") }}In your notes</a></template>
+{% endif %}
+</div>

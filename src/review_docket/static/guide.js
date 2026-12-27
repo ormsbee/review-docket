@@ -1,39 +1,39 @@
-// A pull request's Tour tab: a guided tour of it, one step at a time (see tour.py), or the way to make one.
+// A pull request's Guide tab: a guide to it, one step at a time (see guide.py), or the way to make one.
 //
-// The whole tour is on the page as the server drew it, one section for the start and one for each step, and this shows
-// one section at a time, by the address's #at-3. The one you have open is kept with your marks, and the tour opens there the
+// The whole guide is on the page as the server drew it, one section for the overview and one for each step, and this shows
+// one section at a time, by the address's #at-3. The one you have open is kept with your marks, and the guide opens there the
 // next time. While Claude is still writing it, this asks for the page's contents again whenever there is more, and takes in
 // only the sections that have changed: the one you are reading stays put.
 //
-// You can ask about a step, or about lines of it. The question goes to the session that made the tour, and what you asked
+// You can ask about a step, or about lines of it. The question goes to the session that made the guide, and what you asked
 // and were told comes from the server in one place, with the page. This puts each conversation under the lines it is about.
 //
 // What it says can go in your notes on the pull request, and you can write a review comment on lines of it, which goes in your
 // pending review on GitHub. The box for one says where on GitHub it would go before you can send it, and nothing is sent until
 // you press the button for it.
 //
-// A tour can be brought up to date with new commits. The one you have stays until that is done. Then this takes in the steps
+// A guide can be brought up to date with new commits. The one you have stays until that is done. Then this takes in the steps
 // that changed, and leaves you where you were, by the step and the line, even if steps have other numbers now.
 //
 // Nothing here makes markup of what Claude wrote. The server escapes it, and the map is drawn out of text and lines.
 (() => {
   "use strict";
 
-  const root = document.getElementById("tour");
+  const root = document.getElementById("guide");
   if (!root) return;
   const inDesktop = window.reviewDocketDesktop === true;
   const id = root.dataset.id;
-  const address = `/pr/${encodeURIComponent(id)}/tour`;
-  const WRITING = 2000;        // milliseconds between looks while a tour is being made
+  const address = `/pr/${encodeURIComponent(id)}/guide`;
+  const WRITING = 2000;        // milliseconds between looks while a guide is being made
   const RESTING = 20000;       // and while none is, for one started somewhere else
   const ANSWERING = 1000;      // and while Claude is answering you
   const SMALLEST = 0.8;        // of its own size: a map that would have to be smaller to fit is a list of its arrows
   const LINE = 16;             // characters in a line of what an arrow says, where a word allows it
   const STANDINGS = ["is-done", "is-part", "is-coming", "is-changed", "is-fresh", "is-unseen"];     // how a step can stand
 
-  let tour = root.querySelector(".tour");
-  let parts = partsOf(tour);
-  let seen = "";               // the session whose tour you are known to have looked at
+  let guide = root.querySelector(".guide");
+  let parts = partsOf(guide);
+  let seen = "";               // the session whose guide you are known to have looked at
 
   // The parts of the page that come and go by themselves, by name, each as the server last sent it.
   function partsOf(whole) {
@@ -42,7 +42,7 @@
     return found;
   }
 
-  const sections = () => [...tour.querySelectorAll(":scope > .tour-page")];
+  const sections = () => [...guide.querySelectorAll(":scope > .guide-page")];
   const steps = () => sections().length - 1;
 
   function say(text) {
@@ -74,7 +74,7 @@
 
   // --------------------------------------------------------- one at a time
 
-  // Which section the address names, if the tour has it: 0 is its start. The address has a form that no part of the page
+  // Which section the address names, if the guide has it: 0 is the overview. The address has a form that no part of the page
   // has for its id, or the browser would scroll to that part itself, under the bar, whenever the page is laid out anew.
   function wanted() {
     const number = Number(/^#at-(\d+)$/.exec(location.hash)?.[1] ?? 0);
@@ -85,18 +85,18 @@
     if (!sections().length) return;
     const at = wanted();
     for (const section of sections()) section.hidden = Number(section.dataset.step) !== at;
-    for (const place of tour.querySelectorAll(".step-choice, [data-strip]")) {
+    for (const place of guide.querySelectorAll(".step-choice, [data-strip]")) {
       if (Number(place.dataset.go ?? place.dataset.strip) === at) place.setAttribute("aria-current", "step");
       else place.removeAttribute("aria-current");
     }
     const section = here();
-    tour.querySelector("[data-turn='-1']").disabled = at === 0;
-    tour.querySelector("[data-turn='1']").disabled = at === steps();
+    guide.querySelector("[data-turn='-1']").disabled = at === 0;
+    guide.querySelector("[data-turn='1']").disabled = at === steps();
     // How many questions there are here, whether they are on show or not, so that you know if there is anything to see. The
     // switch is there only where there is something for it to show. The step's name takes the room it leaves.
     const count = Number(section.dataset.asks);
-    tour.querySelector("[data-ask-count]").textContent = count;
-    tour.querySelector(".tour-questions").hidden = at === 0 || count === 0;
+    guide.querySelector("[data-ask-count]").textContent = count;
+    guide.querySelector(".guide-questions").hidden = at === 0 || count === 0;
     if (at === 0) drawMap();
     else {
       sayFoot(section);
@@ -113,9 +113,9 @@
 
   // The button that opens the list of the steps says which one you are at, with how it stands. At the top of a step, where
   // its heading is right under the bar, that is its number out of how many. Once the heading has gone by, it is its name.
-  // Over that is the pull request, which no step says. The start page does in its own heading, until that has gone by, too.
+  // Over that is the pull request, which no step says. The overview does in its own heading, until that has gone by, too.
   function sayHere() {
-    const button = tour.querySelector(".step-menu > summary");
+    const button = guide.querySelector(".step-menu > summary");
     if (!button) return;
     const at = wanted();
     const choice = choiceOf(at);
@@ -123,34 +123,34 @@
     button.style.setProperty("--part", choice.style.getPropertyValue("--part"));
     button.classList.toggle("is-start", at === 0);
     button.querySelector("[data-here-n]").textContent = at || "";
-    const where = at ? `Step ${at} of ${steps()}: ${choice.dataset.title}` : "Start page";
+    const where = at ? `Step ${at} of ${steps()}: ${choice.dataset.title}` : "Overview";
     button.setAttribute("aria-label", `${button.dataset.pr}. ${where}. Go to another step`);
     nameHere();
   }
 
   function nameHere() {
-    const button = tour.querySelector(".step-menu > summary");
+    const button = guide.querySelector(".step-menu > summary");
     if (!button) return;
     const at = wanted();
     const gone = here().querySelector("h1").getBoundingClientRect().bottom <= underBar();
     const [says, of] = !at ? [titleOf(0), ""] : gone ? [titleOf(at), `${at} of ${steps()}`] : [`Step ${at} of ${steps()}`, ""];
-    for (const [name, words] of [[".tour-at", says], [".tour-of", of]]) {
+    for (const [name, words] of [[".guide-at", says], [".guide-of", of]]) {
       const place = button.querySelector(name);
       if (place.textContent !== words) place.textContent = words;
     }
-    button.querySelector(".tour-pr").hidden = !at && !gone;
+    button.querySelector(".guide-pr").hidden = !at && !gone;
   }
 
   window.addEventListener("scroll", nameHere, { passive: true });
 
-  const underBar = () => tour.querySelector(".tour-bar").getBoundingClientRect().bottom;
-  const choiceOf = (number) => tour.querySelector(`.step-choice[data-go="${number}"]`);
+  const underBar = () => guide.querySelector(".guide-bar").getBoundingClientRect().bottom;
+  const choiceOf = (number) => guide.querySelector(`.step-choice[data-go="${number}"]`);
   const titleOf = (number) => choiceOf(number).dataset.title;
 
-  // An address that names no section is one the tour has just been opened at: it goes on where you left it.
+  // An address that names no section is one the guide has just been opened at: it goes on where you left it.
   function goOnWhereLeft() {
     if (location.hash || !sections().length) return;
-    const left = sections().find((section) => section.dataset.mark && section.dataset.mark === tour.dataset.at);
+    const left = sections().find((section) => section.dataset.mark && section.dataset.mark === guide.dataset.at);
     history.replaceState(null, "", `#at-${left?.dataset.step ?? 0}`);
   }
 
@@ -160,10 +160,10 @@
   async function keepPlace() {
     if (placing) return;
     placing = true;
-    while (here() && (here().dataset.mark ?? "") !== tour.dataset.at) {
-      const at = tour.dataset.at = here().dataset.mark ?? "";
-      // If it is refused, there is a newer tour, which this page finds out about by itself.
-      await send(`${address}/marks`, { session: tour.dataset.session, at: at || "start" }, () => {});
+    while (here() && (here().dataset.mark ?? "") !== guide.dataset.at) {
+      const at = guide.dataset.at = here().dataset.mark ?? "";
+      // If it is refused, there is a newer guide, which this page finds out about by itself.
+      await send(`${address}/marks`, { session: guide.dataset.session, at: at || "overview" }, () => {});
     }
     placing = false;
   }
@@ -171,14 +171,14 @@
   // A step you were done with before it was updated is news until you have looked at it. It says so for as long as you do.
   function seeNews(section) {
     const { unseen, step } = section.dataset;
-    const marked = tour.querySelectorAll(`:is([data-go="${step}"], [data-strip="${step}"]).is-unseen`);
+    const marked = guide.querySelectorAll(`:is([data-go="${step}"], [data-strip="${step}"]).is-unseen`);
     if (!unseen || !marked.length || document.hidden) return;
     for (const place of marked) place.classList.remove("is-unseen");
     sayProgress();
-    send(`${address}/marks`, { session: tour.dataset.session, item: unseen, opened: "1" });
+    send(`${address}/marks`, { session: guide.dataset.session, item: unseen, opened: "1" });
   }
 
-  const here = () => tour.querySelector(`.tour-page[data-step="${wanted()}"]`);
+  const here = () => guide.querySelector(`.guide-page[data-step="${wanted()}"]`);
 
   function go(number) {
     const hash = `#at-${number}`;
@@ -203,7 +203,7 @@
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
     if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
     if (!sections().length || document.querySelector("dialog[open]") || event.target.closest?.("input, select, textarea")) return;
-    const code = event.target.closest?.(".tour-code");
+    const code = event.target.closest?.(".guide-code");
     if (code && code.scrollWidth > code.clientWidth) return;
     const to = wanted() + (event.key === "ArrowLeft" ? -1 : 1);
     if (to < 0 || to > steps()) return;
@@ -220,35 +220,35 @@
       location.assign(`/shell/link?${new URLSearchParams({ id, url: link.href })}`);
       return;
     }
-    const inside = event.target.closest(".tour-within");
-    if (inside && window.getSelection().isCollapsed) return openFile(inside.closest(".tour-item"));
+    const inside = event.target.closest(".guide-within");
+    if (inside && window.getSelection().isCollapsed) return openFile(inside.closest(".guide-item"));
     const button = event.target.closest("button");
     if (!button) return;
     if (button.closest(".step-choices")) pick(button);
     else if (button.dataset.go) go(Number(button.dataset.go));
     else if (button.dataset.turn) go(wanted() + Number(button.dataset.turn));
     else if ("questionsSwitch" in button.dataset) switchQuestions(button);
-    else if ("closeItem" in button.dataset) toggle(button.closest(".tour-item"));
-    else if ("tick" in button.dataset) tick(button.closest(".tour-item"));
-    else if ("openFold" in button.dataset) toggleFold(button.closest(".tour-fold"));
+    else if ("closeItem" in button.dataset) toggle(button.closest(".guide-item"));
+    else if ("tick" in button.dataset) tick(button.closest(".guide-item"));
+    else if ("openFold" in button.dataset) toggleFold(button.closest(".guide-fold"));
     else if ("allDone" in button.dataset) finish(true);
     else if ("noneDone" in button.dataset) finish(false);
     else if ("goOn" in button.dataset) goOn();
     else if ("cancelDialog" in button.dataset) button.closest("dialog").close();
-    else if ("makeAgain" in button.dataset) tour.querySelector("[data-again]").showModal();
-    else if ("updateTour" in button.dataset) openUpdate();
-    else if ("wholeFile" in button.dataset) openFile(button.closest(".tour-item"));
-    else if ("askItem" in button.dataset) askAll(button.closest(".tour-item"));
+    else if ("makeAgain" in button.dataset) guide.querySelector("[data-again]").showModal();
+    else if ("updateGuide" in button.dataset) openUpdate();
+    else if ("wholeFile" in button.dataset) openFile(button.closest(".guide-item"));
+    else if ("askItem" in button.dataset) askAll(button.closest(".guide-item"));
     else if ("toNotes" in button.dataset) toNotes(button);
     else if ("comment" in button.dataset) commentFrom(button);
-    else if ("commentItem" in button.dataset) commentAll(button.closest(".tour-item"));
+    else if ("commentItem" in button.dataset) commentAll(button.closest(".guide-item"));
     else if ("commentInstead" in button.dataset) commentInstead();
-    else if ("dismiss" in button.dataset) (button.closest(".tour-between") ?? button.closest(".tour-added")).remove();
+    else if ("dismiss" in button.dataset) (button.closest(".guide-between") ?? button.closest(".guide-added")).remove();
     else if ("quick" in button.dataset) askQuickly(button);
     else if ("cancelQuestion" in button.dataset) closeBox();
     else if ("endTerminal" in button.dataset) {
       const form = button.closest("form");
-      if (form.matches("[data-tour-update]")) update(form, { end: "1" });
+      if (form.matches("[data-guide-update]")) update(form, { end: "1" });
       else ask(form, { end: "1" });
     }
     else if ("stopAnswer" in button.dataset) settle(button, "stop");
@@ -261,7 +261,7 @@
 
   // How much of a step you are done with. It is done when all its items are. One with none is done as a whole.
   function progress(section) {
-    const items = [...section.querySelectorAll(".tour-item")];
+    const items = [...section.querySelectorAll(".guide-item")];
     if (!items.length) return { of: 1, done: "done" in section.dataset ? 1 : 0 };
     return { of: items.length, done: items.filter((item) => "done" in item.dataset).length };
   }
@@ -276,27 +276,27 @@
       finished += whole;
       if (whole) section.dataset.done = "";
       else delete section.dataset.done;
-      for (const place of tour.querySelectorAll(`[data-go="${n}"]:is(.step-choice, .tour-row, .tour-node, .tour-related button), [data-strip="${n}"]`)) {
+      for (const place of guide.querySelectorAll(`[data-go="${n}"]:is(.step-choice, .guide-row, .guide-node, .guide-related button), [data-strip="${n}"]`)) {
         place.classList.toggle("is-done", whole);
         place.classList.toggle("is-part", done > 0 && !whole);
         place.style.setProperty("--part", `${done / of * 100}%`);
       }
-      for (const part of tour.querySelectorAll(`[data-go="${n}"] [data-part]`)) {
+      for (const part of guide.querySelectorAll(`[data-go="${n}"] [data-part]`)) {
         part.hidden = whole || !done;
         part.textContent = `${done} of ${of} done`;
       }
       // What the list says of the step, and that it is done, which only its check says there.
       const choice = choiceOf(n);
       const old = whole && !choice.classList.contains("is-unseen");
-      const about = [...choice.querySelectorAll(".step-about > :not([hidden])")].filter((each) => !(old && each.matches(".tour-fresh")));
+      const about = [...choice.querySelectorAll(".step-about > :not([hidden])")].filter((each) => !(old && each.matches(".guide-fresh")));
       choice.setAttribute("aria-label", [`Step ${n}: ${choice.dataset.title}`, ...(whole ? ["done"] : []), ...about.map((each) => each.textContent)].join(", "));
     }
-    for (const count of tour.querySelectorAll("[data-done-count]")) count.textContent = `${finished} of ${steps()} done`;
+    for (const count of guide.querySelectorAll("[data-done-count]")) count.textContent = `${finished} of ${steps()} done`;
     sayHere();
   }
 
   // Where the button at the foot of a step goes: to the next one, or from the last to the first you left something in, or
-  // to the start.
+  // to the overview.
   function following(number) {
     if (number < steps()) return number + 1;
     const left = sections().slice(1).find((section) => Number(section.dataset.step) !== number && progress(section).done < progress(section).of);
@@ -306,7 +306,7 @@
   // What the foot of a step offers. With nothing marked, one button says that you are done with all of it. Once you have
   // marked some and not the rest, going on leaves the rest as it is, for you to come back to.
   function sayFoot(section) {
-    const foot = section.querySelector(".tour-on");
+    const foot = section.querySelector(".guide-on");
     if (!foot) return;
     const { of, done } = progress(section);
     const number = Number(section.dataset.step);
@@ -314,7 +314,7 @@
     const left = of - done;
     const [says, next] = foot.querySelector("[data-go-on]").children;
     says.textContent = left === of ? "Done with this step" : left ? `Go on, ${left} left to come back to` : "Go on";
-    next.textContent = to > number ? `Next: ${to}. ${titleOf(to)}` : to ? `Back to ${to}. ${titleOf(to)}` : "That was the last step. Back to the start page";
+    next.textContent = to > number ? `Next: ${to}. ${titleOf(to)}` : to ? `Back to ${to}. ${titleOf(to)}` : "That was the last step. Back to the overview";
     foot.querySelector("[data-all-done]").hidden = !left || left === of;
     foot.querySelector("[data-none-done]").hidden = left > 0;
   }
@@ -322,14 +322,14 @@
   // An item you are done with, or not after all. It closes as it is done, and what follows it comes up in its place.
   async function tick(item) {
     const done = !("done" in item.dataset);
-    if (!(await noteDone(done, item.closest(".tour-page"), item))) return;
+    if (!(await noteDone(done, item.closest(".guide-page"), item))) return;
     keepingHeading(item, () => setDone(item, done));
     sayProgress();
     sayFoot(here());
   }
 
   const noteDone = (done, section, item) => send(`${address}/marks`, {
-    session: tour.dataset.session, step: section.dataset.mark, done: done ? "1" : "0", ...(item ? { item: item.dataset.item } : {}),
+    session: guide.dataset.session, step: section.dataset.mark, done: done ? "1" : "0", ...(item ? { item: item.dataset.item } : {}),
   });
 
   function setDone(item, done) {
@@ -344,8 +344,8 @@
   async function finish(done) {
     const section = here();
     if (!(await noteDone(done, section))) return false;
-    holding(section.querySelector(".tour-on"), () => {
-      for (const item of section.querySelectorAll(".tour-item")) setDone(item, done);
+    holding(section.querySelector(".guide-on"), () => {
+      for (const item of section.querySelectorAll(".guide-item")) setDone(item, done);
       if (done) section.dataset.done = "";
       else delete section.dataset.done;
     });
@@ -371,7 +371,7 @@
   // What is at the top of what you can see, for holding, leaving out what is about to change.
   function topmost(besides) {
     const under = underBar();
-    return [...here().querySelectorAll("tr, p, h1, h2, h3, header, .tour-whole")].find(
+    return [...here().querySelectorAll("tr, p, h1, h2, h3, header, .guide-whole")].find(
       (each) => each.offsetParent && !each.closest(besides) && each.getBoundingClientRect().bottom > under,
     );
   }
@@ -390,17 +390,17 @@
     const closed = !("closed" in item.dataset);
     keepingHeading(item, () => setItem(item, closed));
     delete item.dataset.reopened;            // you have said how you want this one, so the questions leave it so
-    send(`${address}/marks`, { session: tour.dataset.session, item: item.dataset.item, closed: closed ? "1" : "0" });
+    send(`${address}/marks`, { session: guide.dataset.session, item: item.dataset.item, closed: closed ? "1" : "0" });
   }
 
   function keepingHeading(item, change) {
     const was = item.querySelector("header").getBoundingClientRect().top;
     change();
     window.scrollBy(0, item.getBoundingClientRect().top + item.clientTop - was);      // the heading is inside its border
-    widen(item.closest(".tour-page"));
+    widen(item.closest(".guide-page"));
   }
 
-  // Open a question in an item, or close it to its first line: one Claude answered as it made the tour, one for the author,
+  // Open a question in an item, or close it to its first line: one Claude answered as it made the guide, one for the author,
   // or what you asked. Those of Claude's own begin closed, so it is the ones you opened that are kept track of.
   function toggleFold(fold) {
     const closed = !("closed" in fold.dataset);
@@ -408,17 +408,17 @@
     else delete fold.dataset.closed;
     fold.querySelector("[data-open-fold]").setAttribute("aria-expanded", String(!closed));
     const how = "beginsClosed" in fold.dataset ? { opened: closed ? "0" : "1" } : { closed: closed ? "1" : "0" };
-    send(`${address}/marks`, { session: tour.dataset.session, item: fold.dataset.fold, ...how });
+    send(`${address}/marks`, { session: guide.dataset.session, item: fold.dataset.fold, ...how });
   }
 
   // Code that is wider than the page's column gets the room beside it, up to all that the panel has, before it scrolls. All
   // the items of a step are as wide as its widest needs.
   function widen(section) {
     section.style.removeProperty("--wider");
-    const codes = [...section.querySelectorAll(".tour-item:not([data-closed]) .tour-code")];
+    const codes = [...section.querySelectorAll(".guide-item:not([data-closed]) .guide-code")];
     const needs = Math.max(0, ...codes.map((code) => code.scrollWidth - code.clientWidth));
     if (!needs) return;
-    const item = section.querySelector(".tour-item").getBoundingClientRect();
+    const item = section.querySelector(".guide-item").getBoundingClientRect();
     const beside = document.documentElement.clientWidth - item.right - parseFloat(getComputedStyle(section).paddingRight);
     section.style.setProperty("--wider", `${Math.max(0, Math.min(Math.ceil(needs), Math.floor(beside)))}px`);
   }
@@ -427,28 +427,28 @@
   // you had closed that has a question opens, since the question would not be seen otherwise, and closes again as the
   // questions go. The others stay as you left them.
   function switchQuestions(button) {
-    const steady = topmost("[data-ask], [data-reopened] .tour-inside");
-    const on = !("questions" in tour.dataset);
+    const steady = topmost("[data-ask], [data-reopened] .guide-inside");
+    const on = !("questions" in guide.dataset);
     holding(steady, () => {
-      if (on) tour.dataset.questions = "";
-      else delete tour.dataset.questions;
-      for (const item of tour.querySelectorAll(on ? "[data-has-ask][data-closed]" : "[data-reopened]")) {
+      if (on) guide.dataset.questions = "";
+      else delete guide.dataset.questions;
+      for (const item of guide.querySelectorAll(on ? "[data-has-ask][data-closed]" : "[data-reopened]")) {
         setItem(item, !on);
         if (on) item.dataset.reopened = "";
         else delete item.dataset.reopened;
       }
     });
     button.setAttribute("aria-pressed", String(on));
-    send(`${address}/marks`, { session: tour.dataset.session, questions: on ? "1" : "0" });
+    send(`${address}/marks`, { session: guide.dataset.session, questions: on ? "1" : "0" });
   }
 
   // ------------------------------------- choosing lines, to ask about or comment on
 
   const rowsOf = (item) => [...item.querySelectorAll("tr[data-row]")];
-  const canAsk = () => "canAsk" in tour.dataset;
-  const canComment = (item) => "canComment" in tour.dataset && !("unchanged" in item.dataset);
+  const canAsk = () => "canAsk" in guide.dataset;
+  const canComment = (item) => "canComment" in guide.dataset && !("unchanged" in item.dataset);
   const canChoose = (item) => canAsk() || canComment(item) || isComment(box);
-  const isComment = (form) => Boolean(form?.matches("[data-tour-comment]"));
+  const isComment = (form) => Boolean(form?.matches("[data-guide-comment]"));
   const fieldOf = (form) => form.querySelector("textarea");
   let box = null;              // the box to ask about lines with, or to comment on them, while it is open
   let picking = null;          // the lines being dragged over by their numbers
@@ -464,20 +464,20 @@
   }
 
   function paint(item, first, last) {
-    for (const row of tour.querySelectorAll(".is-picked")) row.classList.remove("is-picked");
+    for (const row of guide.querySelectorAll(".is-picked")) row.classList.remove("is-picked");
     if (item) for (const row of rowsOf(item).slice(first, last + 1)) row.classList.add("is-picked");
   }
 
   // A row of an item's code that holds something else than code, as wide as what you can see of it.
   function insertUnder(row, thing) {
-    const made = element("tr", "tour-between", element("td", "", element("div", "tour-under", thing)));
+    const made = element("tr", "guide-between", element("td", "", element("div", "guide-under", thing)));
     made.cells[0].colSpan = 3;
     let last = row;
-    while (last.nextElementSibling?.querySelector(".tour-talk")) last = last.nextElementSibling;      // after what was asked there
+    while (last.nextElementSibling?.querySelector(".guide-talk")) last = last.nextElementSibling;      // after what was asked there
     last.after(made);
   }
 
-  const newBox = (name) => document.importNode(tour.querySelector(name).content.querySelector("form"), true);
+  const newBox = (name) => document.importNode(guide.querySelector(name).content.querySelector("form"), true);
 
   // Open the box under some lines, or move it there with what you have written in it. It is the one to ask with, unless you
   // have begun a comment, or can only comment.
@@ -487,7 +487,7 @@
       setBusy();
     }
     takeOut(box);
-    Object.assign(box.dataset, { step: item.closest(".tour-page").dataset.mark, item: item.dataset.item, first, last });
+    Object.assign(box.dataset, { step: item.closest(".guide-page").dataset.mark, item: item.dataset.item, first, last });
     box.querySelector("[data-about]").textContent = `${isComment(box) ? "Review comment on" : "Ask about"} ${inWords(item, first, last)}`;
     refuse(box, "");
     if (isComment(box)) sayWhere(box);
@@ -507,7 +507,7 @@
     fieldOf(box).focus({ preventScroll: true });
   }
 
-  const takeOut = (thing) => (thing.closest(".tour-between") ?? thing).remove();
+  const takeOut = (thing) => (thing.closest(".guide-between") ?? thing).remove();
 
   function closeBox() {
     if (box) takeOut(box);
@@ -518,16 +518,16 @@
   // The page has been drawn anew in part: put the box back where it was, if that is still there.
   function keepBox() {
     if (!box || box.isConnected) return;
-    const item = tour.querySelector(`.tour-item[data-item="${box.dataset.item}"]`);
+    const item = guide.querySelector(`.guide-item[data-item="${box.dataset.item}"]`);
     const [first, last] = [Number(box.dataset.first), Number(box.dataset.last)];
     if (isComment(box)) {
-      if (!("canComment" in tour.dataset)) return closeBox();
+      if (!("canComment" in guide.dataset)) return closeBox();
       if (item && rowsOf(item)[last]) sayWhere(box);
       else return putByStep(box);
     } else if (!item || !rowsOf(item)[last] || !canAsk()) {
-      // Its lines are not in the tour any more. What you wrote goes to the step's own box, if there is nothing in that.
+      // Its lines are not in the guide any more. What you wrote goes to the step's own box, if there is nothing in that.
       const text = fieldOf(box).value;
-      const field = here()?.querySelector(":scope > .tour-question textarea");
+      const field = here()?.querySelector(":scope > .guide-question textarea");
       if (text && field && !field.value) field.value = text;
       return closeBox();
     }
@@ -542,9 +542,9 @@
 
   // By their numbers: press on one, drag to another, or press on another with Shift.
   root.addEventListener("pointerdown", (event) => {
-    if (offer && !event.target.closest(".tour-offer")) offer.hidden = true;
-    const cell = event.target.closest(".tour-item tr[data-row] > td:nth-child(-n+2)");
-    const item = cell?.closest(".tour-item");
+    if (offer && !event.target.closest(".guide-offer")) offer.hidden = true;
+    const cell = event.target.closest(".guide-item tr[data-row] > td:nth-child(-n+2)");
+    const item = cell?.closest(".guide-item");
     if (!item || event.button !== 0 || !canChoose(item)) return;
     event.preventDefault();                  // it is no selection of text
     const at = rowsOf(item).indexOf(cell.parentElement);
@@ -583,13 +583,13 @@
     const range = selection.getRangeAt(0);
     const rowAt = (node) => (node instanceof Element ? node : node.parentElement)?.closest("tr[data-row]");
     const [start, end] = [rowAt(range.startContainer), rowAt(range.endContainer)];
-    const item = start?.closest(".tour-item");
-    if (!item || item !== end?.closest(".tour-item") || !canChoose(item)) return;
+    const item = start?.closest(".guide-item");
+    if (!item || item !== end?.closest(".guide-item") || !canChoose(item)) return;
     const rows = rowsOf(item);
     const first = rows.indexOf(start);
     const last = Math.max(first, rows.indexOf(end) - (range.endOffset === 0 && end !== start ? 1 : 0));
     if (!offer) {
-      offer = element("button", "tour-offer");
+      offer = element("button", "guide-offer");
       offer.type = "button";
       offer.addEventListener("pointerdown", (event) => event.preventDefault());        // which would take the selection away
       offer.addEventListener("click", () => {
@@ -602,7 +602,7 @@
     offer.textContent = `${isComment(box) || !canAsk() ? "Comment on" : "Ask about"} ${inWords(item, first, last)}`;
     offer.hidden = false;
     const at = rows[last].getBoundingClientRect();
-    const code = item.querySelector(".tour-code").getBoundingClientRect();
+    const code = item.querySelector(".guide-code").getBoundingClientRect();
     const whole = root.getBoundingClientRect();
     Object.assign(offer.style, { top: `${at.bottom - whole.top + 4}px`, left: `${Math.max(code.left, rows[last].cells[2].getBoundingClientRect().left) - whole.left}px` });
   }
@@ -610,10 +610,10 @@
   // ------------------------------------------------------------- asking
 
   function refuse(form, words, choice = false) {
-    const line = form.querySelector(".tour-refused");
+    const line = form.querySelector(".guide-refused");
     line.replaceChildren(words);
     if (choice) {
-      const button = element("button", "", form.matches("[data-tour-update]") ? "End the terminal and update" : "End the terminal and ask");
+      const button = element("button", "", form.matches("[data-guide-update]") ? "End the terminal and update" : "End the terminal and ask");
       button.type = "button";
       button.dataset.endTerminal = "";
       line.append(" ", button);
@@ -625,11 +625,11 @@
   async function ask(form, more = {}) {
     const field = form.elements.question;
     if (!field.value.trim()) return field.focus();
-    if ("answering" in tour.dataset) return refuse(form, "Claude is still answering your last question. Ask this one once it has.");
-    if ("updating" in tour.dataset) return refuse(form, "Claude is updating the tour. Ask this once it has.");
+    if ("answering" in guide.dataset) return refuse(form, "Claude is still answering your last question. Ask this one once it has.");
+    if ("updating" in guide.dataset) return refuse(form, "Claude is updating the guide. Ask this once it has.");
     refuse(form, "");
     const { step, item = "", first = 0, last = 0, why = "", again = "" } = form.dataset;
-    const fields = { session: tour.dataset.session, step, item, first, last, why, again, question: field.value, ...more };
+    const fields = { session: guide.dataset.session, step, item, first, last, why, again, question: field.value, ...more };
     if (!(await send(`${address}/ask`, fields, (words, status) => refuse(form, words, status === 423)))) return;
     field.value = "";
     delete form.dataset.again;
@@ -637,7 +637,7 @@
     if (form === box) closeBox();
     await refreshTalks();
     // Where you would go on from it, and so that this page has the keyboard as the answer comes.
-    const talk = [...tour.querySelectorAll(".tour-page .tour-talk")].find((each) => each.querySelector("[data-waiting]"));
+    const talk = [...guide.querySelectorAll(".guide-page .guide-talk")].find((each) => each.querySelector("[data-waiting]"));
     talk?.scrollIntoView({ block: "nearest" });
     formOf(talk)?.elements.question.focus({ preventScroll: true });
     look(ANSWERING);
@@ -650,12 +650,12 @@
   }
 
   // Where you go on with a conversation: its own box, or that of the question of Claude's it is under.
-  const formOf = (talk) => talk?.querySelector("form") ?? talk?.closest(".tour-why")?.querySelector("form");
+  const formOf = (talk) => talk?.querySelector("form") ?? talk?.closest(".guide-why")?.querySelector("form");
 
   // The same question, in the place of the one that got no answer.
   function askAgain(button) {
-    const exchange = button.closest(".tour-exchange");
-    const form = formOf(exchange.closest(".tour-talk"));
+    const exchange = button.closest(".guide-exchange");
+    const form = formOf(exchange.closest(".guide-talk"));
     if (!form) return;
     form.dataset.again = exchange.dataset.question;
     form.elements.question.value = exchange.querySelector("[data-said]").textContent;
@@ -664,8 +664,8 @@
 
   async function settle(button, how) {
     button.disabled = true;
-    const question = button.closest(".tour-exchange").dataset.question;
-    if (await send(`${address}/ask/${how}`, { session: tour.dataset.session, question })) await refreshTalks();
+    const question = button.closest(".guide-exchange").dataset.question;
+    if (await send(`${address}/ask/${how}`, { session: guide.dataset.session, question })) await refreshTalks();
     button.disabled = false;
   }
 
@@ -675,8 +675,8 @@
   }
 
   root.addEventListener("input", (event) => {
-    if (event.target.matches(".tour-comment textarea")) return size(event.target);
-    if (!event.target.matches(".tour-question textarea")) return;
+    if (event.target.matches(".guide-comment textarea")) return size(event.target);
+    if (!event.target.matches(".guide-question textarea")) return;
     size(event.target);
     delete event.target.form.dataset.again;      // it is another question now
   });
@@ -684,7 +684,7 @@
   // Enter asks, and Shift+Enter begins a line, as in Claude Code. Escape puts the box away.
   // In a comment Enter begins a line, and with Ctrl or Command it sends, as on GitHub.
   root.addEventListener("keydown", (event) => {
-    if (event.target.matches(".tour-comment textarea") && !event.isComposing) {
+    if (event.target.matches(".guide-comment textarea") && !event.isComposing) {
       if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
         event.preventDefault();
         addComment(event.target.form);
@@ -694,7 +694,7 @@
       }
       return;
     }
-    if (!event.target.matches(".tour-question textarea") || event.isComposing) return;
+    if (!event.target.matches(".guide-question textarea") || event.isComposing) return;
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       ask(event.target.form);
@@ -707,39 +707,39 @@
   // An hour after the session last worked, the next question has Claude read all of it again, and costs more for that. The
   // box says so before you ask, and not before it is so.
   function sayLater(form) {
-    const { later, laterCost } = tour.dataset;
-    const line = form.querySelector(".tour-later");
-    line.hidden = !later || "answering" in tour.dataset || "updating" in tour.dataset || Date.now() < Date.parse(later);
+    const { later, laterCost } = guide.dataset;
+    const line = form.querySelector(".guide-later");
+    line.hidden = !later || "answering" in guide.dataset || "updating" in guide.dataset || Date.now() < Date.parse(later);
     line.textContent = `It has been over an hour, so Claude has to read this session again first. That adds about ${laterCost}, for this question only.`;
   }
 
   root.addEventListener("focusin", (event) => {
-    if (event.target.matches(".tour-question textarea")) sayLater(event.target.form);
+    if (event.target.matches(".guide-question textarea")) sayLater(event.target.form);
   });
 
-  // One thing at a time: while Claude answers a question or updates the tour, you can write the next one, and not send it.
+  // One thing at a time: while Claude answers a question or updates the guide, you can write the next one, and not send it.
   function setBusy() {
-    const busy = "answering" in tour.dataset || "updating" in tour.dataset;
-    for (const form of [...tour.querySelectorAll(".tour-question"), ...(box && !isComment(box) ? [box] : [])]) {
+    const busy = "answering" in guide.dataset || "updating" in guide.dataset;
+    for (const form of [...guide.querySelectorAll(".guide-question"), ...(box && !isComment(box) ? [box] : [])]) {
       for (const button of form.querySelectorAll("button[type=submit], [data-quick]")) {
         button.disabled = busy;
-        button.title = !busy ? "" : "updating" in tour.dataset ? "Claude is updating the tour" : "Claude is still answering your last question";
+        button.title = !busy ? "" : "updating" in guide.dataset ? "Claude is updating the guide" : "Claude is still answering your last question";
       }
     }
   }
 
   // ------------------------------------------------- your notes, and your review
 
-  // Put something the tour says at the end of your notes. The button for it then goes to them. The page they are open in, if
+  // Put something the guide says at the end of your notes. The button for it then goes to them. The page they are open in, if
   // one is, hears of it, and shows it without being asked.
   async function toNotes(button) {
     button.disabled = true;
     const { toNotes: what, mark } = button.dataset;
-    const step = button.closest(".tour-page").dataset.mark ?? "";
-    const done = await send(`${address}/note`, { session: tour.dataset.session, step, [what]: mark });
+    const step = button.closest(".guide-page").dataset.mark ?? "";
+    const done = await send(`${address}/note`, { session: guide.dataset.session, step, [what]: mark });
     button.disabled = false;
     if (!done) return;
-    const link = document.importNode(tour.querySelector("#in-notes").content.firstElementChild, true);
+    const link = document.importNode(guide.querySelector("#in-notes").content.firstElementChild, true);
     button.replaceWith(link);
     link.focus({ preventScroll: true });
     document.getElementById("told").textContent = "It is in your notes.";
@@ -754,7 +754,7 @@
   // Begin a comment with some text. One you are writing already is not put away for it.
   function beginComment(text) {
     if (isWritten(box)) {
-      const number = box.closest(".tour-page")?.dataset.step;
+      const number = box.closest(".guide-page")?.dataset.step;
       if (number && Number(number) !== wanted()) go(Number(number));
       setTimeout(() => {
         refuse(box, "You have begun this comment. Add it to your review, or cancel it, and then begin another.");
@@ -775,9 +775,9 @@
   // From a question: on the lines it is about. One about a whole step is on none until you choose them.
   function commentFrom(button) {
     if (!beginComment(button.dataset.starts)) return;
-    const talk = button.closest(".tour-talk[data-item]");
-    const item = button.closest(".tour-item");
-    box.dataset.step = button.closest(".tour-page").dataset.mark;
+    const talk = button.closest(".guide-talk[data-item]");
+    const item = button.closest(".guide-item");
+    box.dataset.step = button.closest(".guide-page").dataset.mark;
     if (!item) putByStep(box);
     else if (talk) openBox(item, Number(talk.dataset.first), Number(talk.dataset.last));
     else openBox(item, 0, rowsOf(item).length - 1);
@@ -792,7 +792,7 @@
   function commentInstead() {
     const { item, first, last } = box.dataset;
     const text = fieldOf(box).value;
-    const on = box.closest(".tour-item");
+    const on = box.closest(".guide-item");
     beginComment("");
     fieldOf(box).value = text;
     if (on?.dataset.item === item) openBox(on, Number(first), Number(last));
@@ -801,7 +801,7 @@
   // A comment that is on no lines yet is over the step's code.
   function putByStep(form) {
     for (const name of ["item", "first", "last"]) delete form.dataset[name];
-    const section = tour.querySelector(`.tour-page[data-mark="${form.dataset.step}"]`) ?? here();
+    const section = guide.querySelector(`.guide-page[data-mark="${form.dataset.step}"]`) ?? here();
     if (!section.dataset.mark) return closeBox();
     form.querySelector("[data-about]").textContent = "Review comment";
     section.querySelector("[data-whole]").after(form);
@@ -828,7 +828,7 @@
     const { step, item, first, last } = form.dataset;
     let found;
     try {
-      const response = await fetch(`${address}/comment?${new URLSearchParams({ session: tour.dataset.session, step, item, first, last })}`, { headers: { "X-Requested-With": "fetch" } });
+      const response = await fetch(`${address}/comment?${new URLSearchParams({ session: guide.dataset.session, step, item, first, last })}`, { headers: { "X-Requested-With": "fetch" } });
       found = response.ok ? await response.json() : { says: (await response.text()).slice(0, 600) };
     } catch {
       found = { says: "Could not reach the app. Is it still running?" };
@@ -871,7 +871,7 @@
       const response = await fetch(`${address}/comment`, {
         method: "POST",
         headers: { "X-Requested-With": "fetch", "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({ session: tour.dataset.session, step, item, first, last, seal, body: field.value }),
+        body: new URLSearchParams({ session: guide.dataset.session, step, item, first, last, seal, body: field.value }),
       });
       if (response.status === 412) {
         goesOn(form, await response.json());
@@ -888,19 +888,19 @@
   // In the box's place, that it is in your review, and the way there. The list is told, since the pull request's row says that
   // you have begun one.
   function added(form, { on, href }) {
-    const link = element("a", "button tour-item-act", "See it on GitHub");
+    const link = element("a", "button guide-item-act", "See it on GitHub");
     Object.assign(link, { href, target: "_blank", rel: "noopener" });
     link.dataset.beside = "exact";
     const dismiss = element("button", "quiet", "Dismiss");
     dismiss.type = "button";
     dismiss.dataset.dismiss = "";
-    const said = element("p", "tour-added", element("span", "", `In your pending review, on ${on}. Only you can see it until you submit the review on GitHub.`), link, dismiss);
+    const said = element("p", "guide-added", element("span", "", `In your pending review, on ${on}. Only you can see it until you submit the review on GitHub.`), link, dismiss);
     form.replaceWith(said);
     if (form === box) box = null;
     paint();
     document.getElementById("told").textContent = "The comment is in your pending review.";
     link.focus({ preventScroll: true });
-    const [repo, number] = tour.dataset.ref.split("#");
+    const [repo, number] = guide.dataset.ref.split("#");
     fetch("/refresh", { method: "POST", headers: { "X-Requested-With": "fetch" }, body: new URLSearchParams({ repo, number }) }).then(tellWindow, () => {});
   }
 
@@ -911,21 +911,21 @@
   // Put each conversation the server sent where it belongs, and take away those it did not. One that is as it was stays
   // as it is. What you are looking at does not move, and what you have written in a box goes with it.
   function placeTalks() {
-    const sent = [...(tour.querySelector(".tour-asked")?.children ?? [])];
-    const begins = (talk) => talk.querySelector(".tour-exchange").dataset.question;
-    holding(topmost(".tour-under, .tour-whole *, [data-following] *"), () => {
-      // One that is somewhere else since the tour was updated goes by another key, and is the same by its first question.
+    const sent = [...(guide.querySelector(".guide-asked")?.children ?? [])];
+    const begins = (talk) => talk.querySelector(".guide-exchange").dataset.question;
+    holding(topmost(".guide-under, .guide-whole *, [data-following] *"), () => {
+      // One that is somewhere else since the guide was updated goes by another key, and is the same by its first question.
       for (const each of sent.filter((one) => !talks.has(one.dataset.talk))) {
         const moved = [...talks].find(([key, { talk }]) => begins(talk) === begins(each) && !sent.some((other) => other.dataset.talk === key));
         if (!moved) continue;
         const [key, { talk }] = moved;
-        (talk.closest(".tour-between") ?? talk).remove();
+        (talk.closest(".guide-between") ?? talk).remove();
         talks.delete(key);
         talks.set(each.dataset.talk, { talk, sent: "" });
       }
       for (const [key, { talk }] of talks) {
         if (sent.some((each) => each.dataset.talk === key)) continue;
-        (talk.closest(".tour-between") ?? talk).remove();
+        (talk.closest(".guide-between") ?? talk).remove();
         talks.delete(key);
       }
       for (const each of sent) {
@@ -947,16 +947,16 @@
         if (!talk.isConnected) place(talk);
       }
     });
-    for (const row of tour.querySelectorAll(".is-asked")) row.classList.remove("is-asked");
+    for (const row of guide.querySelectorAll(".is-asked")) row.classList.remove("is-asked");
     for (const { talk } of talks.values()) {
-      const item = talk.dataset.why ? null : talk.closest(".tour-item");
+      const item = talk.dataset.why ? null : talk.closest(".guide-item");
       if (item) for (const row of rowsOf(item).slice(Number(talk.dataset.first), Number(talk.dataset.last) + 1)) row.classList.add("is-asked");
     }
-    for (const why of tour.querySelectorAll(".tour-why")) {
-      const asked = why.querySelectorAll(".tour-exchange").length;
+    for (const why of guide.querySelectorAll(".guide-why")) {
+      const asked = why.querySelectorAll(".guide-exchange").length;
       why.querySelector("[data-follow-ups]").textContent = asked ? `${asked} follow-up${asked === 1 ? "" : "s"}` : "";
     }
-    for (const field of tour.querySelectorAll(".tour-page .tour-question textarea")) if (field.value) size(field);
+    for (const field of guide.querySelectorAll(".guide-page .guide-question textarea")) if (field.value) size(field);
     keepBox();
     setBusy();
     listTalks();
@@ -964,25 +964,25 @@
   }
 
   function place(talk) {
-    if (talk.dataset.n === "0") return tour.querySelector("[data-gone]")?.append(talk);       // its step is not in the tour any more
-    const section = tour.querySelector(`.tour-page[data-mark="${talk.dataset.step}"]`);
-    if (talk.dataset.why) return section?.querySelector(`.tour-why[data-fold="${talk.dataset.why}"] [data-following]`)?.append(talk);
-    const item = talk.dataset.item && section?.querySelector(`.tour-item[data-item="${talk.dataset.item}"]`);
+    if (talk.dataset.n === "0") return guide.querySelector("[data-gone]")?.append(talk);       // its step is not in the guide any more
+    const section = guide.querySelector(`.guide-page[data-mark="${talk.dataset.step}"]`);
+    if (talk.dataset.why) return section?.querySelector(`.guide-why[data-fold="${talk.dataset.why}"] [data-following]`)?.append(talk);
+    const item = talk.dataset.item && section?.querySelector(`.guide-item[data-item="${talk.dataset.item}"]`);
     const row = item && rowsOf(item)[Number(talk.dataset.last)];
     if (row) insertUnder(row, talk);
     else section?.querySelector("[data-whole]")?.append(talk);
   }
 
-  // On the start page: what you asked, by step and in the order you asked it, with the file and lines each is about, and
+  // On the overview: what you asked, by step and in the order you asked it, with the file and lines each is about, and
   // the way to it.
   function listTalks() {
-    const list = tour.querySelector(".tour-yours");
+    const list = guide.querySelector(".guide-yours");
     if (!list) return;
-    const asked = [...tour.querySelectorAll(".tour-page .tour-exchange")];
+    const asked = [...guide.querySelectorAll(".guide-page .guide-exchange")];
     list.hidden = !asked.length;
     const groups = sections().slice(1).map((section) => {
       const mine = asked.filter((exchange) => section.contains(exchange));
-      const order = [...tour.querySelectorAll(".tour-asked .tour-exchange")].map((exchange) => exchange.dataset.question);
+      const order = [...guide.querySelectorAll(".guide-asked .guide-exchange")].map((exchange) => exchange.dataset.question);
       mine.sort((one, other) => order.indexOf(one.dataset.question) - order.indexOf(other.dataset.question));
       if (!mine.length) return null;
       const heading = element("h3", "", `${section.dataset.step}. ${titleOf(Number(section.dataset.step))}`);
@@ -994,7 +994,7 @@
   function rowFor(exchange) {
     const state = "waiting" in exchange.dataset ? " (being answered)" : exchange.querySelector(".session-error") ? " (not answered)" : "";
     const button = element(
-      "button", "tour-yours-row", element("span", "", exchange.querySelector("[data-said]").textContent),
+      "button", "guide-yours-row", element("span", "", exchange.querySelector("[data-said]").textContent),
       element("span", "fine", `${exchange.dataset.askedOf}${state}`),
     );
     button.type = "button";
@@ -1003,19 +1003,19 @@
     return element("li", "", button);
   }
 
-  const exchangeOf = (question) => tour.querySelector(`.tour-page .tour-exchange[data-question="${question}"]`);
+  const exchangeOf = (question) => guide.querySelector(`.guide-page .guide-exchange[data-question="${question}"]`);
 
   function goToQuestion(question) {
     const exchange = exchangeOf(question);
     if (!exchange) return;
     const show = () => {
-      const item = exchange.closest(".tour-item");
+      const item = exchange.closest(".guide-item");
       if (item && "closed" in item.dataset) toggle(item);
-      const talk = exchange.closest(".tour-fold");
+      const talk = exchange.closest(".guide-fold");
       if ("closed" in talk.dataset) toggleFold(talk);
       exchange.scrollIntoView({ block: "center" });
     };
-    const number = Number(exchange.closest(".tour-talk").dataset.n);
+    const number = Number(exchange.closest(".guide-talk").dataset.n);
     if (wanted() === number) return show();
     window.addEventListener("hashchange", () => setTimeout(show, 0), { once: true });
     go(number);
@@ -1025,15 +1025,15 @@
   // well be reading something else. Either is the way to it.
   let awaited = "";            // the question whose answer you have not seen
   const watcher = new IntersectionObserver((seenNow) => {
-    if (!seenNow.some((entry) => entry.isIntersecting) || "answering" in tour.dataset) return;
+    if (!seenNow.some((entry) => entry.isIntersecting) || "answering" in guide.dataset) return;
     awaited = "";
     sayNews();
   });
 
   function sayNews() {
-    const button = tour.querySelector("[data-news]");
+    const button = guide.querySelector("[data-news]");
     if (!button) return;
-    const waiting = tour.querySelector(".tour-page .tour-exchange[data-waiting]");
+    const waiting = guide.querySelector(".guide-page .guide-exchange[data-waiting]");
     const before = awaited;
     if (waiting) awaited = waiting.dataset.question;
     const exchange = awaited && exchangeOf(awaited);
@@ -1045,7 +1045,7 @@
     }
     button.dataset.toQuestion = awaited;
     // In a narrow panel it is the dot alone, which is still once Claude has answered.
-    button.replaceChildren(element("span", waiting ? "tour-pulse" : "tour-pulse is-still"), element("span", "tour-wide", waiting ? "Answering" : "Answered"));
+    button.replaceChildren(element("span", waiting ? "guide-pulse" : "guide-pulse is-still"), element("span", "guide-wide", waiting ? "Answering" : "Answered"));
     button.setAttribute("aria-label", waiting ? "Answering" : "Answered");
     button.title = waiting ? "Go to the question Claude is answering" : "Go to Claude’s answer";
     if (waiting) return;
@@ -1055,21 +1055,21 @@
 
   // Take in what was asked and answered since, and nothing else of the page.
   async function refreshTalks() {
-    const fresh = await fetchTour();
+    const fresh = await fetchGuide();
     if (!fresh) return;
-    if (fresh.dataset.session !== tour.dataset.session) return takeIn(fresh);
-    const now = fresh.querySelector(".tour-asked");
-    const was = parts.get("tour-asked");
+    if (fresh.dataset.session !== guide.dataset.session) return takeIn(fresh);
+    const now = fresh.querySelector(".guide-asked");
+    const was = parts.get("guide-asked");
     if (!now || !was) return;
-    const answered = "answering" in tour.dataset && !("answering" in fresh.dataset);
+    const answered = "answering" in guide.dataset && !("answering" in fresh.dataset);
     for (const name of ["asked", "answering", "canAsk", "later", "laterCost"]) {
-      if (name in fresh.dataset) tour.dataset[name] = fresh.dataset[name];
-      else delete tour.dataset[name];
+      if (name in fresh.dataset) guide.dataset[name] = fresh.dataset[name];
+      else delete guide.dataset[name];
     }
     const sent = now.outerHTML;
     const part = document.adoptNode(now);
     was.part.replaceWith(part);
-    parts.set("tour-asked", { part, sent });
+    parts.set("guide-asked", { part, sent });
     placeTalks();
     if (answered) {
       seen = "";                             // it is news on its row, unless you have the keyboard here
@@ -1079,9 +1079,9 @@
 
   // ------------------------------------------------------- making one
 
-  // Bring the tour up to date with new commits. What Claude has to read again first is said before you press the button.
+  // Bring the guide up to date with new commits. What Claude has to read again first is said before you press the button.
   function openUpdate() {
-    const dialog = tour.querySelector("#update-tour");
+    const dialog = guide.querySelector("#update-guide");
     const form = dialog.querySelector("form");
     refuse(form, "");
     sayReading(form);
@@ -1091,7 +1091,7 @@
   function sayReading(form) {
     const line = form.querySelector("[data-reading-again]");
     const [until, cost] = JSON.parse(form.dataset.reading)[form.elements.model.value] ?? [];
-    const why = until ? "It has been over an hour since Claude last worked on this tour" : "Another model worked on this tour last";
+    const why = until ? "It has been over an hour since Claude last worked on this guide" : "Another model worked on this guide last";
     line.hidden = !cost || Boolean(until && Date.now() < Date.parse(until));
     line.textContent = `${why}, so Claude has to read all of it again first. That adds about ${cost}.`;
   }
@@ -1111,19 +1111,19 @@
 
   root.addEventListener("submit", async (event) => {
     const form = event.target;
-    if (form.matches("[data-tour-update]")) {
+    if (form.matches("[data-guide-update]")) {
       event.preventDefault();
       return update(form);
     }
-    if (form.matches("[data-tour-comment]")) {
+    if (form.matches("[data-guide-comment]")) {
       event.preventDefault();
       return addComment(form);
     }
-    if (form.matches("[data-tour-question]")) {
+    if (form.matches("[data-guide-question]")) {
       event.preventDefault();
       return ask(form);
     }
-    if (!form.matches("[data-tour-make], [data-tour-stop]")) return;
+    if (!form.matches("[data-guide-make], [data-guide-stop]")) return;
     event.preventDefault();
     const button = form.querySelector("button[type=submit]");
     button.disabled = true;                 // it takes a moment, and one click is enough
@@ -1137,7 +1137,7 @@
     tellWindow();
   });
 
-  // What earlier tours came to with the model and effort chosen, once there have been any.
+  // What earlier guides came to with the model and effort chosen, once there have been any.
   function sayCost(form) {
     const line = form.querySelector("[data-cost-of]");
     const words = JSON.parse(form.dataset.costs)[`${form.elements.model.value} ${form.elements.effort.value}`] ?? "";
@@ -1146,53 +1146,53 @@
   }
 
   root.addEventListener("change", (event) => {
-    const form = event.target.closest("[data-tour-make]");
+    const form = event.target.closest("[data-guide-make]");
     if (form) sayCost(form);
-    const other = event.target.closest("[data-tour-update]");
+    const other = event.target.closest("[data-guide-update]");
     if (other) sayReading(other);
   });
 
   // ------------------------------------------------------ keeping current
 
   // The page's contents, as the server has them now.
-  async function fetchTour() {
+  async function fetchGuide() {
     try {
       const response = await fetch(`${address}?partial=1`, { headers: { "X-Requested-With": "fetch" } });
-      return response.ok ? new DOMParser().parseFromString(await response.text(), "text/html").querySelector(".tour") : null;
+      return response.ok ? new DOMParser().parseFromString(await response.text(), "text/html").querySelector(".guide") : null;
     } catch {
       return null;                          // the next look will do
     }
   }
 
   async function refresh() {
-    const fresh = await fetchTour();
+    const fresh = await fetchGuide();
     if (fresh) takeIn(fresh);
   }
 
   // Take in what is new on the server's page. A part that is as it was stays as it is, with your place in it.
   function takeIn(fresh) {
-    if (!sections().length || !fresh.querySelector(".tour-page") || fresh.dataset.session !== tour.dataset.session) {
-      // Another tour opens at the step it was left at, or at its start, and not at the one you had open in this one.
+    if (!sections().length || !fresh.querySelector(".guide-page") || fresh.dataset.session !== guide.dataset.session) {
+      // Another guide opens at the step it was left at, or at the overview, and not at the one you had open in this one.
       history.replaceState(null, "", location.pathname + location.search);
-      tour.replaceWith(document.adoptNode(fresh));
-      tour = root.querySelector(".tour");
-      parts = partsOf(tour);
+      guide.replaceWith(document.adoptNode(fresh));
+      guide = root.querySelector(".guide");
+      parts = partsOf(guide);
     } else {
       const reading = whereReading();
       const written = whatWritten();
       const choosing = whatChoosing();
-      // Once the tour has been updated, the step you are at can have another number, or be gone.
-      const renewed = fresh.dataset.updatedFrom && fresh.dataset.updatedFrom === tour.dataset.commit;
+      // Once the guide has been updated, the step you are at can have another number, or be gone.
+      const renewed = fresh.dataset.updatedFrom && fresh.dataset.updatedFrom === guide.dataset.commit;
       const now = partsOf(fresh);
-      for (const name of Object.keys(tour.dataset)) if (!(name in fresh.dataset)) delete tour.dataset[name];
-      Object.assign(tour.dataset, fresh.dataset);
+      for (const name of Object.keys(guide.dataset)) if (!(name in fresh.dataset)) delete guide.dataset[name];
+      Object.assign(guide.dataset, fresh.dataset);
       for (const [name, was] of parts) if (!now.has(name)) was.part.remove();
       let last = null;
       for (const [name, is] of now) {
         const was = parts.get(name);
         const part = was && was.sent === is.sent ? was.part : document.adoptNode(is.part);
         if (was && part !== was.part) was.part.replaceWith(part);
-        else if (!was) last ? last.after(part) : tour.prepend(part);
+        else if (!was) last ? last.after(part) : guide.prepend(part);
         is.part = last = part;
       }
       parts = now;
@@ -1209,23 +1209,23 @@
   // The list of the steps, if you have it open, and which of them the keyboard is on. The bar is drawn anew with each step
   // that Claude has written.
   function whatChoosing() {
-    const menu = tour.querySelector(".step-menu[open]");
+    const menu = guide.querySelector(".step-menu[open]");
     return menu && { menu, on: menu.contains(document.activeElement) ? document.activeElement.dataset.go ?? "" : null };
   }
 
   function goOnChoosing({ menu, on }) {
     if (menu.isConnected) return;
-    const now = tour.querySelector(".step-menu");
+    const now = guide.querySelector(".step-menu");
     now.open = true;
     if (on !== null) (on ? choiceOf(on) : now.querySelector("summary"))?.focus({ preventScroll: true });
   }
 
   // What you have written about a step, or after a question in it, and not sent yet, for when the step is drawn anew.
   function whatWritten() {
-    return [...tour.querySelectorAll(".tour-page .tour-question:not([data-item]) textarea")]
+    return [...guide.querySelectorAll(".guide-page .guide-question:not([data-item]) textarea")]
       .filter((field) => field.value || field === document.activeElement)
       .map((field) => ({
-        step: field.closest(".tour-page").dataset.step, why: field.form.dataset.why, value: field.value, field,
+        step: field.closest(".guide-page").dataset.step, why: field.form.dataset.why, value: field.value, field,
         typing: field === document.activeElement ? [field.selectionStart, field.selectionEnd] : null,
       }));
   }
@@ -1233,7 +1233,7 @@
   function putBack(written, stepNow) {
     for (const { step, why, value, field, typing } of written) {
       if (field.isConnected) continue;
-      const forms = [...(stepNow(step)?.querySelectorAll(".tour-question:not([data-item])") ?? [])];
+      const forms = [...(stepNow(step)?.querySelectorAll(".guide-question:not([data-item])") ?? [])];
       const to = (forms.find((form) => form.dataset.why === why) ?? forms.find((form) => !form.dataset.why))?.elements.question;
       if (!to || to.value) continue;
       to.value = value;
@@ -1246,9 +1246,9 @@
   function whereReading() {
     const steady = here() && topmost("dialog");
     if (!steady) return [];
-    const under = [...here().querySelectorAll(".tour-item > header")].find((header) => header.getBoundingClientRect().top > steady.getBoundingClientRect().top);
+    const under = [...here().querySelectorAll(".guide-item > header")].find((header) => header.getBoundingClientRect().top > steady.getBoundingClientRect().top);
     return [steady, under].filter(Boolean).map((part) => {
-      const item = part.closest(".tour-item");
+      const item = part.closest(".guide-item");
       const row = item ? rowsOf(item).indexOf(part.closest("tr[data-row]")) : -1;
       return { part, item: item?.dataset.item, row, says: part.textContent, name: part.localName, top: part.getBoundingClientRect().top };
     });
@@ -1258,7 +1258,7 @@
     for (const { part, item, row, says, name, top } of places) {
       let now = part.isConnected ? part : null;
       if (!now && item) {
-        const found = here().querySelector(`.tour-item[data-item="${item}"]`);
+        const found = here().querySelector(`.guide-item[data-item="${item}"]`);
         now = found && (rowsOf(found)[row] ?? found.querySelector("header"));
       }
       now ??= item ? null : [...here().querySelectorAll(name)].find((each) => each.textContent === says);
@@ -1267,7 +1267,7 @@
   }
 
   let timer = null;
-  const pace = () => ("answering" in tour.dataset ? ANSWERING : "making" in tour.dataset || "looking" in tour.dataset ? WRITING : RESTING);
+  const pace = () => ("answering" in guide.dataset ? ANSWERING : "making" in guide.dataset || "looking" in guide.dataset ? WRITING : RESTING);
 
   function look(wait) {
     clearTimeout(timer);
@@ -1280,25 +1280,25 @@
   async function check() {
     let now;
     try {
-      const about = new URLSearchParams({ session: tour.dataset.session ?? "", looking: document.hasFocus() ? "1" : "0" });
+      const about = new URLSearchParams({ session: guide.dataset.session ?? "", looking: document.hasFocus() ? "1" : "0" });
       const response = await fetch(`${address}/status?${about}`, { headers: { Accept: "application/json" } });
       if (!response.ok) return;
       now = await response.json();
     } catch {
       return;
     }
-    if (now.version !== tour.dataset.version) {
-      const [updating, was] = ["updating" in tour.dataset, tour.dataset.commit];
+    if (now.version !== guide.dataset.version) {
+      const [updating, was] = ["updating" in guide.dataset, guide.dataset.commit];
       await refresh();
-      if (updating && !("updating" in tour.dataset)) {
-        document.getElementById("told").textContent = tour.dataset.commit === was ? "The tour was not updated." : "The tour has been updated.";
+      if (updating && !("updating" in guide.dataset)) {
+        document.getElementById("told").textContent = guide.dataset.commit === was ? "The guide was not updated." : "The guide has been updated.";
         seen = "";                           // it is news on its row, unless you have the keyboard here
         noteSeen();
       }
     }
-    else if ("asked" in now && now.asked !== tour.dataset.asked) await refreshTalks();
-    for (const line of tour.querySelectorAll(".tour-page [data-doing]")) if (now.doing) line.textContent = `${now.doing}…`;
-    const cost = tour.querySelector("[data-cost]");
+    else if ("asked" in now && now.asked !== guide.dataset.asked) await refreshTalks();
+    for (const line of guide.querySelectorAll(".guide-page [data-doing]")) if (now.doing) line.textContent = `${now.doing}…`;
+    const cost = guide.querySelector("[data-cost]");
     if (cost && now.cost) cost.textContent = `Cost so far: ${now.cost}.`;
   }
 
@@ -1315,11 +1315,11 @@
     if (!document.hidden) await refresh();
   };
 
-  // A finished tour is news on its row until you have looked at it: until this page has it on show with the keyboard,
+  // A finished guide is news on its row until you have looked at it: until this page has it on show with the keyboard,
   // or you do something in it. Being on the screen is not enough, since it may have finished with nobody there.
   async function noteSeen() {
-    const session = tour.dataset.session;
-    if (!session || session === seen || document.hidden || "making" in tour.dataset || !document.hasFocus()) return;
+    const session = guide.dataset.session;
+    if (!session || session === seen || document.hidden || "making" in guide.dataset || !document.hasFocus()) return;
     seen = session;
     if (await send(`/session/${encodeURIComponent(session)}/seen`)) tellWindow();
   }
@@ -1327,14 +1327,14 @@
 
   // -------------------------------------------- where lines are in their file
 
-  // The whole file that an item's lines are from, in a dialog over the tour: at those lines, which are marked, with what
+  // The whole file that an item's lines are from, in a dialog over the guide: at those lines, which are marked, with what
   // the pull request changes. It is there to look around in, and nothing in it can be asked about or changed.
   const dialog = document.getElementById("whole-file");
 
   async function openFile(item) {
     let text;
     try {
-      const about = new URLSearchParams({ session: tour.dataset.session, item: item.dataset.item });
+      const about = new URLSearchParams({ session: guide.dataset.session, item: item.dataset.item });
       const response = await fetch(`${address}/file?${about}`, { headers: { "X-Requested-With": "fetch" } });
       text = await response.text();
       if (!response.ok) return say(text.slice(0, 600));
@@ -1358,7 +1358,7 @@
   });
 
   // While the file is open, the wheel is for it, wherever the browser would send it. A browser goes on sending the wheel to
-  // what it last scrolled until the pointer has moved or some time has passed: to the tour, that is, if you scrolled that
+  // what it last scrolled until the pointer has moved or some time has passed: to the guide, that is, if you scrolled that
   // and then opened the file. So this scrolls the file itself.
   window.addEventListener("wheel", (event) => {
     const scroller = dialog.open && !event.ctrlKey && dialog.querySelector(".file-scroll");
@@ -1490,11 +1490,11 @@
     return lines;
   }
 
-  // Draw the map to fit the start page's width: it never scrolls sideways. dagre works out where each box goes and the way
+  // Draw the map to fit the overview's width: it never scrolls sideways. dagre works out where each box goes and the way
   // of each arrow; the boxes are buttons that go to their steps, and the rest is lines and text. With too little room for
   // it to be read, the list of its arrows is there instead.
   function drawMap() {
-    const place = tour.querySelector(".tour-map");
+    const place = guide.querySelector(".guide-map");
     if (!place || !window.dagre) return;
     const room = place.parentElement.clientWidth;
     if (!room) return;                       // not on show, so there is nothing to measure
@@ -1505,8 +1505,8 @@
     const next = sections().find((section) => Number(section.dataset.step) > 0 && progress(section).done < progress(section).of)?.dataset.step;
     const boxes = new Map(map.nodes.map((node) => {
       const button = element(
-        "button", `tour-node${String(node.step) === next ? " is-next" : ""}`,
-        element("span", "tour-n", element("span", "", String(node.step))),
+        "button", `guide-node${String(node.step) === next ? " is-next" : ""}`,
+        element("span", "guide-n", element("span", "", String(node.step))),
         element("span", "", element("b", "", node.label), document.createTextNode(node.note)),
       );
       button.type = "button";
@@ -1515,7 +1515,7 @@
       button.classList.add(...newsOf(node.step));
       return [node.id, button];
     }));
-    place.replaceChildren(element("div", "tour-drawn", ...boxes.values()));
+    place.replaceChildren(element("div", "guide-drawn", ...boxes.values()));
     const sizes = new Map([...boxes].map(([name, box]) => [name, { width: box.offsetWidth, height: box.offsetHeight }]));
     const graph = new window.dagre.graphlib.Graph({ compound: true, multigraph: true });
     graph.setGraph({ rankdir: "TB", nodesep: 20, ranksep: 28, edgesep: 12, marginx: 8, marginy: 20 });
@@ -1536,14 +1536,14 @@
     place.parentElement.classList.toggle("is-drawn", fits);
     if (!fits) return place.replaceChildren();
 
-    const drawn = element("div", "tour-drawn");
+    const drawn = element("div", "guide-drawn");
     const at = (made, left, top, wide, high) => Object.assign(made.style, { left: `${left}px`, top: `${top}px`, width: `${wide}px`, height: `${high}px` });
     Object.assign(drawn.style, { width: `${width}px`, height: `${height}px` });
     const names = [];
     for (const group of groups) {
       const box = graph.node(`group ${group.id}`);
-      const band = element("div", "tour-band");
-      const name = element("span", "tour-band-name", group.label);
+      const band = element("div", "guide-band");
+      const name = element("span", "guide-band-name", group.label);
       Object.assign(name.style, { left: `${box.x - box.width / 2 + 8}px`, top: `${box.y - box.height / 2 - 14}px` });
       names.push(name);
       at(band, box.x - box.width / 2, box.y - box.height / 2 - 18, box.width, box.height + 24);      // room for its name
@@ -1563,7 +1563,7 @@
       const [from, to] = points.slice(-2);
       const angle = Math.atan2(to.y - from.y, to.x - from.x);
       const wing = (turn) => `${to.x - 9 * Math.cos(angle + turn)} ${to.y - 9 * Math.sin(angle + turn)}`;
-      lines.append(shape("path", { class: "tour-line", d: path }), shape("path", { class: "tour-tip", d: `M${to.x} ${to.y} L${wing(0.42)} L${wing(-0.42)} Z` }));
+      lines.append(shape("path", { class: "guide-line", d: path }), shape("path", { class: "guide-tip", d: `M${to.x} ${to.y} L${wing(0.42)} L${wing(-0.42)} Z` }));
       label.forEach((line, index) => {
         const text = shape("text", { x, y: y + 4 + (index - (label.length - 1) / 2) * 16, "text-anchor": "middle" });
         text.textContent = line;
@@ -1602,7 +1602,7 @@
   // ------------------------------------------------------------- to begin
 
   function start() {
-    for (const form of tour.querySelectorAll("[data-tour-make]")) sayCost(form);
+    for (const form of guide.querySelectorAll("[data-guide-make]")) sayCost(form);
     if (sections().length) sayProgress();
     goOnWhereLeft();
     show();

@@ -10,11 +10,11 @@ not: it uses your own data, syncs with GitHub and has Claude read in the backgro
 two of those over one data folder fight (see cli.hold_data_lock). .claude/launch.json
 starts this one for previews.
 
-A review comment drafted in the tour goes to a stand-in for GitHub, which keeps it until the
+A review comment drafted in the guide goes to a stand-in for GitHub, which keeps it until the
 demo stops and prints what it was sent.
 
-With --new-commits, the pull request that has a tour has two commits newer than it, and
-tours can be made, updated, and asked about, with stand_in_claude.py for Claude.
+With --new-commits, the pull request that has a guide has two commits newer than it, and
+guides can be made, updated, and asked about, with stand_in_claude.py for Claude.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m tests.demo_server", description=__doc__.split("\n\n")[0])
     parser.add_argument("--port", type=int, default=int(os.environ.get("PORT") or DEMO_PORT))
     parser.add_argument("--home", type=Path, help="keep the demo's files here between runs (default: a new temporary folder)")
-    parser.add_argument("--new-commits", action="store_true", help="have the tour be behind its pull request, with a stand-in for Claude to update it")
+    parser.add_argument("--new-commits", action="store_true", help="have the guide be behind its pull request, with a stand-in for Claude to update it")
     args = parser.parse_args(argv)
     home = (args.home or Path(tempfile.mkdtemp(prefix="review-docket-demo-"))).resolve()
     try:
@@ -68,11 +68,11 @@ def serve(home: Path, port: int, *, new_commits: bool = False) -> int:
         raw["sessions"] = {"notes_dir": "notes", "claude": str(stand_in(home)), "clone_url": f"{home}/github/{{repo}}", "post_reviews": False}
     config = parse_config(raw, base_dir=home)
     if not config.cache_db_path.exists():
-        seed(config, head=seed_new_commits(config, home / "github" / CORE) if new_commits else seed_tour(config, home / "tour"))
+        seed(config, head=seed_new_commits(config, home / "github" / CORE) if new_commits else seed_guide(config, home / "guide"))
     if new_commits:
         from review_docket.sessions import SessionManager
 
-        from .tour_case import talk
+        from .guide_case import talk
 
         more["sessions"] = SessionManager(config, converse=lambda pr_id: talk())
     from review_docket.sync import SyncStats
@@ -183,38 +183,38 @@ def demo_figures(*, claimed: bool) -> dict:
     }
 
 
-TOUR_SESSION = "00000000-0000-4000-8000-000000000101"
+GUIDE_SESSION = "00000000-0000-4000-8000-000000000101"
 
 
 def seed_new_commits(config, github: Path) -> str:
-    """The same tour, in a session that can be gone on with, and two commits since. `github` is the repository to have the
+    """The same guide, in a session that can be gone on with, and two commits since. `github` is the repository to have the
     pull request on it. Says which commit that is at now."""
-    from review_docket import checkout, sessions, tour
+    from review_docket import checkout, guide, sessions
 
-    from .tour_case import BIGGER, git, make_tree, push
+    from .guide_case import BIGGER, git, make_tree, push
 
     make_tree(github)
     git(github, "update-ref", "refs/pull/101/head", "HEAD")
     tree = checkout.prepare(repos_dir=config.repos_dir, checkouts_dir=config.checkouts_dir, clone_url=config.sessions.clone_url,
                             repo=CORE, number=101, base_ref="main").path
     made = (datetime.now(timezone.utc) - timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    head = seed_tour(config, config.tours_dir, tree=tree, work=config.tours_dir / TOUR_SESSION)
+    head = seed_guide(config, config.guides_dir, tree=tree, work=config.guides_dir / GUIDE_SESSION)
     sessions.SessionStore(config.sessions_db_path).add(
-        id=TOUR_SESSION, pr_id="D1", repo=CORE, number=101, name="Tour openedx-core#101", profile=sessions.TOUR, profile_label=sessions.TOUR_LABEL,
-        model="opus", effort="high", permission_mode="", state="finished", cwd=str(config.tours_dir / TOUR_SESSION), checkout=str(tree), head_sha=head,
+        id=GUIDE_SESSION, pr_id="D1", repo=CORE, number=101, name="Guide openedx-core#101", profile=sessions.GUIDE, profile_label=sessions.GUIDE_LABEL,
+        model="opus", effort="high", permission_mode="", state="finished", cwd=str(config.guides_dir / GUIDE_SESSION), checkout=str(tree), head_sha=head,
         created_at=made, started_at=made, finished_at=made, seen_at=made, run_cost_usd=1.12,
     )
-    transcript = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "projects" / "demo" / f"{TOUR_SESSION}.jsonl"
+    transcript = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "projects" / "demo" / f"{GUIDE_SESSION}.jsonl"
     transcript.parent.mkdir(parents=True, exist_ok=True)
     transcript.write_text(json.dumps({"type": "assistant", "timestamp": made, "message": {
-        "id": "m1", "model": "claude-opus-5-6", "stop_reason": "end_turn", "content": [{"type": "text", "text": "The tour is written."}],
+        "id": "m1", "model": "claude-opus-5-6", "stop_reason": "end_turn", "content": [{"type": "text", "text": "The guide is written."}],
         "usage": {"input_tokens": 2, "output_tokens": 1000, "cache_read_input_tokens": 136_000},
     }}) + "\n")
-    folder = tour.tour_folder(config, CORE, 101, sensitive=False)
-    kept = tour.kept_tour(folder)
+    folder = guide.guide_folder(config, CORE, 101, sensitive=False)
+    kept = guide.kept_guide(folder)
     second = kept["outline"]["steps"][1]["mark"]
-    first = tour.items_of(kept, second)[0]
-    tour.set_marks(folder, TOUR_SESSION, step=second, items=tour.items_of(kept, second), item=first, done=True)
+    first = guide.items_of(kept, second)[0]
+    guide.set_marks(folder, GUIDE_SESSION, step=second, items=guide.items_of(kept, second), item=first, done=True)
     push(github, BIGGER, "feat: keep more, and let one be forgotten")
     head = push(github, {"libraries/admin.py": '"""What an operator can do."""\n\nfrom . import cache\n\n\ndef forget_all():\n    for key in list(cache._seen):\n        cache.forget(key)\n'},
                 "feat: forget all of them at once")
@@ -222,31 +222,31 @@ def seed_new_commits(config, github: Path) -> str:
     return head
 
 
-def seed_tour(config, folder: Path, *, tree: Path | None = None, work: Path | None = None) -> str:
-    """Keep a tour of the first pull request, as though Claude had made one two hours ago, with one of its steps done and
+def seed_guide(config, folder: Path, *, tree: Path | None = None, work: Path | None = None) -> str:
+    """Keep a guide to the first pull request, as though Claude had made one two hours ago, with one of its steps done and
     a question asked about the other. Says which commit it is of."""
-    from review_docket import tour
+    from review_docket import guide
 
-    from .tour_case import answer, as_written, make_tree, talk, write_tour
+    from .guide_case import answer, as_written, make_tree, talk, write_guide
 
     tree = tree or make_tree(folder / "checkout")
-    working = tour.Working(work or folder / "work")
+    working = guide.Working(work or folder / "work")
     change = working.prepare(tree, "main", talk())
-    write_tour(working.written, *as_written(tree))
+    write_guide(working.written, *as_written(tree))
     draft = working.read(tree)
-    kept = tour.tour_folder(config, CORE, 101, sensitive=False)
-    tour.keep(kept, {
-        "session": TOUR_SESSION, "repo": CORE, "number": 101, "complete": True, "state": "finished",
+    kept = guide.guide_folder(config, CORE, 101, sensitive=False)
+    guide.keep(kept, {
+        "session": GUIDE_SESSION, "repo": CORE, "number": 101, "complete": True, "state": "finished",
         "made_at": (datetime.now(timezone.utc) - timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "model": "claude-opus-5-6", "effort": "high", "cost": 1.12,
     }, change, draft)
-    whole = tour.kept_tour(kept)
+    whole = guide.kept_guide(kept)
     first = whole["outline"]["steps"][0]["mark"]
-    tour.set_marks(kept, whole["session"], step=first, items=tour.items_of(whole, first), done=True)
-    step = tour.shown(whole, tour.Marks(), repo=CORE, number=101)["steps"][1]
-    about = tour.asked_about(whole, step["mark"], step["places"][0]["mark"], 2, 3)
-    tour.keep_asked(kept, whole["session"], {
-        "id": "000000000101", **{part: about[part] for part in tour.ABOUT},
+    guide.set_marks(kept, whole["session"], step=first, items=guide.items_of(whole, first), done=True)
+    step = guide.shown(whole, guide.Marks(), repo=CORE, number=101)["steps"][1]
+    about = guide.asked_about(whole, step["mark"], step["places"][0]["mark"], 2, 3)
+    guide.keep_asked(kept, whole["session"], {
+        "id": "000000000101", **{part: about[part] for part in guide.ABOUT},
         "question": "Why move it to the end?", "asked_at": "2030-01-01T12:00:00Z", "answered_at": "2030-01-01T12:00:14Z", "cost": 0.18,
         **working.checker(tree).answer(answer(tree)),
     })

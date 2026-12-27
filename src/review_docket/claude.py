@@ -218,22 +218,22 @@ def resume_command(
     return command
 
 
-# All that Claude may use as it makes a tour, or answers a question about one.
+# All that Claude may use as it makes a guide, or answers a question about one.
 READING = ("Read", "Grep", "Glob")
 
 
-def tour_command(
-    claude: str, *, session_id: str, name: str, model: str, effort: str, checkout: Path, resume: bool = False, writes: bool = True,
+def guide_command(
+    claude: str, *, session_id: str, name: str, model: str, effort: str, checkout: Path, resume: bool = False, writes: str = "guide",
 ) -> list[str]:
-    """The command that has Claude make a tour of a pull request, or, with `resume`, go on with one it is making. Without
+    """The command that has Claude make a guide to a pull request, or, with `resume`, go on with one it is making. Without
     `writes` it is to answer a question about one it has made, and can only read.
 
     It is held to less than a review is, since nobody watches it work and it needs so little. It can read two folders:
-    the one it runs in, and the checkout, which the settings name (see working_in). It can write under tour/ in the
+    the one it runs in, and the checkout, which the settings name (see working_in). It can write under `writes` in the
     first and nowhere else. It has no tool that runs a command, so nothing the pull request holds can be run.
     `--restricted` holds the file tools to those folders, `--safe-mode` leaves out every setting, skill and instruction
     but these, and "dontAsk" refuses what is not allowed instead of waiting for an answer nobody will give. A Claude
-    Code that does not know these options refuses to start, so a tour is never made with more than this.
+    Code that does not know these options refuses to start, so a guide is never made with more than this.
     """
     command = [claude, "-p", "--resume" if resume else "--session-id", session_id]
     if not resume:
@@ -244,7 +244,7 @@ def tour_command(
         "--output-format", "stream-json", "--verbose",
         *working_in((checkout,)),
         "--tools", ",".join((*READING, "Write") if writes else READING),
-        "--allowedTools", *READING, *(("Edit(tour/**)",) if writes else ()),     # which goes for every tool that changes a file
+        "--allowedTools", *READING, *((f"Edit({writes}/**)",) if writes else ()),     # which goes for every tool that changes a file
     ]
 
 

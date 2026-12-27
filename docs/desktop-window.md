@@ -20,7 +20,7 @@ begin with, in this order, with GitHub in front:
 | GitHub | The pull request's page on GitHub. |
 | Claude | Its Claude review: the first pass as Claude works, then the session carried on in a terminal. See [Watching the first pass](claude.md#watching-the-first-pass) and [Carrying a review on](claude.md#carrying-a-review-on). Before it has one, the panel offers to start a review or a blank session, or to connect a session you already have: see [Connecting a session you have](claude.md#connecting-a-session-you-have). A pull request with several sessions has a list of them over the terminal, to switch between them or to start or connect another, or start a blank session: see [Several sessions on one pull request](claude.md#several-sessions-on-one-pull-request) and [Blank sessions](claude.md#blank-sessions). |
 | Details | Where it stands and why, Claude's reading, and its recent activity. Its Claude sessions are the Claude panel's. |
-| Tour | A guided tour of it that Claude made, one part at a time, or the way to have one made: see [Guided tours](tours.md). |
+| Guide | A guide to it that Claude made, one part at a time, or the way to have one made: see [Review guides](review-guides.md). |
 | Notes | Your own notes on it, in plain text or Markdown, saved as you type: see [Your notes](#your-notes) below. |
 
 None of the five can be closed, and every pull request has all five. To read the code and
@@ -35,7 +35,7 @@ waits. This matters most for Claude, whose page resumes the review's session in 
 **The keys bring a panel to the front.** With the list in focus, `g` shows the selected row
 with its GitHub panel in front, `c` with its Claude panel in front (and the keyboard in it:
 the terminal of the session it showed you last, or the offer to start or connect a session),
-`d` with its details in front, `t` with its tour in front, and `n` with your notes in front
+`d` with its details in front, `u` with its guide in front, and `n` with your notes in front
 (and the keyboard in them).
 Moving up and down the list with `j` and `k` does not change what is on the right; `Enter`
 does, with the panel you were last in at the front.
@@ -79,14 +79,14 @@ A tab alone in its place has nothing to be split from, so there it does nothing.
 **To put them back as they started**, choose **Reset tabs**, the button near the right end
 of the strip, before the cross: a window with three tabs along its top and an arrow going
 round. The pull request's panels become tabs of one place again, GitHub, Claude, Details,
-Tour, and Notes, with GitHub in front and any tabs of your own after them, and the arrangement you
+Guide, and Notes, with GitHub in front and any tabs of your own after them, and the arrangement you
 had for it is forgotten. Each panel's page stays as it was, and so do your tabs. Other pull
 requests keep their own arrangements.
 
 No panel can be dragged out of the window into one of its own. Let go of one anywhere off
 the panels, outside the window too, and it stays where it was.
 
-A pull request whose panels you arranged before the Tour panel was added gets it as the
+A pull request whose panels you arranged before the Guide panel was added gets it as the
 last of the tabs in GitHub's place. The rest stay as you left them.
 
 ## The strip over the panels
@@ -155,8 +155,8 @@ other row with panes kept open carries a fainter one.
   without its pane.
 - **Panes last as long as the window.** Quit the app and they are gone; what you had
   submitted to GitHub is of course kept there. The arrangements stay, and the pull request
-  on show opens again next time, with fresh pages. A guided tour opens at the step you left it
-  at: see [Reading one](tours.md#reading-one).
+  on show opens again next time, with fresh pages. A guide opens at the step you left it
+  at: see [Reading one](review-guides.md#reading-one).
 - **Zoom is remembered.** Ctrl with `+` or `-` (or Ctrl and the mouse wheel) zooms the side
   you last clicked in, and Ctrl+0 puts it back. A pinch on a touchpad zooms the side it is
   over the same way, rather than magnifying the page until its next load. The list has one
@@ -211,7 +211,7 @@ other row with panes kept open carries a fainter one.
   right-click it, and choose **Remove "XBlock" from your dictionary**. Your words are in
   `words.txt` in `data_dir`, one to a line. You can edit that file yourself, to add many at
   once, say: the window reads it as it opens.
-- **A link to one comment** (in a pull request's details), or to some lines (in its tour), brings
+- **A link to one comment** (in a pull request's details), or to some lines (in its guide), brings
   its GitHub panel to the front and takes it there, and does so again if you have scrolled away
   since. Nothing else moves a GitHub page that is already open.
 
@@ -419,8 +419,8 @@ Markdown, as you like: it is kept as you typed it.
 - **Claude can read them, and is told not to change them.** Every review's prompt ends by
   saying where your notes are, so you can say "see my notes" in its terminal: see [Your
   notes in a review](claude.md#your-notes-in-a-review).
-- **A guided tour can add to them.** **Add to notes** in the Tour panel puts an answer or a question
-  at the end, with where it is from: see [Adding to your notes](tours.md#adding-to-your-notes). If
+- **A guide can add to them.** **Add to notes** in the Guide panel puts an answer or a question
+  at the end, with where it is from: see [Adding to your notes](review-guides.md#adding-to-your-notes). If
   you are typing in your notes at that moment, both are kept.
 - **Nothing written elsewhere is written over.** If the file changes while the panel has it
   open (in your editor, by Claude, or from another machine your notes folder is shared

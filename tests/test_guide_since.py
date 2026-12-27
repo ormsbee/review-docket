@@ -1,13 +1,13 @@
-"""What new commits do to a tour, and a tour brought up to date with them."""
+"""What new commits do to a guide, and a guide brought up to date with them."""
 
 import json
 
 import pytest
 
-from review_docket import tour, tour_since
+from review_docket import guide, guide_since
 from review_docket.checkout import CheckoutError
 
-from .tour_case import (
+from .guide_case import (
     BIGGER,
     CACHE,
     LOOKUP,
@@ -20,7 +20,7 @@ from .tour_case import (
     rebase,
     talk,
     updated,
-    write_tour,
+    write_guide,
 )
 
 SESSION = "00000000-0000-4000-8000-000000000001"
@@ -28,72 +28,72 @@ ABOUT = {"at": "2030-01-02T12:00:00Z", "model": "claude-opus-5-6", "effort": "hi
 
 
 class Case:
-    """A tour that is kept, of the made-up pull request, and what happens to it next."""
+    """A guide that is kept, of the made-up pull request, and what happens to it next."""
 
     def __init__(self, tmp_path, change=None):
         self.tree = make_tree(tmp_path / "tree")
-        self.work, self.folder = tmp_path / "work", tmp_path / "notes" / "pr-7-tour"
-        working = tour.Working(self.work)
+        self.work, self.folder = tmp_path / "work", tmp_path / "notes" / "pr-7-guide"
+        working = guide.Working(self.work)
         made = working.prepare(self.tree, "main", talk())
         outline, steps = as_written(self.tree)
         if change:
             change(outline, steps)
-        write_tour(working.written, outline, steps)
-        tour.keep(self.folder, {"session": SESSION, "repo": "acme/widgets", "number": 7, "complete": True, "state": "finished",
+        write_guide(working.written, outline, steps)
+        guide.keep(self.folder, {"session": SESSION, "repo": "acme/widgets", "number": 7, "complete": True, "state": "finished",
                                 "made_at": "2030-01-01T12:00:00Z", "model": "claude-opus-5-6", "effort": "xhigh", "cost": 2.5}, made, working.read(self.tree))
 
     @property
     def kept(self):
-        return tour.kept_tour(self.folder)
+        return guide.kept_guide(self.folder)
 
     def since(self):
         head, base = git(self.tree, "rev-parse", "HEAD"), git(self.tree, "merge-base", "refs/remotes/origin/main", "HEAD")
-        return tour_since.compare(self.tree, self.kept, tour.change_between(self.tree, base, head))
+        return guide_since.compare(self.tree, self.kept, guide.change_between(self.tree, base, head))
 
     def mark(self, step, item=None, **how):
         about = self.kept["outline"]["steps"][step - 1]["mark"]
-        items = tour.items_of(self.kept, about)
-        tour.set_marks(self.folder, SESSION, step=about, items=items, item=None if item is None else items[item], **how)
+        items = guide.items_of(self.kept, about)
+        guide.set_marks(self.folder, SESSION, step=about, items=items, item=None if item is None else items[item], **how)
 
     def ask(self, question, step, item=None, first=0, last=0, why=None):
         kept = self.kept
         about = kept["outline"]["steps"][step - 1]["mark"]
-        place = tour.items_of(kept, about)[item] if item is not None else None
-        follows = tour.why_mark(kept["steps"][step - 1]["whys"][why]) if why is not None else None
-        found = tour.asked_about(kept, about, place, first, last, why=follows)
+        place = guide.items_of(kept, about)[item] if item is not None else None
+        follows = guide.why_mark(kept["steps"][step - 1]["whys"][why]) if why is not None else None
+        found = guide.asked_about(kept, about, place, first, last, why=follows)
         entry = {
-            "id": f"{len(tour.asked(self.folder, SESSION)):012x}", **{part: found[part] for part in tour.ABOUT}, "question": question,
+            "id": f"{len(guide.asked(self.folder, SESSION)):012x}", **{part: found[part] for part in guide.ABOUT}, "question": question,
             "asked_at": "2030-01-01T13:00:00Z", "answered_at": "2030-01-01T13:00:10Z", "answer": "Because.",
             "sources": [{"kind": "thread", "ref": 1}, {"kind": "code", "ref": "libraries/cache.py", "line": 5}],
         }
-        tour.keep_asked(self.folder, SESSION, entry)
-        return tour.talk_key(entry)
+        guide.keep_asked(self.folder, SESSION, entry)
+        return guide.talk_key(entry)
 
     def update(self, outline, steps, said=None, **about):
-        """What Claude wrote takes the place of the tour, once it is checked. Says what in it did not hold."""
+        """What Claude wrote takes the place of the guide, once it is checked. Says what in it did not hold."""
         since = self.since()
-        work = tour_since.Renewing.next(self.work)
-        work.gather(since, tour.Talk(said or talk(), before=self.kept))
-        write_tour(work.written, outline, steps)
+        work = guide_since.Renewing.next(self.work)
+        work.gather(since, guide.Talk(said or talk(), before=self.kept))
+        write_guide(work.written, outline, steps)
         draft = work.read(self.tree)
         if draft.complete:
-            tour_since.keep(self.folder, work.checker(self.tree), draft, {**ABOUT, **about})
+            guide_since.keep(self.folder, work.checker(self.tree), draft, {**ABOUT, **about})
         return draft.problems
 
     def alone(self):
         since = self.since()
-        checker = tour_since.Renewed(since, since.now)
-        draft = tour.Draft(checker.as_it_was(), {step.n: since.step(step.n, step.n) for step in since.steps})
-        return tour_since.keep(self.folder, checker, draft, {"at": "2030-01-02T12:00:00Z", "free": True, "asked_for": ["opus", "xhigh"]})
+        checker = guide_since.Renewed(since, since.now)
+        draft = guide.Draft(checker.as_it_was(), {step.n: since.step(step.n, step.n) for step in since.steps})
+        return guide_since.keep(self.folder, checker, draft, {"at": "2030-01-02T12:00:00Z", "free": True, "asked_for": ["opus", "xhigh"]})
 
     def shown(self):
-        return tour.shown(self.kept, tour.marks(self.folder, SESSION), repo="acme/widgets", number=7)
+        return guide.shown(self.kept, guide.marks(self.folder, SESSION), repo="acme/widgets", number=7)
 
     def talks(self):
-        return tour.talks(self.kept, tour.asked(self.folder, SESSION), repo="acme/widgets", number=7, marked=tour.marks(self.folder, SESSION))
+        return guide.talks(self.kept, guide.asked(self.folder, SESSION), repo="acme/widgets", number=7, marked=guide.marks(self.folder, SESSION))
 
     def told(self):
-        return tour_since.for_page(self.since(), repo="acme/widgets", number=7)
+        return guide_since.for_page(self.since(), repo="acme/widgets", number=7)
 
 
 @pytest.fixture
@@ -128,7 +128,7 @@ def test_a_commit_that_touches_one_step_marks_that_one(case):
 def test_an_item_that_no_longer_shows_what_it_did_is_marked(case):
     push(case.tree, {"libraries/cache.py": CACHE.replace("return dict(_seen[key])", "return _seen[key]")})
     step = case.told()["steps"][2]
-    first, second = tour.items_of(case.kept, case.kept["outline"]["steps"][1]["mark"])
+    first, second = guide.items_of(case.kept, case.kept["outline"]["steps"][1]["mark"])
     assert step["items"] == {first} != {second} and lines_of(step["lines"]) == ["cache.py 17"]
 
 
@@ -237,7 +237,7 @@ def test_a_file_with_a_new_name_is_the_same_file(case):
     assert after["steps"][1]["places"][0]["path"] == "libraries/remembering.py"
     assert after["outline"]["steps"][1]["files"] == ["remembering.py", "test_cache.py"]
     # What you did goes by the file's name as well, and it goes with it.
-    assert tour.place_mark(old["steps"][1]["places"][0]) != tour.place_mark(after["steps"][1]["places"][0])
+    assert guide.place_mark(old["steps"][1]["places"][0]) != guide.place_mark(after["steps"][1]["places"][0])
     assert case.shown()["steps"][1]["done"]
 
 
@@ -263,11 +263,11 @@ def test_what_was_left_out_still_is(case):
     push(case.tree, {"libraries/admin.py": "X = 1\n"})
     since = case.since()
     assert set(since.left.values()) == {"a comment"} and len(since.left) == 2
-    # A tour kept before the app noted which lines they were goes by the file.
+    # A guide kept before the app noted which lines they were goes by the file.
     kept = case.kept
     for item in kept["outline"]["left_out"]:
         del item["lines"]
-    again = tour_since.compare(case.tree, kept, since.now)
+    again = guide_since.compare(case.tree, kept, since.now)
     assert again.left == since.left
 
 
@@ -281,7 +281,7 @@ def test_a_step_that_was_never_written_is_to_be_written_and_has_not_changed(tmp_
 def test_a_commit_that_is_not_here_is_an_error_and_no_answer(case):
     kept = {**case.kept, "head": "0" * 40}
     with pytest.raises(CheckoutError):
-        tour_since.compare(case.tree, kept, case.since().now)
+        guide_since.compare(case.tree, kept, case.since().now)
 
 
 # ------------------------------------------------------ threads and comments
@@ -294,8 +294,8 @@ def test_threads_and_comments_keep_their_numbers(case):
     ]}})
     said["comments"]["nodes"].insert(0, {"author": {"__typename": "User", "login": "dana"}, "createdAt": "2029-12-31T09:00:00Z", "body": "Nice.",
                                          "url": "https://github.com/acme/widgets/pull/7#issuecomment-9"})
-    assert [who for _, who in tour.Talk(said).places()["threads"]] == ["dana", "me"]           # as a new tour would have them
-    again = tour.Talk(said, before=case.kept)
+    assert [who for _, who in guide.Talk(said).places()["threads"]] == ["dana", "me"]           # as a new guide would have them
+    again = guide.Talk(said, before=case.kept)
     places = again.places()
     assert [who for _, who in places["threads"]] == ["me", "dana"] and places["where"] == ["cache.py 6", "lookup.py 7"]
     assert [who for _, who in places["comments"]] == ["alice", "me", "dana"] and again.new() == {"threads": [2], "comments": [3]}
@@ -307,7 +307,7 @@ def test_a_thread_that_is_gone_from_github_leaves_its_number_empty(case):
     said["reviewThreads"]["nodes"] = [{"path": "libraries/lookup.py", "line": 7, "originalLine": 7, "isResolved": False, "comments": {"nodes": [
         {"author": {"__typename": "User", "login": "dana"}, "body": "Why?", "url": "https://github.com/acme/widgets/pull/7#discussion_r9"},
     ]}}]
-    again = tour.Talk(said, before=case.kept)
+    again = guide.Talk(said, before=case.kept)
     places = again.places()
     assert places["threads"][0] == ("https://github.com/acme/widgets/pull/7#discussion_r2", "me") and places["where"] == ["cache.py 6", "lookup.py 7"]
     assert "## Thread 1: it is no longer on the pull request" in again.text() and again.new()["threads"] == [2]
@@ -316,7 +316,7 @@ def test_a_thread_that_is_gone_from_github_leaves_its_number_empty(case):
 def test_a_thread_is_the_same_by_any_of_its_comments(case):
     said = talk()
     del said["reviewThreads"]["nodes"][1]["comments"]["nodes"][0]                 # what it began with was deleted
-    assert tour.Talk(said, before={**case.kept, "threads": [["https://github.com/acme/widgets/pull/7#discussion_r3", "me"]]}).new()["threads"] == []
+    assert guide.Talk(said, before={**case.kept, "threads": [["https://github.com/acme/widgets/pull/7#discussion_r3", "me"]]}).new()["threads"] == []
 
 
 # --------------------------------------------------------- bringing it up to date
@@ -325,15 +325,15 @@ def test_a_thread_is_the_same_by_any_of_its_comments(case):
 def test_claude_is_told_what_changed_and_what_can_stay(case):
     newest = push(case.tree, {**BIGGER, "libraries/admin.py": "def clear():\n    pass\n"})
     since = case.since()
-    work = tour_since.Renewing.next(case.work)
-    said = tour.Talk(talk(), before=case.kept)
+    work = guide_since.Renewing.next(case.work)
+    said = guide.Talk(talk(), before=case.kept)
     work.gather(since, said)
-    prompt = tour_since.update_prompt(since, work, said, case.tree)
+    prompt = guide_since.update_prompt(since, work, said, case.tree)
     assert 'step 2, "What the cache keeps, and for how long": new or changed, libraries/cache.py:5, libraries/cache.py:20-24' in prompt
     assert 'can stay as they are: step 1, "Every lookup goes through a cache"' in prompt
     assert "These new changed lines are in no step: libraries/admin.py:1-2" in prompt
     assert f"New since: {newest[:10]}." in prompt and "There are no new ones." in prompt and "force push" not in prompt
-    assert "Write these in tour/update-1/" in prompt and "- material/update-1/since.txt" in prompt
+    assert "Write these in guide/update-1/" in prompt and "- material/update-1/since.txt" in prompt
     changed = (case.work / "material" / "update-1" / "since.txt").read_text()
     assert "     5        - MOST = 500" in changed and "            5 + MOST = 1000" in changed and "=== libraries/admin.py  +2 -0" in changed
     assert "lookup" not in changed
@@ -344,12 +344,12 @@ def test_what_only_came_with_the_target_branch_is_left_out_of_what_claude_reads(
     rebase(case.tree, {"libraries/lookup.py": LOOKUP.replace('"""Find content libraries."""\n', MORE)})
     push(case.tree, BIGGER)
     since = case.since()
-    work = tour_since.Renewing.next(case.work)
-    said = tour.Talk(talk(), before=case.kept)
+    work = guide_since.Renewing.next(case.work)
+    said = guide.Talk(talk(), before=case.kept)
     work.gather(since, said)
     changed = (case.work / "material" / "update-1" / "since.txt").read_text()
     assert "MOST = 1000" in changed and "The catalog is a text file" not in changed
-    prompt = tour_since.update_prompt(since, work, said, case.tree)
+    prompt = guide_since.update_prompt(since, work, said, case.tree)
     assert "after a force push" in prompt
     # The commits it knows, under the hashes they had, are not new.
     assert f"New since: {git(case.tree, 'rev-parse', '--short=10', 'HEAD')}." in prompt
@@ -380,7 +380,7 @@ def test_an_update_keeps_what_you_did_with_what_is_as_it_was(case):
     after = case.ask("Is that all?", 2, why=1)                     # "Why return a copy?", which the update keeps word for word
     gone = case.ask("Why 500?", 2, why=0)
     limit = case.ask("How big is one?", 2)
-    tour.set_marks(case.folder, SESSION, item=key, closed=True)
+    guide.set_marks(case.folder, SESSION, item=key, closed=True)
     push(case.tree, BIGGER)
     assert case.update(*updated(case.tree)) == {}
 
@@ -403,21 +403,21 @@ def test_an_update_keeps_what_you_did_with_what_is_as_it_was(case):
     assert f"/blob/{case.kept['update']['from']}/libraries/cache.py#L5" in moved["turns"][0]["sources"][1]["href"]
 
 
-def test_the_step_you_had_open_is_the_one_a_tour_opens_at_after_an_update(case):
+def test_the_step_you_had_open_is_the_one_a_guide_opens_at_after_an_update(case):
     def at():
         shown = case.shown()
         return next((step["n"] for step in shown["steps"] if step["mark"] == shown["at"]), 0)
 
     was = case.kept["outline"]["steps"][1]["mark"]
-    tour.keep_place(case.folder, SESSION, was)
+    guide.keep_place(case.folder, SESSION, was)
     assert at() == 2
     push(case.tree, BIGGER)
     assert case.update(*updated(case.tree)) == {}
     assert at() == 2 and case.shown()["at"] != was          # its lines say something else now, and so its mark is another
 
 
-def test_a_tour_whose_step_you_had_open_is_gone_opens_at_the_start(case):
-    tour.keep_place(case.folder, SESSION, case.kept["outline"]["steps"][1]["mark"])
+def test_a_guide_whose_step_you_had_open_is_gone_opens_at_the_start(case):
+    guide.keep_place(case.folder, SESSION, case.kept["outline"]["steps"][1]["mark"])
     push(case.tree, BIGGER)
     outline, steps = updated(case.tree)
     del outline["steps"][1]["was"]                             # Claude put another step in the place of that one
@@ -433,7 +433,7 @@ def test_a_follow_up_to_a_question_that_is_gone_is_by_itself_in_its_step(case):
     assert case.update(outline, steps) == {}
     lost, = case.talks()
     assert (lost["n"], lost["apart"], lost["after"], lost["open"]) == (2, True, "Why return a copy?", False) and not lost["rows"]
-    tour.set_marks(case.folder, SESSION, item=lost["key"], opened=True)
+    guide.set_marks(case.folder, SESSION, item=lost["key"], opened=True)
     assert case.talks()[0]["open"]
 
 
@@ -455,7 +455,7 @@ def test_a_conversation_about_lines_that_are_gone_keeps_them(case):
     assert again["apart"] and again["rows"] == lost["rows"]
 
 
-def test_a_step_can_go_and_what_you_asked_in_it_is_on_the_start_page(case):
+def test_a_step_can_go_and_what_you_asked_in_it_is_on_the_overview(case):
     case.ask("Why wrap it?", 1, 0, 3, 4)
     push(case.tree, {"libraries/lookup.py": LOOKUP})
     assert case.since().changed == [1]
@@ -488,12 +488,12 @@ def test_steps_can_change_places_and_keep_what_you_did(case):
     assert [step["done"] for step in shown["steps"]] == [False, False, True] and case.talks()[0]["n"] == 3
 
 
-def test_an_update_is_checked_as_a_tour_is(case):
+def test_an_update_is_checked_as_a_guide_is(case):
     push(case.tree, {**BIGGER, "libraries/admin.py": "def clear():\n    pass\n"})
     outline, steps = updated(case.tree)
     outline["steps"][1].update(keep=True)
     outline["steps"][0].update(was=9)
-    problems = " ".join(case.update(outline, steps)["tour/update-1/outline.json"])
+    problems = " ".join(case.update(outline, steps)["guide/update-1/outline.json"])
     assert 'step 1 gives as its "was" 9' in problems and 'step 1 has "keep", and needs in "was"' in problems
     assert 'step 2 has "keep", but the code of what was step 2 changed: write it again' in problems
     assert 'what was step 1 is as it was, and is not among the "steps"' in problems
@@ -501,7 +501,7 @@ def test_an_update_is_checked_as_a_tour_is(case):
     outline, steps = updated(case.tree)
     steps[2]["sources"] = [{"kind": "commit", "ref": "deadbeef"}]
     found = case.update(outline, steps)
-    assert "it gives a source that does not exist" in found["tour/update-2/step-2.json"][0]
+    assert "it gives a source that does not exist" in found["guide/update-2/step-2.json"][0]
 
 
 def test_lines_of_a_step_that_stays_are_its_own_whatever_another_step_says(case):
@@ -557,7 +557,7 @@ def test_a_step_you_were_done_with_that_was_written_again_is_news_until_you_look
     case.alone()
     first = case.shown()["steps"][0]
     assert first["fresh"] == "Updated" and first["news"]
-    tour.set_marks(case.folder, SESSION, item=first["news"], opened=True)
+    guide.set_marks(case.folder, SESSION, item=first["news"], opened=True)
     first = case.shown()["steps"][0]
     assert first["fresh"] == "" and first["done"] and first["changed"]
     # And a step you get done with is no news from then on.
@@ -565,15 +565,15 @@ def test_a_step_you_were_done_with_that_was_written_again_is_news_until_you_look
     assert case.shown()["steps"][1]["fresh"] == ""
 
 
-def test_a_tour_from_the_first_versions_of_the_app_can_be_updated(case):
-    kept = json.loads((case.folder / "tour.json").read_text())
+def test_a_guide_from_the_first_versions_of_the_app_can_be_updated(case):
+    kept = json.loads((case.folder / "guide.json").read_text())
     outline = kept["outline"]
     old = {**kept, "version": 1, "stops": [step and {**step, "diagram": None} for step in kept["steps"]], "threads": [address for address, _ in kept["threads"]],
            "outline": {**outline, "stops": outline["steps"], "map": {**outline["map"], "nodes": [{**node, "stop": node["step"]} for node in outline["map"]["nodes"]]}}}
     for part in ("steps", "comments", "where"):
         del old[part]
     del old["outline"]["steps"]
-    tour.write_json(case.folder / "tour.json", old)
+    guide.write_json(case.folder / "guide.json", old)
     case.mark(1, done=True)
     push(case.tree, BIGGER)
     assert case.update(*updated(case.tree)) == {}
@@ -583,8 +583,8 @@ def test_a_tour_from_the_first_versions_of_the_app_can_be_updated(case):
 
 def test_what_is_not_as_this_app_wrote_it_takes_no_update_down(case):
     push(case.tree, BIGGER)
-    tour.write_asked(case.folder, SESSION, [{"id": "x"}, {"id": "y", "step": 1, "item": [], "first": "z", "last": None}])
-    assert case.update(*updated(case.tree)) == {} and len(tour.asked(case.folder, SESSION)) == 2
+    guide.write_asked(case.folder, SESSION, [{"id": "x"}, {"id": "y", "step": 1, "item": [], "first": "z", "last": None}])
+    assert case.update(*updated(case.tree)) == {} and len(guide.asked(case.folder, SESSION)) == 2
 
 
 # ---------------------------------------------- from one version of a file to the next
@@ -597,7 +597,7 @@ def test_what_is_not_as_this_app_wrote_it_takes_no_update_down(case):
     ([(2, "b"), (9, "i")], [(4, "new"), (5, "new")], {3: 2, 4: 3, 5: 6, 8: 9, 10: 10}),
 ])
 def test_where_a_line_went(out, into, want):
-    lines = tour_since._Lines("a.py", [(out, into)])
+    lines = guide_since._Lines("a.py", [(out, into)])
     assert {line: lines.now(line) for line in want} == want
 
 
@@ -605,7 +605,7 @@ def test_a_block_that_moved_is_found_and_a_short_one_is_not():
     block = ["def first_of_all():", "    return 'a value'", "# the end of it"]
     out = [(10 + at, text) for at, text in enumerate(block)]
     into = [(40 + at, text) for at, text in enumerate(["something new", *block])]
-    assert tour_since._moved(out, into) == {10: 41, 11: 42, 12: 43}
-    assert tour_since._moved(out[:2], into) == {} and tour_since._moved([(1, "}"), (2, "}"), (3, "}")], [(5, "}"), (6, "}"), (7, "}")]) == {}
+    assert guide_since._moved(out, into) == {10: 41, 11: 42, 12: 43}
+    assert guide_since._moved(out[:2], into) == {} and guide_since._moved([(1, "}"), (2, "}"), (3, "}")], [(5, "}"), (6, "}"), (7, "}")]) == {}
     # Lines apart from each other are no block, though they were together before.
-    assert tour_since._moved(out, [(40, block[0]), (50, block[1]), (60, block[2])]) == {}
+    assert guide_since._moved(out, [(40, block[0]), (50, block[1]), (60, block[2])]) == {}

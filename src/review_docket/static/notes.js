@@ -90,7 +90,7 @@
     if (!stuck) show(unsaved() ? "Saving…" : "Saved");
   }
 
-  // What the app put at the end of the notes while you were typing, as from the pull request's tour: the file has it after
+  // What the app put at the end of the notes while you were typing, as from the pull request's guide: the file has it after
   // what this page sent, and now the box has it after what you have typed. Nothing moves where you are.
   function takeIn(more) {
     const fresh = more.filter(([number]) => number > taken);
@@ -334,7 +334,7 @@
 
   // ------------------------------------------------------------ events
 
-  // The pull request's tour says that it has added to the notes. If you are typing, the save under way or the next one
+  // The pull request's guide says that it has added to the notes. If you are typing, the save under way or the next one
   // brings that.
   new BroadcastChannel("review-docket-notes").addEventListener("message", (event) => {
     if (event.data === page.dataset.id) lookAgain();

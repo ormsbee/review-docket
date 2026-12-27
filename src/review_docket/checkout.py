@@ -175,9 +175,9 @@ def fetch_commit(tree: Path, commit: str) -> None:
 
 
 def hold(tree: Path, number: int, commit: str) -> None:
-    """Keep the commit a tour of a pull request was made at, and those before it, for as long as this clone is there. After a
+    """Keep the commit a guide to a pull request was made at, and those before it, for as long as this clone is there. After a
     force push nothing else might, and git clears out what nothing needs."""
-    _git(tree, "update-ref", f"refs/review-docket/tour/{int(number)}", commit)
+    _git(tree, "update-ref", f"refs/review-docket/guide/{int(number)}", commit)
 
 
 def _checked_out_at(clone: Path, branch: str) -> Path | None:
@@ -236,7 +236,7 @@ def _git(directory: Path, *args: str, timeout: int = QUICK_TIMEOUT) -> str:
 
 
 def ask_git(directory: Path, *args: str, timeout: int = FETCH_TIMEOUT) -> str:
-    """What git says about a working tree this app made, for a caller that only reads (see tour.py).
+    """What git says about a working tree this app made, for a caller that only reads (see guide.py).
 
     Decoded here, not by subprocess, which would also take a carriage return inside a line for the end of one and so
     throw out every line number after it. A file that is not UTF-8 is read as far as it can be. Long, because the clone

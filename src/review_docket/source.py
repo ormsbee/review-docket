@@ -1,6 +1,6 @@
 """Source files for a page: what some lines are inside of, and how their code is colored.
 
-A guided tour shows a few lines at a time (see tour.py). `around` says which class and function those are in, by the lines
+A guide shows a few lines at a time (see guide.py). `around` says which class and function those are in, by the lines
 that begin them, and `paint` colors code much as GitHub does. Both go by the whole file, since a few lines alone cannot
 say whether they are in a string. Everything here reads text and never runs any of it: the files are other people's.
 

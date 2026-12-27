@@ -424,7 +424,7 @@ def _moved(
     if item.by == "you":
         return move("you", item.choice.lane_set_at, "you moved it")
     if item.by == "session" and item.reviewing:
-        return move("session", item.reviewing.began_at, "you made a tour" if item.reviewing.tour else "you began a review with Claude")
+        return move("session", item.reviewing.began_at, "you made a guide" if item.reviewing.guide else "you began a review with Claude")
     if item.by == "claude" and item.verdict:
         # Claude read the conversation and moved it. What it read was brought by the sync before it, which History
         # has looked at already, so what counts is all that anyone did since the pull request last moved: the

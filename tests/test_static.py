@@ -232,7 +232,7 @@ VENDOR = STATIC / "vendor" / "xterm"
 
 
 def test_the_list_opens_a_sessions_terminal_beside_it_and_marks_the_row():
-    assert 'closest?.("a[data-beside], a[data-terminal], a[data-claude], a[data-tour], a[data-notes], a[data-detail]")' in BESIDE
+    assert 'closest?.("a[data-beside], a[data-terminal], a[data-claude], a[data-guide], a[data-notes], a[data-detail]")' in BESIDE
     assert "showReview(id, link.dataset.terminal, link.href)" in BESIDE
     assert "openBeside(address, TERMINAL)" in BESIDE
     assert 'const TERMINAL = "review-docket-claude"' in BESIDE       # a window of its own in a browser, beside GitHub's

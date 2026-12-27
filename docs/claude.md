@@ -130,7 +130,7 @@ to, and submit or discard.
 - **One pending review at a time.** GitHub allows you one per pull request. If you already
   have one there, the app leaves it alone and says so; submit or discard it, then choose
   **Post as a pending review** in the session's ⋯ menu, at the end of the Claude panel's bar.
-  A comment you add from [a guided tour](tours.md#commenting-on-the-pull-request) counts: it goes
+  A comment you add from [a guide](review-guides.md#commenting-on-the-pull-request) counts: it goes
   in the pending review you have, or begins one.
 - **Changing it afterwards.** Edit the pending review on GitHub, or ask Claude in the
   terminal to change the file, discard the pending review on GitHub, and post again from
@@ -155,14 +155,14 @@ in a narrow list) words that say what the session is doing:
 | Idle | The session is there to carry on, nothing is going on in it, and there is nothing new to look at: you have looked at what Claude last finished, it is a blank session, it is a session of yours from elsewhere, or you said one that read Stuck? was not. Point at **Claude** to see which. |
 | Stopped, Failed | Nothing is waiting. Click **Claude** on a failed one for why. |
 
-A session that makes a [guided tour](tours.md) says **Making a tour**, then **Tour ready**, and
-its row's button is **Tour**, which opens the pull request's Tour tab. While the tour is brought up
-to date with [new commits](tours.md#when-there-are-new-commits), the row says **Updating tour**, and
-**Update failed** if that did not work, until you look at the tour. When Claude finishes an update, or
-answers a [question about the tour](tours.md#asking-about-it), the row says **Finished** only if you
-were not in the tour to see it.
+A session that makes a [guide](review-guides.md) says **Making a guide**, then **Guide ready**, and
+its row's button is **Guide**, which opens the pull request's Guide tab. While the guide is brought up
+to date with [new commits](review-guides.md#when-there-are-new-commits), the row says **Updating guide**, and
+**Update failed** if that did not work, until you look at the guide. When Claude finishes an update, or
+answers a [question about the guide](review-guides.md#asking-about-it), the row says **Finished** only if you
+were not in the guide to see it.
 
-Review ready, Tour ready, Input needed, Finished, and Update failed are in your theme's highlight color, and so is the
+Review ready, Guide ready, Input needed, Finished, and Update failed are in your theme's highlight color, and so is the
 outline of the **Claude** button beside them. They count toward "ready for you" over the list.
 When a pull request has several sessions, the row shows one that is in motion first, then one
 that is waiting on you or that you have not looked at, then the newest.
@@ -175,7 +175,7 @@ what all the pull request's sessions have cost together: "$3.20" as Claude Code 
 tell from GitHub or the details when to switch. A mark before the tab's name pulses while Claude
 is at work (Checking out, Reviewing, Working). It is a dot in the row's highlight color for
 Review ready, Input needed, and Finished, an amber ring for Stuck?, and a red dot for Failed. Idle
-and Stopped have none. A session that makes a tour marks the Tour tab instead. While you can see the Claude panel, it does not pulse, since the terminal
+and Stopped have none. A session that makes a guide marks the Guide tab instead. While you can see the Claude panel, it does not pulse, since the terminal
 shows Claude at work. Point at the tab for the row's words. The tab hears of a change within a
 few seconds while a session is at work, and within 15 seconds otherwise.
 
