@@ -222,7 +222,7 @@
   {# Which step you are at, by its number and its name, on a button that opens the list of them all. Under them, how much of
      each you are done with. tour.js says what the button says, and keeps the marks. #}
   <nav class="tour-bar" aria-label="Tour">
-    <span class="tour-turn"><button type="button" data-turn="-1" aria-label="Previous step" title="Previous step">{{ icon("earlier") }}</button><button type="button" data-turn="1" aria-label="Next step" title="Next step">{{ icon("later") }}</button></span>
+    <span class="tour-turn"><button type="button" data-turn="-1" aria-label="Previous step" aria-keyshortcuts="ArrowLeft" title="Previous step (←)">{{ icon("earlier") }}</button><button type="button" data-turn="1" aria-label="Next step" aria-keyshortcuts="ArrowRight" title="Next step (→)">{{ icon("later") }}</button></span>
     <details class="step-menu">
       <summary title="Go to another step"><span class="tour-n"><span data-here-n></span></span>{{ icon("home") }}<span class="tour-at">Start page</span><span class="tour-of"></span>{{ icon("caret") }}</summary>
       <div class="step-choices" role="group" aria-label="Go to">

@@ -490,7 +490,7 @@ def test_the_bar_has_a_list_of_the_steps_by_name_with_what_there_is_to_know_of_e
     assert "Hardest part" in second[1] and "Hardest part" not in first[1]
     assert "1 question to ask" in second[1] and "question" not in first[1]
     # The bar's own words for where you are are tour.js's. Until it has said them, they are right for the start page.
-    assert '<span class="tour-at">Start page</span>' in shown and 'aria-label="Previous step"' in shown and 'aria-label="Next step"' in shown
+    assert '<span class="tour-at">Start page</span>' in shown and 'aria-label="Previous step" aria-keyshortcuts="ArrowLeft"' in shown and 'aria-label="Next step" aria-keyshortcuts="ArrowRight"' in shown
 
     client.post("/pr/PR2/tour/marks", data={"session": session, "step": marks(shown, 1)[0], "done": "1"}, headers=FETCH)
     shown = page(client)

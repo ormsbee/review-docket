@@ -194,6 +194,20 @@
 
   window.addEventListener("hashchange", () => show({ top: true }));
 
+  // The left and right arrows are the bar's two, as they go from day to day in History. Where they do something already they
+  // are left to it: in a box you write in, in a dialog, and in code with more to its side than you can see.
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    if (!sections().length || document.querySelector("dialog[open]") || event.target.closest?.("input, select, textarea")) return;
+    const code = event.target.closest?.(".tour-code");
+    if (code && code.scrollWidth > code.clientWidth) return;
+    const to = wanted() + (event.key === "ArrowLeft" ? -1 : 1);
+    if (to < 0 || to > steps()) return;
+    event.preventDefault();
+    go(to);
+  });
+
   root.addEventListener("click", (event) => {
     // A page of GitHub's that is not the pull request's, such as a file as it was at a commit, opens in a tab of your own
     // in the window, as a link Claude prints in a terminal does. The rest of the links app.js knows what to do with.

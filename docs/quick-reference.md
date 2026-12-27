@@ -146,10 +146,11 @@ box to the first pull request it found.
 
 | Linux | Mac | What it does |
 |---|---|---|
+| `←` `→` | `←` `→` | Go to the step before, or the step after. In code you have clicked in that is too wide to see all of: scroll it sideways |
 | `Enter` | `Enter` | In the box for a question: ask it |
 | `Shift` `Enter` | `Shift` `Enter` | There: start a new line |
 | `Ctrl` `Enter` | `⌘` `Enter` | In the box for a review comment: add it to your pending review |
-| `Esc` | `Esc` | Close the box you opened under some lines, or the whole file |
+| `Esc` | `Esc` | Close the list of steps, the box you opened under some lines, or the whole file |
 
 ### In a Claude terminal
 
