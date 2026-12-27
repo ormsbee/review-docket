@@ -1204,7 +1204,17 @@ a.history-title:hover { text-decoration: underline; }
 .step-menu > summary::-webkit-details-marker { display: none; }
 .step-menu > summary:hover, .step-menu[open] > summary { border-color: var(--rule); background: var(--surface); }
 .step-menu > summary > .icon-caret { flex: none; width: 13px; height: 13px; stroke-width: 1.8; color: var(--ink-2); }
-.tour-at { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; }
+/* The pull request over the step, in no more height than the step alone would have. */
+.tour-here { display: grid; min-width: 0; line-height: 1.22; }
+.tour-here > * { min-width: 0; white-space: nowrap; }
+.tour-at, .tour-repo, .tour-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tour-at { font-weight: 650; }
+/* Its title is what is cut short first, then the name of its repository, and its number never. */
+.tour-pr { display: flex; color: var(--ink-3); font-size: 0.85rem; }
+.tour-pr[hidden] { display: none; }
+.tour-pr > * { flex: none; }
+.tour-pr > .tour-repo { flex-shrink: 1; }
+.tour-pr > .tour-title { flex: 1 1 0; margin-left: 0.35em; }        /* what the others leave, so that they are whole wherever it shows */
 .tour-of { flex: none; color: var(--ink-3); font-size: 0.93rem; }
 .tour-of:empty, .step-menu > summary.is-start > .tour-n, .step-menu > summary:not(.is-start) > .icon-home { display: none; }
 .step-choices {

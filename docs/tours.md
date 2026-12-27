@@ -80,10 +80,12 @@ many are left and goes on without them, so that you can come back, and **Mark al
 beside it. **Related steps** are those that an arrow on the map joins to this one, with what the
 arrow says. For a step that is not on the map, they are the ones that show the same files.
 
-**The bar at the top** says which step you are at. Its arrows go to the step before and the step
-after, and so do the left and right arrow keys. Click the step's name for a list of them all, and
-the start page, to go to any of them. The list says which is the hardest part, how much of each
-you have done, which ones new commits changed, and which have something to ask the author.
+**The bar at the top** says which pull request the tour is of and, under that, which step you are
+at. Rest the pointer there for the pull request's whole title. The arrows go to the step before
+and the step after, and so do the left and right arrow keys. Click the step's name for a list of
+them all, and the start page, to go to any of them. The list says which is the hardest part, how
+much of each you have done, which ones new commits changed, and which have something to ask the
+author.
 
 **How far you are** shows as you mark items done. The ring around a step's number fills, and once
 all of its items are done, the number is a check. The line along the foot of the bar has a stretch

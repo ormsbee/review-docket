@@ -219,12 +219,15 @@
     {% endif %}
   </div>
 {% else %}
-  {# Which step you are at, by its number and its name, on a button that opens the list of them all. Under them, how much of
-     each you are done with. tour.js says what the button says, and keeps the marks. #}
+  {# Which pull request this is, for when the list beside it is put away, and which step you are at, by its number and its
+     name, on a button that opens the list of them all. Under them, how much of each you are done with. tour.js says what the
+     button says of the step, and keeps the marks. In a narrow panel the pull request is its repository and number alone. #}
+  {% set owner, name = page.ref.split("/", 1) %}
+  {% set repo, number = name.rsplit("#", 1) %}
   <nav class="tour-bar" aria-label="Tour">
     <span class="tour-turn"><button type="button" data-turn="-1" aria-label="Previous step" aria-keyshortcuts="ArrowLeft" title="Previous step (←)">{{ icon("earlier") }}</button><button type="button" data-turn="1" aria-label="Next step" aria-keyshortcuts="ArrowRight" title="Next step (→)">{{ icon("later") }}</button></span>
     <details class="step-menu">
-      <summary title="Go to another step"><span class="tour-n"><span data-here-n></span></span>{{ icon("home") }}<span class="tour-at">Start page</span><span class="tour-of"></span>{{ icon("caret") }}</summary>
+      <summary data-pr="{{ page.ref }}" title="{{ page.ref }}{% if page.title %}: {{ page.title }}{% endif %}"><span class="tour-n"><span data-here-n></span></span>{{ icon("home") }}<span class="tour-here"><span class="tour-pr" hidden><span class="tour-repo"><span class="tour-wide">{{ owner }}/</span>{{ repo }}</span><span>#{{ number }}</span>{% if page.title %}<span class="tour-title tour-wide">· {{ page.title }}</span>{% endif %}</span><span class="tour-at">Start page</span></span><span class="tour-of"></span>{{ icon("caret") }}</summary>
       <div class="step-choices" role="group" aria-label="Go to">
         <button type="button" class="step-choice" data-go="0" data-title="Start page">{{ icon("home") }}<span class="step-what">Start page</span><span class="fine" data-done-count>{{ tour.done }} of {{ tour.steps | length }} done</span></button>
         {% for step in tour.steps %}

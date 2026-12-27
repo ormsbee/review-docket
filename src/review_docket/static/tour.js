@@ -113,6 +113,7 @@
 
   // The button that opens the list of the steps says which one you are at, with how it stands. At the top of a step, where
   // its heading is right under the bar, that is its number out of how many. Once the heading has gone by, it is its name.
+  // Over that is the pull request, which no step says. The start page does in its own heading, until that has gone by, too.
   function sayHere() {
     const button = tour.querySelector(".step-menu > summary");
     if (!button) return;
@@ -122,7 +123,8 @@
     button.style.setProperty("--part", choice.style.getPropertyValue("--part"));
     button.classList.toggle("is-start", at === 0);
     button.querySelector("[data-here-n]").textContent = at || "";
-    button.setAttribute("aria-label", at ? `Step ${at} of ${steps()}: ${choice.dataset.title}. Go to another step` : "Start page. Go to a step");
+    const where = at ? `Step ${at} of ${steps()}: ${choice.dataset.title}` : "Start page";
+    button.setAttribute("aria-label", `${button.dataset.pr}. ${where}. Go to another step`);
     nameHere();
   }
 
@@ -136,6 +138,7 @@
       const place = button.querySelector(name);
       if (place.textContent !== words) place.textContent = words;
     }
+    button.querySelector(".tour-pr").hidden = !at && !gone;
   }
 
   window.addEventListener("scroll", nameHere, { passive: true });

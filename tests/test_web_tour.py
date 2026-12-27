@@ -489,6 +489,12 @@ def test_the_bar_has_a_list_of_the_steps_by_name_with_what_there_is_to_know_of_e
     assert first[1].startswith(f"1 {titles[0]}") and second[1].startswith(f"2 {titles[1]}")
     assert "Hardest part" in second[1] and "Hardest part" not in first[1]
     assert "1 question to ask" in second[1] and "question" not in first[1]
+    # Over the step is the pull request, which a step says nowhere else. A narrow panel leaves out what is only for a wide one.
+    title = re.search(r"<h1[^>]*>(.*?)</h1>", section(shown, "start"))[1]
+    summary = shown.split('<details class="step-menu">')[1].split("</summary>")[0]
+    line = summary.split('<span class="tour-pr" hidden>')[1].split('<span class="tour-at">')[0]
+    assert f'title="openedx/openedx-core#2: {title}"' in summary and words(line) == f"openedx/ openedx-core #2 · {title}"
+    assert words(re.sub(r'<span class="[^"]*tour-wide">.*?</span>', "", line)) == "openedx-core #2"
     # The bar's own words for where you are are tour.js's. Until it has said them, they are right for the start page.
     assert '<span class="tour-at">Start page</span>' in shown and 'aria-label="Previous step" aria-keyshortcuts="ArrowLeft"' in shown and 'aria-label="Next step" aria-keyshortcuts="ArrowRight"' in shown
 
