@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from review_docket import db, guide
+from review_docket import db, guide, outside
 from review_docket.config import parse_config
 from review_docket.github import GitHubError
 from review_docket.history import Recorder
@@ -18,6 +18,7 @@ from review_docket.state import StateStore
 from review_docket.web import create_app
 
 from .guide_case import BIGGER, LOOKUP, as_written, git, rebase, write_guide
+from .outside_case import Elsewhere
 from .test_guide_sessions import GuideWorld, said
 from .test_pending import FakeGitHub
 from .test_web_sessions import FETCH, _site, lane, only_session
@@ -233,6 +234,28 @@ def test_people_are_named_and_a_source_goes_to_what_they_said(site):
     step = section(page(client), "step-2")
     assert "@me pointed out that it grew forever, and @alice chose 500." in step
     assert ">review thread by @me, cache.py 6</a>" in step and ">comment by @alice</a>" in step
+
+
+def test_code_from_outside_the_repository_is_named_and_linked_where_it_is_from(site, tmp_path):
+    client, world = site
+    elsewhere = Elsewhere(tmp_path / "served")
+    commit = elsewhere.repository("openedx/openedx-events", {"src/signals.py": "one\ntwo\n"})
+    world.manager._fetcher = outside.Fetcher(world.config, look_up=elsewhere.look_up, transport=elsewhere.transport)
+    world.manager._fetcher.config = parse_config({"sessions": {"clone_url": elsewhere.clone_url}}, base_dir=tmp_path)
+    make(client)
+    session = only_session(world)
+    later, world.manager._spawn = [], lambda work, *args: later.append(lambda: work(*args))
+    world.finish(session.id, result="Need: openedx/openedx-events")
+    assert "Getting openedx/openedx-events, which Claude asked to read." in page(client)
+    later[0]()
+    assert "Claude is reading the pull request." in page(client)
+    outline, steps = as_written(world.tree)
+    steps[2]["whys"][0]["sources"].append({"kind": "code", "ref": "openedx-events:src/signals.py:2"})
+    world.guide_written(session.id, outline, steps)
+    world.finish(session.id)
+    shown, at = page(client), "https://github.com/openedx/openedx-events"
+    assert f'<a href="{at}/blob/{commit}/src/signals.py#L2" target="_blank" rel="noopener">openedx-events (main), signals.py 2</a>' in section(shown, "step-2")
+    assert f'Outside this repository, Claude had this to read: <a href="{at}/tree/{commit}" target="_blank" rel="noopener">openedx-events (main)</a>.' in shown
 
 
 def test_an_item_closes_to_the_line_that_says_what_it_is(site):

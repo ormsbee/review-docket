@@ -231,6 +231,8 @@ class GuideConfig:
     model: str = "opus"
     effort: str = "xhigh"
     instructions: str = ""   # added to the end of what Claude is asked, in your own words
+    fetch_code: bool = True  # whether Claude can ask for code outside the pull request's repository: see outside.py
+    fetch_from: tuple[str, ...] = ()     # more owners on GitHub whose public repositories it can ask for
 
 
 @dataclass(frozen=True)
@@ -494,11 +496,14 @@ def parse_config(raw: dict, base_dir: Path, *, environ: Mapping[str, str] | None
 
 
 def _guide(raw: dict) -> GuideConfig:
-    section = _section(raw, "guide", {"model": str, "effort": str, "instructions": str})
+    section = _section(raw, "guide", {"model": str, "effort": str, "instructions": str, "fetch_code": bool, "fetch_from": list})
     _check_model(section.get("model", GuideConfig.model), "[guide] model")
     if section.get("effort", GuideConfig.effort) not in EFFORTS:
         raise ConfigError(f"[guide] effort must be one of: {', '.join(EFFORTS)}")
-    return GuideConfig(**section)
+    for owner in section.get("fetch_from", ()):
+        if not isinstance(owner, str) or not GITHUB_LOGIN.fullmatch(owner):
+            raise ConfigError(f"[guide] fetch_from takes the names of people and organizations on GitHub, not {owner!r}")
+    return GuideConfig(**_tuples(section))
 
 
 def _mentions(raw: dict) -> MentionsConfig:

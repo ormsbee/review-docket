@@ -1049,6 +1049,7 @@ def create_app(
             **page, "guide": shown,
             "news": guide_news(kept, since, row, models) if since is not None and shown is not None else None,
             "updating": updating is not None, "cost_so_far": sessions.cost_so_far(making) if making else None,
+            "getting": sessions.getting(making.id) if making else "",
             "not_updated": next((session.error for session in made if session.not_updated and shown and session.id == shown["session"]), ""),
             "about": about, "talks": talks, "why_not_ask": why_not, "later": later, "whole": files is not None,
             "asked": asked_version(folder, shown["session"]) if shown else "", "answering": bool(shown) and sessions.answering(shown["session"]) is not None,

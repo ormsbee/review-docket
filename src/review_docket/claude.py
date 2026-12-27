@@ -224,12 +224,14 @@ READING = ("Read", "Grep", "Glob")
 
 def guide_command(
     claude: str, *, session_id: str, name: str, model: str, effort: str, checkout: Path, resume: bool = False, writes: str = "guide",
+    outside: tuple[Path, ...] = (),
 ) -> list[str]:
     """The command that has Claude make a guide to a pull request, or, with `resume`, go on with one it is making. Without
     `writes` it is to answer a question about one it has made, and can only read.
 
     It is held to less than a review is, since nobody watches it work and it needs so little. It can read two folders:
-    the one it runs in, and the checkout, which the settings name (see working_in). It can write under `writes` in the
+    the one it runs in, and the checkout, which the settings name (see working_in). It can read those in `outside` as well,
+    which have the code from outside the repository that it asked for, one each: see outside.py. It can write under `writes` in the
     first and nowhere else. It has no tool that runs a command, so nothing the pull request holds can be run.
     `--restricted` holds the file tools to those folders, `--safe-mode` leaves out every setting, skill and instruction
     but these, and "dontAsk" refuses what is not allowed instead of waiting for an answer nobody will give. A Claude
@@ -242,7 +244,7 @@ def guide_command(
         *command, "--model", model, "--effort", effort,
         "--permission-mode", "dontAsk", "--restricted", "--safe-mode", "--strict-mcp-config",
         "--output-format", "stream-json", "--verbose",
-        *working_in((checkout,)),
+        *working_in((checkout, *outside)),
         "--tools", ",".join((*READING, "Write") if writes else READING),
         "--allowedTools", *READING, *((f"Edit({writes}/**)",) if writes else ()),     # which goes for every tool that changes a file
     ]

@@ -7,11 +7,12 @@ from pathlib import Path
 
 import pytest
 
-from review_docket import guide
+from review_docket import guide, outside
 from review_docket.checkout import Checkout, CheckoutError
 from review_docket.sessions import GUIDE, SessionError, SessionStore, describe, draft_of, for_tab, foremost
 
 from .guide_case import BIGGER, answer, as_written, git, make_tree, push, talk, updated, write_guide
+from .outside_case import Elsewhere
 from .test_sessions import PR, SECRET, World
 
 
@@ -955,3 +956,249 @@ def test_a_guide_made_afresh_after_a_tour_has_todays_names(world):
     run = world.launched[-1]
     assert run["cwd"] == world.config.guides_dir / session.id and "Edit(guide/**)" in run["command"] and "tour" not in run["prompt"]
     assert world.kept() is None
+
+
+# ------------------------------------------- code from outside the repository
+
+
+NEED = "Need: acme/acme-core; pycasbin"
+
+
+@pytest.fixture
+def far(tmp_path, monkeypatch):
+    """A world with more outside the pull request's repository, which pins two libraries."""
+    return far_world(tmp_path, monkeypatch)
+
+
+def far_world(tmp_path, monkeypatch, **settings):
+    elsewhere = Elsewhere(tmp_path / "served")
+    elsewhere.repository("acme/acme-core", {"src/api.py": "one\ntwo\nthree\n"}, tag="v1.44.0")
+    elsewhere.on_pypi("pycasbin", "2.8.0", {"casbin/enforcer.py": "one\ntwo\n"})
+    world = GuideWorld(tmp_path, sessions={"clone_url": elsewhere.clone_url}, **settings)
+    world.manager._fetcher = outside.Fetcher(world.config, look_up=elsewhere.look_up, transport=elsewhere.transport)
+    world.elsewhere = elsewhere
+    world.pins = {("pypi", name): outside.Pin(name, version=version) for name, version in (("acme-core", "1.44.0"), ("pycasbin", "2.8.0"))}
+    monkeypatch.setattr(outside, "pins_of", lambda tree, commit: world.pins if git(tree, "cat-file", "-t", commit) == "commit" else {})
+    return world
+
+
+def readable(run):
+    """The folders that a run was given to read, beside the one it is in."""
+    command = run["command"]
+    return json.loads(command[command.index("--settings") + 1])["permissions"]["additionalDirectories"]
+
+
+def citing(world):
+    """A guide that goes by code from outside."""
+    outline, steps = as_written(world.tree)
+    steps[1]["sources"] = [{"kind": "code", "ref": "acme-core:src/api.py:2"}, {"kind": "code", "ref": "pycasbin:casbin/enforcer.py:1"}]
+    return outline, steps
+
+
+def test_claude_gets_the_code_it_asks_for_before_it_writes_a_guide(far):
+    session = far.manager.start_guide(PR)
+    assert "Need: acme/some-repository; some-library" in far.launched[0]["prompt"] and "before you write guide/outline.json" in far.launched[0]["prompt"]
+    far.finish(session.id, cost=0.5, result=f"I have read the diff.\n\n{NEED}")
+    assert far.get(session.id).state == "running" and far.kept() is None
+    again = far.launched[1]
+    checkout, core, casbin = readable(again)
+    assert checkout == str(far.tree) and (Path(core) / "src" / "api.py").exists() and (Path(casbin) / "casbin" / "enforcer.py").exists()
+    assert again["command"][:4] == ["claude", "-p", "--resume", session.id] and "Edit(guide/**)" in again["command"]
+    assert {"--restricted", "--safe-mode", "--strict-mcp-config"} <= set(again["command"])
+    assert f"- acme-core 1.44.0, in {core}" in again["prompt"] and f"- pycasbin 2.8.0, in {casbin}" in again["prompt"]
+    # It writes the guide then, and what it had to go by is kept with that. It still has its one chance to put things right.
+    outline, steps = citing(far)
+    far.guide_written(session.id, outline, {1: steps[1]})
+    far.finish(session.id, cost=2.0)
+    assert "- guide/step-2.json: it is missing" in far.launched[2]["prompt"] and readable(far.launched[2]) == [checkout, core, casbin]
+    far.guide_written(session.id, outline, steps)
+    far.finish(session.id, cost=2.5)
+    kept = far.kept()
+    assert (far.get(session.id).state, kept["complete"], kept["cost"]) == ("finished", True, 2.5) and len(far.launched) == 3
+    assert [each["name"] for each in kept["outside"]] == ["acme-core", "pycasbin"] and str(far.config.data_dir) not in json.dumps(kept["outside"])
+    assert [(source["ref"], source["outside"]["version"]) for source in kept["steps"][0]["sources"]] == [
+        ("src/api.py", "1.44.0"), ("casbin/enforcer.py", "2.8.0"),
+    ]
+
+
+def test_claude_is_told_what_could_not_be_got_and_goes_on(far):
+    session = far.manager.start_guide(PR)
+    far.finish(session.id, result="Need: acme/widgets-ghsa-1; casbin")
+    said = far.launched[1]["prompt"]
+    assert "- acme/widgets-ghsa-1: there is no public repository of that name" in said and "They do name pycasbin" in said
+    assert readable(far.launched[1]) == [str(far.tree)]
+
+
+def test_claude_can_only_ask_so_often(far):
+    session = far.manager.start_guide(PR)
+    for turn in range(1, outside.MOST_TURNS + 1):
+        far.finish(session.id, result=NEED)
+        assert ("You cannot ask for more" in far.launched[turn]["prompt"]) == (turn == outside.MOST_TURNS)
+    far.finish(session.id, result=NEED)
+    assert "guide/outline.json: it is missing" in far.launched[-1]["prompt"]           # its chance to write it with what it has
+    far.finish(session.id, result=NEED)
+    assert far.get(session.id).state == "failed" and len(far.launched) == outside.MOST_TURNS + 2
+
+
+def test_a_guide_that_is_whole_is_done_whatever_claude_says(far):
+    session = far.manager.start_guide(PR)
+    far.guide_written(session.id)
+    far.finish(session.id, result=NEED)
+    assert far.get(session.id).state == "finished" and len(far.launched) == 1
+
+
+def test_you_can_have_claude_ask_for_nothing(tmp_path, monkeypatch):
+    world = far_world(tmp_path, monkeypatch, guide={"fetch_code": False})
+    session = world.manager.start_guide(PR)
+    assert "Need:" not in world.launched[0]["prompt"]
+    world.finish(session.id, result=NEED)
+    assert "it is missing" in world.launched[1]["prompt"] and world.elsewhere.asked == []
+
+
+def waiting(world):
+    """Leave what is to be done in the background for the test to do, as a thread of its own would later."""
+    world.later = []
+    world.manager._spawn = lambda work, *args: world.later.append(lambda: work(*args))
+    return world
+
+
+def test_while_the_code_is_on_its_way_the_guide_says_so_and_can_be_stopped(far):
+    session = far.manager.start_guide(PR)
+    waiting(far)
+    stamp = far.manager.guide_stamp(far.get(session.id))
+    far.finish(session.id, result=NEED)
+    assert far.manager.getting(session.id) == "acme/acme-core and pycasbin" and far.manager.guide_stamp(far.get(session.id)) != stamp
+    far.manager.tick()
+    assert far.get(session.id).state == "running" and len(far.later) == 1            # asked for once, however long it takes
+    far.manager.stop(session.id)
+    far.manager.tick()
+    assert far.get(session.id).state == "stopped"
+    far.later[0]()
+    assert len(far.launched) == 1 and far.get(session.id).state == "stopped" and far.manager.getting(session.id) == ""
+
+
+def test_a_guide_that_cannot_be_gone_on_with_says_why(far):
+    session = far.manager.start_guide(PR)
+    far.launch_error = FileNotFoundError("claude")
+    far.finish(session.id, result=NEED)
+    saved = far.get(session.id)
+    assert saved.state == "failed" and "Could not run 'claude'" in saved.error and far.manager.getting(session.id) == ""
+
+
+def test_the_code_is_asked_for_again_after_a_restart(far):
+    session = far.manager.start_guide(PR)
+    waiting(far)
+    far.finish(session.id, result=NEED)
+    far.manager._getting.clear()                      # the app was restarted, and with it went what it was doing
+    far.manager._runs.clear()
+    far.manager._handles.clear()
+    far.manager.tick()
+    far.later[-1]()
+    assert len(far.launched) == 2 and len(readable(far.launched[1])) == 3
+
+
+def test_a_question_gets_the_code_it_turns_on(far):
+    made = far.guided()
+    far.ask(made)
+    assert "If the answer turns on such code" in far.launched[-1]["prompt"] and "already" not in far.launched[-1]["prompt"]
+    far.answered(made, NEED)
+    run = far.launched[-1]
+    assert readable(run)[0] == str(far.tree) and len(readable(run)) == 3 and "- acme-core 1.44.0, in " in run["prompt"]
+    assert run["command"][run["command"].index("--tools") + 1] == "Read,Grep,Glob"
+    assert far.manager.answering(made) and far.questions(made) == [] and far.get(made).later_state != "waiting"
+    far.answered(made, "It waits.\n\nFrom: code acme-core:src/api.py:3; code acme-core:src/api.py:99", at="2030-01-01T12:01:30Z")
+    kept, = far.questions(made)
+    assert kept["answer"] == "It waits." and kept["asked_at"] == "2030-01-01T12:00:00Z" and kept["cost"] == pytest.approx(2 * 0.024, rel=0.6)
+    assert [(source["ref"], source["line"], source["outside"]["name"]) for source in kept["sources"]] == [("src/api.py", 3, "acme-core")]
+    # The session has it from then on, and hears if the pull request goes by another version.
+    far.ask(made, "And then?")
+    assert "You have been given this already:\n- acme-core 1.44.0, in " in far.launched[-1]["prompt"] and len(readable(far.launched[-1])) == 3
+    far.answered(made)
+    far.pins["pypi", "acme-core"] = outside.Pin("acme-core", version="1.45.0")
+    far.ask(made, "Still?")
+    assert "This repository pins 1.45.0 now, so ask for it again" in far.launched[-1]["prompt"]
+
+
+def test_what_a_question_is_waiting_for_is_said_and_it_can_be_stopped(far):
+    made = far.guided()
+    waiting(far)
+    far.ask(made)
+    far.answered(made, NEED)
+    assert far.manager.answer_so_far(made) == "Getting acme/acme-core and pycasbin"
+    far.manager.tick(transcripts=True)
+    assert far.view(made).label != "Finished" and far.questions(made) == []             # that it asked is no news
+    far.manager.stop_answer(made)
+    far.manager.tick()
+    assert far.questions(made)[0]["error"] == "You stopped this before Claude had answered."
+    runs = len(far.launched)
+    far.later[-1]()
+    assert len(far.launched) == runs and far.manager.answering(made) is None
+
+
+def test_a_question_that_only_ever_asks_for_more_says_so(far):
+    made = far.guided()
+    far.ask(made)
+    for _ in range(outside.MOST_TURNS + 1):
+        far.answered(made, NEED)
+    assert "asked for more code" in far.questions(made)[0]["error"] and far.manager.answering(made) is None
+    far.ask(made, again=far.questions(made)[0]["id"])                 # asked again, it begins afresh
+    far.answered(made, NEED)
+    assert far.manager.answering(made)
+
+
+def test_a_question_that_cannot_be_gone_on_with_says_why(far):
+    made = far.guided()
+    far.ask(made)
+    far.launch_error = OSError("No space left on device")
+    far.answered(made, NEED)
+    far.manager.tick()
+    assert "No space left on device" in far.questions(made)[0]["error"]
+
+
+def test_what_claude_reads_outside_is_told_by_its_name(far):
+    made = far.guided()
+    far.ask(made)
+    far.answered(made, NEED)
+    core = readable(far.launched[-1])[1]
+    far.now = "2030-01-01T12:02:00Z"
+    with (far.config.session_logs_dir / f"{made}.answer.jsonl").open("a") as log:
+        log.write(json.dumps({"type": "assistant", "message": {"id": "m9", "model": "claude-opus-5-6", "stop_reason": "tool_use", "content": [
+            {"type": "tool_use", "id": "t1", "name": "Read", "input": {"file_path": f"{core}/src/api.py"}}]}}) + "\n")
+    far.manager.tick(transcripts=False)
+    assert far.manager.answer_so_far(made) == "Read acme-core/src/api.py"
+
+
+def test_an_update_can_ask_for_code_as_well(far):
+    made = far.guided()
+    far.push(BIGGER)
+    far.now = "2030-01-02T09:00:00Z"
+    far.update(made)
+    assert "If what you write turns on such code" in far.launched[-1]["prompt"] and "before you write guide/update-1/outline.json" in far.launched[-1]["prompt"]
+    far.update_ended(made, text=NEED, at="2030-01-02T09:01:00Z")
+    assert far.get(made).updating and len(readable(far.launched[-1])) == 3 and far.launched[-1]["log"].name == f"{made}.update.jsonl"
+    outline, steps = updated(far.tree)
+    steps[2]["sources"] = [{"kind": "code", "ref": "acme-core:src/api.py:1"}]
+    far.update_written(made, outline, steps)
+    far.update_ended(made)
+    kept = far.kept()
+    assert kept["update"]["again"] == [2] and [each["name"] for each in kept["outside"]] == ["acme-core", "pycasbin"]
+    assert kept["steps"][1]["sources"][0]["outside"]["repo"] == "acme/acme-core"
+    # The next commits do nothing to a source that is not in the pull request's repository.
+    far.push({"libraries/cache.py": "# All new\n" + BIGGER["libraries/cache.py"]})
+    found = far.manager.new_commits(PR, kept, "a" * 40)
+    assert found.known and not found.error and found.since.step(2, 2)["sources"] == kept["steps"][1]["sources"]
+    assert not any("acme-core" in said for step in found.since.steps for said in step.rests_on)
+
+
+def test_a_terminal_and_the_end_of_a_session_know_of_the_code(far):
+    session = far.manager.start_guide(PR)
+    far.finish(session.id, result=NEED)
+    far.guide_written(session.id)
+    far.finish(session.id)
+    far.transcripts[session.id] = far.tree.with_name("transcript.jsonl")
+    assert "acme-core" in " ".join(far.manager.terminal_command(session.id)[0])
+    folder = far.config.guides_dir / session.id
+    assert folder.with_name(f"{session.id}.outside.json").exists()
+    far.manager.remove(session.id)
+    assert not folder.with_name(f"{session.id}.outside.json").exists() and not list(far.config.session_logs_dir.glob(f"{session.id}*"))
+    assert far.kept()["outside"]                       # the guide itself is with your notes

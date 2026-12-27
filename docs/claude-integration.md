@@ -42,6 +42,15 @@ figures, which are in `usage.py`.
   which steps changed, it fetches the pull request's newest commit and its base branch into refs
   of its own, `refs/review-docket/newest/<number>/`, and no checkout moves. It keeps the commit the
   guide covers under `refs/review-docket/guide/<number>`, since after a force push nothing else might.
+- **Get code from outside the repository** for a guide, an update, or an answer: there is no tool for
+  it, since `--safe-mode` leaves out the MCP servers in `--mcp-config` too (checked against 2.1.358).
+  Claude ends its turn with a line that begins `Need:` and names what it wants (`outside.py`). The app
+  gets that and goes on with `--resume <uuid>` and the same options, with a folder more in
+  `additionalDirectories` for each. The session's cache still holds, so that costs little by itself.
+  What a session was given is in `data_dir/guides/<uuid>.outside.json`. GitHub is asked whether a
+  repository is public each time, through GraphQL. A repository comes from the app's own clone as a
+  working tree of one commit, with `core.symlinks=false`. A library comes from the JSON pages of
+  `pypi.org` and `registry.npmjs.org`, and is checked against the hash they give.
 - **Post the review**: when a first pass ends, the app reads the file it wrote and posts it
   through GitHub's GraphQL API, signed in as the GitHub command-line tool is:
   `addPullRequestReview` with no `event`, which is what leaves a review pending, and then

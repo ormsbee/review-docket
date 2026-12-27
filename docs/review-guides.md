@@ -132,6 +132,8 @@ questions and the answers are kept with the guide, and the overview lists them b
   **Finished**.
 - **One question at a time.** You can write the next one while you wait. **Stop** ends an answer
   you no longer want.
+- **It can look outside the repository**, in a library or another repository, if your question
+  turns on code there. See [Code outside the repository](#code-outside-the-repository).
 - **An answer takes the model and effort the guide was made with**, or was last updated with, and
   nothing limits what it costs. Under each is how long it took and about what it came to. One about a guide to 2,000
   changed lines took 15 seconds and cost $0.19.
@@ -241,6 +243,41 @@ An update and a question wait for each other, and an update needs the session to
 question does. It can only be done on the machine the guide was made on. Elsewhere, and once the
 session is gone, there is [**Make it again**](#reading-one).
 
+## Code outside the repository
+
+What a change rests on is often somewhere else: another repository of the same organization, or a
+library. Claude cannot see that to begin with. When a guide, an update, or an answer turns on it,
+Claude asks for it by name, and the app gets it. The guide says **Getting** and the name while it
+does, which usually takes a few seconds. A repository the app has no clone of yet can take longer.
+
+Claude can ask for these:
+
+- **A library that the pull request's repository pins**, in `uv.lock`, `package-lock.json`, or
+  compiled requirements. Claude gets the version the pull request pins at its newest commit.
+- **A public repository of the same owner on GitHub**, and of any others you name in `fetch_from`.
+  If the pull request pins it, Claude gets that version. If not, it gets the default branch as it is
+  that day, and the guide says so: **openedx-platform (master)**.
+
+A library whose repository belongs to one of those owners comes as the repository, with its tests and
+design documents. Any other comes as it was published on PyPI or npm, which is often only the code.
+
+- **Private repositories are never fetched**, even though your GitHub login can read them. That
+  includes the private forks that security fixes are made in. What is in a guide can leave your
+  machine with your notes.
+- **Nothing that is fetched is installed or run.** Claude can only read it.
+- **Sources link to it.** A line in a repository links to that line on GitHub, at the commit Claude
+  read. One in a published library links to that version's page on PyPI or npm. The foot of the
+  overview lists what Claude had from outside.
+- **It adds to the cost.** Claude reads what it asked for, and the session keeps that, so later
+  questions cost a little more as well. Claude is told to ask only for what it needs, up to five at a
+  time and three times for each guide, update, or question.
+- **Only code from the pull request's repository can be shown in a step.** Code from outside is named
+  as a source, and not shown.
+
+Guides you already have can use this too: ask about them as before.
+
+To turn it off, set `fetch_code = false` under `[guide]`.
+
 ## How far to trust one
 
 The app checks a guide before you see it. Claude names lines and never copies code, so the
@@ -255,9 +292,10 @@ can.
 ## What Claude may do
 
 Less than in a review, since a guide needs less and nobody watches it work. Claude can read the
-checkout and what the app wrote out for it: the diff, the commits, and the conversation. It can
-write the guide, and nothing else. It has no way to run a command, so it cannot run the pull
-request's code. Your own Claude Code settings, skills, and instructions are left out, and so are
+checkout, what the app wrote out for it (the diff, the commits, and the conversation), and the [code
+from outside](#code-outside-the-repository) that it asked for. It can write the guide, and nothing
+else. It has no way to run a command or go on the web, so it cannot run the pull request's code, and
+only the app fetches anything. Your own Claude Code settings, skills, and instructions are left out, and so are
 any that the pull request brings. When it answers a question, it can only read.
 
 If your Claude Code is too old to be held to this, no guide is made, and the tab says why.
@@ -279,6 +317,10 @@ model = "opus"
 effort = "xhigh"
 # Added to what Claude is asked, for every guide.
 instructions = "Assume I know Django well. Say more about the JavaScript."
+# Whether Claude can ask for code outside the repository, and whose public repositories
+# it can ask for, beside those of the pull request's own owner.
+fetch_code = true
+fetch_from = ["openedx"]
 ```
 
 A finished guide is kept beside your notes on the pull request, in `pr-<number>-guide/` in

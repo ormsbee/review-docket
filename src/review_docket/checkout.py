@@ -180,6 +180,70 @@ def hold(tree: Path, number: int, commit: str) -> None:
     _git(tree, "update-ref", f"refs/review-docket/guide/{int(number)}", commit)
 
 
+# .......................................... a repository to look things up in
+
+
+def clone_of(repos_dir: Path, clone_url: str, repo: str) -> Path:
+    """The app's own clone of a repository, made if there is none, with nothing fetched yet."""
+    if not REPO_NAME.fullmatch(repo) or ".." in repo:
+        raise CheckoutError(f"{repo!r} is not a repository name this app will check out.")
+    clone = repos_dir / f"{repo}.git"
+    if not (clone / "HEAD").is_file():
+        _create_clone(clone, clone_url.format(repo=repo))
+    return clone
+
+
+def fetch_branch(clone: Path, branch: str) -> str:
+    """Get the newest commit of a branch, and say which it is."""
+    if not BRANCH_NAME.fullmatch(branch) or ".." in branch:
+        raise CheckoutError(f"The repository has a branch with an unusual name ({branch!r}).")
+    _git(clone, "fetch", "--no-tags", "--no-write-fetch-head", "--filter=blob:none", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}",
+         timeout=FETCH_TIMEOUT)
+    commit = _rev(clone, f"refs/remotes/origin/{branch}")
+    if commit is None:
+        raise CheckoutError(f"GitHub has no commits on {branch}.")
+    return commit
+
+
+def fetch_tag(clone: Path, names: tuple[str, ...]) -> str | None:
+    """Get the commit of the first of these tags that the repository has, and say which commit it is. None if it has none."""
+    return _fetch_first(clone, [f"refs/tags/{name}" for name in names if BRANCH_NAME.fullmatch(name.replace("@", "")) and ".." not in name])
+
+
+def fetch_any(clone: Path, ref: str) -> str | None:
+    """Get a commit by its whole hash, or what a branch or a tag is at. None if the repository has no such thing."""
+    if re.fullmatch(r"[0-9a-f]{40}", ref):
+        try:
+            fetch_commit(clone, ref)
+        except CheckoutError:
+            return None
+        return _rev(clone, ref)
+    if not BRANCH_NAME.fullmatch(ref) or ".." in ref:
+        return None
+    return _fetch_first(clone, [f"refs/tags/{ref}", f"refs/heads/{ref}"])
+
+
+def _fetch_first(clone: Path, refs: list[str]) -> str | None:
+    listed = {line.partition("\t")[2] for line in _git(clone, "ls-remote", "origin", *refs).splitlines()} if refs else ()
+    ref = next((ref for ref in refs if ref in listed), None)
+    if ref is None:
+        return None
+    ours = "refs/review-docket/outside/" + ref.removeprefix("refs/")
+    _git(clone, "fetch", "--no-tags", "--no-write-fetch-head", "--filter=blob:none", "origin", f"+{ref}:{ours}", timeout=FETCH_TIMEOUT)
+    return _rev(clone, ours)
+
+
+def to_read(clone: Path, commit: str, path: Path) -> None:
+    """Write a commit's files out at `path`, for Claude to read and nobody to work on.
+
+    A link in the repository is written as a plain file that says where it leads. So none can lead out of the folder.
+    """
+    shutil.rmtree(path, ignore_errors=True)
+    _git(clone, "worktree", "prune")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _git(clone, "-c", "core.symlinks=false", "worktree", "add", "--force", "--detach", str(path), commit, timeout=FETCH_TIMEOUT)
+
+
 def _checked_out_at(clone: Path, branch: str) -> Path | None:
     """The working tree of `clone` that has `branch` checked out, if one does and it is still there."""
     listed = _git(clone, "worktree", "list", "--porcelain")

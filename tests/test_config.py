@@ -170,6 +170,7 @@ def test_prices_fill_in_the_usual_cache_rates(tmp_path):
     ({"sessions": {"max_running": 0}}, "at least 1"),
     ({"guide": {"model": "opus; rm -rf /"}}, "does not look like a model name"),
     ({"guide": {"effort": "extreme"}}, "[guide] effort must be one of"),
+    ({"guide": {"fetch_from": ["acme/core"]}}, "[guide] fetch_from takes the names of people and organizations on GitHub"),
     ({"guide": {"max_budget_usd": 5}}, "Unknown setting 'max_budget_usd' in [guide]"),
     ({"sessions": {"terminal_theme": "sepia"}}, "'auto', 'dark' or 'light'"),
     ({"sessions": {"editor": "  "}}, "editor must name the command"),
@@ -213,6 +214,7 @@ def test_the_example_configuration_loads(tmp_path):
     assert config.sessions.profiles[0].label == "Full review"
     assert config.track.owners == ()
     assert (config.guide.model, config.guide.effort, config.guide.instructions) == ("opus", "xhigh", "")
+    assert (config.guide.fetch_code, config.guide.fetch_from) == (True, ())
 
 
 def test_a_guides_settings_are_read_from_a_file_that_still_calls_it_a_tour(tmp_path):

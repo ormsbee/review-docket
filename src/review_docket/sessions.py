@@ -44,13 +44,13 @@ import subprocess
 import threading
 import uuid
 from collections.abc import Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import checkout as checkouts
-from . import claude, db, guide, guide_github, guide_since, notes, pending
+from . import claude, db, guide, guide_github, guide_since, notes, outside, pending
 from .config import EFFORTS, MODEL_NAME, Config, Environment, Profile
 from .github import GitHubClient, GitHubError, find_token
 
@@ -160,6 +160,8 @@ ACTIVE_STATES = ("preparing", "running")
 # What a guide's session was told did not hold in the guide it wrote is in a file of the logs named for it and this. That
 # there is one says that it has had its one chance to put things right, whether or not the app has been restarted since.
 REPAIR_PROMPT = ".repair.txt"
+# And what it was told of the code from outside the repository that it last asked for: see outside.py.
+OUTSIDE_PROMPT = ".outside.txt"
 # A question about a guide that Claude is answering is in the logs as these, named for the session: what it was sent, the
 # stream of its answer, and what to do with that once it is there, which outlives a restart of the app.
 QUESTION_PROMPT, ANSWER_LOG, ANSWER_ERRORS, QUESTION = ".question.txt", ".answer.jsonl", ".answer.err", ".question.json"
@@ -613,6 +615,7 @@ class Answering:
     folder: Path                     # the guide's
     pid: int
     stopped_at: str | None = None
+    failed: str = ""                 # why it could not be gone on with
     follower: claude.Follower = field(default_factory=lambda: claude.Follower(claude.Reading()))
 
     def save(self, logs: Path) -> None:
@@ -676,6 +679,7 @@ class SessionManager:
         editor=run_editor,
         converse=ask_github,
         look=checkouts.look,
+        fetcher: outside.Fetcher | None = None,
     ) -> None:
         self.config = config
         self.store = store or SessionStore(config.sessions_db_path)
@@ -683,6 +687,8 @@ class SessionManager:
         self._run_editor = editor
         self._converse = converse
         self._look = look
+        self._fetcher = fetcher or outside.Fetcher(config)
+        self._getting: dict[str, str] = {}       # the sessions that wait for code from outside the repository, and for what
         self._looked: dict[tuple[str, ...], Looked] = {}       # by pull request, guide, and the commits of both
         self._working: dict[str, guide.Working] = {}      # the folders of guides being made, as far as they are read
         self._launch = launcher
@@ -937,19 +943,21 @@ class SessionManager:
             self.store.update(session.id, state="stopped", finished_at=self._now())
             return
         self._run_guide(
-            session, folder, path, guide.guide_prompt(path, guide.Talk(talk).author, self.config.guide.instructions), checkout=str(path), head_sha=change.head,
-            started_at=self._now(),
+            session, folder, path,
+            guide.guide_prompt(path, guide.Talk(talk).author, self.config.guide.instructions, fetch_from=self._fetch_from(pr.repo)),
+            checkout=str(path), head_sha=change.head, started_at=self._now(),
         )
 
-    def _run_guide(self, session: Session, folder: Path, tree: Path, prompt: str, *, resume: bool = False, **values) -> None:
-        """Have Claude make a guide, or, with `resume`, put right what the app found wrong in it."""
-        logs = self.config.session_logs_dir
+    def _run_guide(self, session: Session, folder: Path, tree: Path, prompt: str, *, sent_as: str = ".prompt.txt", **values) -> None:
+        """Have Claude make a guide, or go on with it: put right what the app found wrong in it, or go by the code it asked
+        for. `sent_as` says which, and names the file the prompt is kept in."""
+        logs, resume = self.config.session_logs_dir, sent_as != ".prompt.txt"
         logs.mkdir(parents=True, exist_ok=True)
-        prompt_path = logs / f"{session.id}{REPAIR_PROMPT if resume else '.prompt.txt'}"
+        prompt_path = logs / f"{session.id}{sent_as}"
         prompt_path.write_text(prompt, encoding="utf-8")
         command = claude.guide_command(
             self.config.sessions.claude, session_id=session.id, name=session.name, model=session.model, effort=session.effort,
-            checkout=tree, resume=resume, writes=guide.made_in(folder),
+            checkout=tree, resume=resume, writes=guide.made_in(folder), outside=outside.to_use(folder),
         )
         handle = self._start_claude(
             command, cwd=folder, prompt_path=prompt_path, log_path=logs / f"{session.id}.jsonl", error_path=logs / f"{session.id}.err",
@@ -985,7 +993,7 @@ class SessionManager:
         draft = self.guide_draft(session)
         if draft.outline is None:
             return None
-        return guide.as_kept({"session": session.id}, self._working[session.id].change, draft)
+        return guide.as_kept({"session": session.id}, self._working[session.id].change, draft, outside.given(Path(session.cwd)))
 
     def guide_files(self, kept: dict, repo: str, number: int) -> guide.Files | None:
         """The whole files of a kept guide, from whatever on this machine still has the commit it was made at: the checkout
@@ -1002,8 +1010,8 @@ class SessionManager:
     def guide_stamp(self, session: Session) -> str:
         """Changes whenever Claude writes more of a guide."""
         if session.updating:
-            return "u"                         # what it writes shows only once all of it is there
-        return guide.Working(Path(session.cwd)).stamp() if session.cwd else ""
+            return "u" + ("o" if session.id in self._getting else "")         # what it writes shows only once all of it is there
+        return guide.Working(Path(session.cwd)).stamp() + ("o" if session.id in self._getting else "") if session.cwd else ""
 
     def guides_of(self, pr_id: str) -> list[Session]:
         """The sessions that made a guide to a pull request, or are making one, newest first."""
@@ -1027,7 +1035,7 @@ class SessionManager:
         if not said:
             return False
         try:
-            self._run_guide(session, Path(session.cwd), Path(session.checkout), said, resume=True)
+            self._run_guide(session, Path(session.cwd), Path(session.checkout), said, sent_as=REPAIR_PROMPT)
         except (SessionError, OSError):
             return False                       # it is kept as it is, without what does not hold
         return True
@@ -1045,8 +1053,63 @@ class SessionManager:
             "session": session.id, "repo": session.repo, "number": session.number, "made_at": self._now(),
             "model": session.resolved_model or session.model, "effort": session.effort, "cost": cost,
             "complete": draft.complete, "state": state,
-        }, self._working[session.id].change, draft)
+        }, self._working[session.id].change, draft, outside.given(Path(session.cwd)))
         return True
+
+    # ................................. code from outside the repository
+
+    def _fetch_from(self, repo: str) -> tuple[str, ...]:
+        """Whose repositories Claude can ask for, for a pull request in `repo`. Empty if you have it ask for nothing."""
+        return self._fetcher.owners(repo) if self.config.guide.fetch_code else ()
+
+    def getting(self, session_id: str) -> str:
+        """The code from outside the repository that is being got for Claude at this moment, by name."""
+        return self._getting.get(session_id, "")
+
+    def _given(self, session: Session, tree: Path, commit: str) -> list[outside.Given]:
+        """The code from outside that a guide's session has already, with a note where `commit` pins another version of it."""
+        have = outside.given(Path(session.cwd))
+        return outside.as_of(have, outside.pins_of(tree, commit)) if have else []
+
+    def _needs(self, session: Session, turn: str, text: str) -> list[str]:
+        """What Claude asked for in place of going on, if it can have more. `turn` names what it is at work on."""
+        names = outside.wanted(text) if self.config.guide.fetch_code else []
+        return names if names and outside.turns(Path(session.cwd), turn) < outside.MOST_TURNS else []
+
+    def _get_outside(self, session: Session, turn: str, names: list[str], commit: str, go_on, fail) -> None:
+        """Get the code that Claude asked for, and then have it go on: `go_on` is given what to tell it. Until then nothing
+        runs in its session, which is waiting for this. `fail` is given why, if it cannot be gone on with."""
+        self._getting[session.id] = outside.together(names)
+        self._spawn(self._do_get_outside, session, turn, names, commit, go_on, fail)
+
+    def _do_get_outside(self, session: Session, turn: str, names: list[str], commit: str, go_on, fail) -> None:
+        folder, trees = Path(session.cwd), (Path(session.checkout or session.cwd), self.config.repos_dir / f"{session.repo}.git")
+        try:
+            tree = next((tree for tree in trees if checkouts.has_commit(tree, commit)), None)
+            got, refused = self._fetcher.get_all(names, repo=session.repo, tree=tree, commit=commit, lock=self._repo_lock)
+            got = outside.note(folder, turn, got)
+            go_on(outside.answer(got, refused, more=outside.turns(folder, turn) < outside.MOST_TURNS))
+        except Exception as error:  # noqa: BLE001 - neither a guide nor a question must be left waiting for this
+            fail(str(error) if isinstance(error, SessionError) else f"{error.__class__.__name__}: {error}")
+        finally:
+            self._getting.pop(session.id, None)
+        with suppress(OSError):
+            self._fetcher.tidy(outside.in_use(self.config.guides_dir, self.config.guides_dir.with_name("tours")))
+
+    def _go_on_with_guide(self, session: Session, told: str) -> None:
+        if self._stop_was_asked(session.id):
+            return                             # the watcher closes it out
+        if session.id in self._runs:
+            self._runs[session.id].reading.result = None             # what it said to ask is not what it ends with
+        self._run_guide(session, Path(session.cwd), Path(session.checkout), told, sent_as=OUTSIDE_PROMPT)
+
+    def _guide_cut_off(self, session: Session, error: str) -> None:
+        if self._stop_was_asked(session.id):
+            return
+        self._keep_guide(session, "failed", None)
+        for kept in (self._runs, self._working, self._spending, self._handles):
+            kept.pop(session.id, None)
+        self.store.update(session.id, state="failed", error=error, pid=None, finished_at=self._now())
 
     # .......................................... questions about a guide
 
@@ -1111,40 +1174,53 @@ class SessionManager:
         session = self._require(session_id)
         if session.later_state == "working" and self.also_in_desktop(session.id):
             raise SessionError("Claude is at work in this session in the Claude desktop app. Ask once it is done there.")
-        logs, kept = self.config.session_logs_dir, guide.kept_guide(folder) or {}
-        model, effort = self.goes_on_with(session, kept)
+        kept, tree = guide.kept_guide(folder) or {}, Path(session.checkout or session.cwd)
+        moved = self._moved(session, tree)
+        if (kept.get("update") or {}).get("moved"):
+            moved = guide.CARRIED.format(head=session.head_sha) + moved
+        prompt = guide.question_prompt(
+            about, question, moved=moved, fetch_from=self._fetch_from(session.repo), given=self._given(session, tree, session.head_sha or "HEAD"),
+        )
+        entry = {
+            "id": again or uuid.uuid4().hex[:12], **{part: about[part] for part in guide.ABOUT},
+            "question": question, "asked_at": self._now(),
+        }
         with self._lock:
             if session_id in self._answers:
                 raise SessionError("Claude is still answering your last question. Ask this one once it has.")
             if session_id in self._updates:
                 raise SessionError(self.why_not_ask(session_id))
-            logs.mkdir(parents=True, exist_ok=True)
-            for suffix in (ANSWER_LOG, ANSWER_ERRORS):
-                (logs / f"{session_id}{suffix}").unlink(missing_ok=True)
-            tree = Path(session.checkout or session.cwd)
-            prompt_path = logs / f"{session_id}{QUESTION_PROMPT}"
-            moved = self._moved(session, tree)
-            if (kept.get("update") or {}).get("moved"):
-                moved = guide.CARRIED.format(head=session.head_sha) + moved
-            prompt_path.write_text(guide.question_prompt(about, question, moved=moved), encoding="utf-8")
-            command = claude.guide_command(
-                self.config.sessions.claude, session_id=session.id, name=session.name, model=model, effort=effort,
-                checkout=tree, resume=True, writes="",
-            )
-            entry = {
-                "id": again or uuid.uuid4().hex[:12], **{part: about[part] for part in guide.ABOUT},
-                "question": question, "asked_at": self._now(),
-            }
-            handle = self._start_claude(
-                command, cwd=Path(session.cwd), prompt_path=prompt_path,
-                log_path=logs / f"{session_id}{ANSWER_LOG}", error_path=logs / f"{session_id}{ANSWER_ERRORS}",
-            )
-            answering = Answering(session_id, entry, folder, handle.pid)
-            answering.save(logs)
-            self._answer_handles[session_id] = handle
+            answering = Answering(session_id, entry, folder, 0)
+            self._send(session, answering, prompt)
             self._answers[session_id] = answering
         if session.not_updated:
             self.store.update(session_id, error=None)         # you have gone on from that
+
+    def _send(self, session: Session, answering: Answering, prompt: str) -> None:
+        """Have the session that made a guide go on with a question, with nothing but reading to answer it by."""
+        logs = self.config.session_logs_dir
+        logs.mkdir(parents=True, exist_ok=True)
+        for suffix in (ANSWER_LOG, ANSWER_ERRORS):
+            (logs / f"{session.id}{suffix}").unlink(missing_ok=True)
+        prompt_path = logs / f"{session.id}{QUESTION_PROMPT}"
+        prompt_path.write_text(prompt, encoding="utf-8")
+        model, effort = self.goes_on_with(session, guide.kept_guide(answering.folder) or {})
+        command = claude.guide_command(
+            self.config.sessions.claude, session_id=session.id, name=session.name, model=model, effort=effort,
+            checkout=Path(session.checkout or session.cwd), resume=True, writes="", outside=outside.to_use(Path(session.cwd)),
+        )
+        handle = self._start_claude(
+            command, cwd=Path(session.cwd), prompt_path=prompt_path,
+            log_path=logs / f"{session.id}{ANSWER_LOG}", error_path=logs / f"{session.id}{ANSWER_ERRORS}",
+        )
+        answering.pid, answering.follower = handle.pid, claude.Follower(claude.Reading())
+        answering.save(logs)
+        self._answer_handles[session.id] = handle
+
+    def _go_on_with_answer(self, session: Session, answering: Answering, told: str) -> None:
+        with self._lock:
+            if self._answers.get(session.id) is answering and not answering.stopped_at:
+                self._send(session, answering, told)
 
     def _moved(self, session: Session, tree: Path) -> str:
         """What to tell Claude has become of the checkout since the guide was made, if anything has."""
@@ -1163,10 +1239,14 @@ class SessionManager:
         answering, session = self._answers.get(session_id), self.store.get(session_id)
         if answering is None or session is None:
             return ""
+        if session_id in self._getting:
+            return f"Getting {self._getting[session_id]}"
         done = [activity.text for activity in tuple(answering.follower.reading.activity) if activity.text.startswith(("Read ", "Searched for "))]
         said = done[-1] if done else ""
         for folder in filter(None, (session.checkout, session.cwd)):
             said = said.replace(f"{folder}/", "")
+        for each in outside.given(Path(session.cwd)) if session.cwd else ():
+            said = said.replace(each.folder, each.name)
         return said
 
     def stop_answer(self, session_id: str) -> None:
@@ -1206,6 +1286,8 @@ class SessionManager:
 
     def _watch_answer(self, answering: Answering) -> None:
         """Take in what Claude has written of an answer, and once it is done, keep the answer with the guide."""
+        if answering.session_id in self._getting and not answering.stopped_at:
+            return
         logs, reading = self.config.session_logs_dir, answering.follower.reading
         log_path = logs / f"{answering.session_id}{ANSWER_LOG}"
         alive = self._answer_alive(answering)
@@ -1219,7 +1301,19 @@ class SessionManager:
         text = str(result.get("result") or "").strip()
         entry = {**answering.entry, "answered_at": self._now()}
         session = self.store.get(answering.session_id)
-        if text and not result.get("is_error") and result.get("subtype", "success") == "success":
+        asked_for = outside.wanted(text) if session is not None and self.config.guide.fetch_code else []
+        if asked_for and not (answering.stopped_at or answering.failed):
+            turn = f"{entry['id']} at {entry['asked_at']}"
+            if names := self._needs(session, turn, text):
+                self._get_outside(
+                    session, turn, names, session.head_sha or "HEAD", lambda told: self._go_on_with_answer(session, answering, told),
+                    lambda error: setattr(answering, "failed", error),
+                )
+                return
+            answering.failed = "Claude asked for more code from outside the repository than one question can have, and did not answer."
+        if answering.failed:
+            entry["error"] = answering.failed
+        elif text and not asked_for and not result.get("is_error") and result.get("subtype", "success") == "success":
             entry.update(self._take_apart(session, text))
         elif answering.stopped_at:
             entry["error"] = "You stopped this before Claude had answered."
@@ -1423,16 +1517,18 @@ class SessionManager:
             return
         update.number, update.head = work.number, head
         update.save(self.config.session_logs_dir)
-        self._run_update(session, update, tree, guide_since.update_prompt(since, work, talk, tree))
+        self._run_update(session, update, tree, guide_since.update_prompt(
+            since, work, talk, tree, fetch_from=self._fetch_from(pr.repo), given=self._given(session, tree, head),
+        ))
 
-    def _run_update(self, session: Session, update: Updating, tree: Path, prompt: str, *, again: bool = False) -> None:
-        """Have Claude bring a guide up to date, or, with `again`, put right what the app found wrong in what it wrote."""
+    def _run_update(self, session: Session, update: Updating, tree: Path, prompt: str, *, sent_as: str = UPDATE_PROMPT) -> None:
+        """Have Claude bring a guide up to date, or go on with that. `sent_as` is as for _run_guide."""
         logs = self.config.session_logs_dir
-        prompt_path = logs / f"{session.id}{UPDATE_REPAIR if again else UPDATE_PROMPT}"
+        prompt_path = logs / f"{session.id}{sent_as}"
         prompt_path.write_text(prompt, encoding="utf-8")
         command = claude.guide_command(
             self.config.sessions.claude, session_id=session.id, name=session.name, model=update.model, effort=update.effort,
-            checkout=tree, resume=True, writes=guide.made_in(Path(session.cwd)),
+            checkout=tree, resume=True, writes=guide.made_in(Path(session.cwd)), outside=outside.to_use(Path(session.cwd)),
         )
         handle = self._handles[session.id] = self._start_claude(
             command, cwd=Path(session.cwd), prompt_path=prompt_path,
@@ -1446,6 +1542,8 @@ class SessionManager:
         update, logs = self._updates.get(session.id), self.config.session_logs_dir
         if update is None:
             self.store.update(session.id, state="finished", pid=None)         # its file has gone, and with it what was being done
+            return
+        if session.id in self._getting and not session.stop_requested_at:
             return
         log_path, reading = logs / f"{session.id}{UPDATE_LOG}", update.follower.reading
         alive = self._alive(session)
@@ -1474,8 +1572,15 @@ class SessionManager:
                 work = self._working[session.id] = guide_since.Renewing(Path(session.cwd), update.number)
                 work.go_on(tree, kept)
             draft = work.read(tree)
+            turn = f"update-{update.number}"
+            if done and not draft.complete and (names := self._needs(session, turn, str(result.get("result") or ""))):
+                self._get_outside(
+                    session, turn, names, update.head, lambda told: self._go_on_with_update(session, update, tree, told),
+                    lambda error: self._updates.get(session.id) is update and self._end_update(session.id, error=error),
+                )
+                return
             if not corrected and (said := work.to_repair(draft)):
-                self._run_update(session, update, tree, said, again=True)
+                self._run_update(session, update, tree, said, sent_as=UPDATE_REPAIR)
                 return
             if not draft.complete:
                 raise SessionError(failed or "Claude finished, but did not write all of what it was asked to.")
@@ -1491,6 +1596,11 @@ class SessionManager:
             self._end_update(session.id, error=str(error) if isinstance(error, (SessionError, checkouts.CheckoutError)) else f"{error.__class__.__name__}: {error}")
             return
         self._end_update(session.id, head=update.head)
+
+    def _go_on_with_update(self, session: Session, update: Updating, tree: Path, told: str) -> None:
+        if self._updates.get(session.id) is update and not self._stop_was_asked(session.id):
+            update.follower.reading.result = None
+            self._run_update(session, update, tree, told, sent_as=OUTSIDE_PROMPT)
 
     def _end_update(self, session_id: str, *, error: str = "", head: str = "", **values) -> None:
         """Close out what was done to bring a guide up to date. With `head`, the guide covers that commit now. Otherwise it is as
@@ -1767,7 +1877,7 @@ class SessionManager:
         for kept in (self._runs, self._later, self._spending, self._transcripts, self._handles, self._working):
             kept.pop(session_id, None)
         for suffix in (
-            ".jsonl", ".err", ".prompt.txt", REPAIR_PROMPT, QUESTION_PROMPT, ANSWER_LOG, ANSWER_ERRORS, UPDATE_PROMPT, UPDATE_REPAIR, UPDATE_LOG, UPDATE_ERRORS,
+            ".jsonl", ".err", ".prompt.txt", REPAIR_PROMPT, OUTSIDE_PROMPT, QUESTION_PROMPT, ANSWER_LOG, ANSWER_ERRORS, UPDATE_PROMPT, UPDATE_REPAIR, UPDATE_LOG, UPDATE_ERRORS,
         ):
             (self.config.session_logs_dir / f"{session_id}{suffix}").unlink(missing_ok=True)
         if session.profile == GUIDE:
@@ -1777,6 +1887,7 @@ class SessionManager:
                 shutil.rmtree(made, ignore_errors=True)
             for about in ("change", "update"):
                 folder.with_name(f"{session.id}.{about}.json").unlink(missing_ok=True)
+            outside.forget(folder)
         return True
 
     def _press(self, session: Session) -> None:
@@ -1857,8 +1968,9 @@ class SessionManager:
         profile = None if session.found_in or session.profile == BLANK else settings.profile(session.profile)
         environments = tuple(filter(None, (settings.environment(name) for name, _ in session.environments)))
         checkout = Path(session.checkout) if session.checkout else None
+        more = outside.to_use(cwd) if session.profile == GUIDE else ()             # what it asked for as it made the guide
         work_dirs = tuple(
-            folder for folder in (checkout, *_folders(environments)) if folder is not None and folder.is_dir()
+            folder for folder in (checkout, *_folders(environments), *more) if folder is not None and folder.is_dir()
         )
         # A terminal that follows the desktop from light to dark has Claude Code follow it as well. Otherwise its
         # theme is your own, which a terminal kept dark or light is to match.
@@ -2016,7 +2128,10 @@ class SessionManager:
                 )
         if transcripts if transcripts is not None else self._ticks % 5 == 0:
             for session in self.store.in_states("finished", "stopped", "failed"):
-                self._watch_transcript(session)
+                answering = self._answers.get(session.id)
+                if answering is None or self._answer_alive(answering):
+                    self._watch_transcript(session)
+                # A turn that has just ended may only have asked for code, which is no news to you: see _watch_answer.
         for answering in list(self._answers.values()):
             self._watch_answer(answering)
 
@@ -2103,6 +2218,8 @@ class SessionManager:
         return True
 
     def _watch_run(self, session: Session) -> None:
+        if session.id in self._getting and not session.stop_requested_at:
+            return
         logs = self.config.session_logs_dir
         follower = self._runs.get(session.id)
         if follower is None:
@@ -2130,8 +2247,16 @@ class SessionManager:
         self._pass_on_usage(reading)
         result = reading.result or {}
         done = bool(result) and not result.get("is_error") and result.get("subtype", "success") == "success"
-        if session.profile == GUIDE and done and self._repair_guide(session):
-            return                              # it goes on, in the same session and the same log
+        if session.profile == GUIDE and done and not session.stop_requested_at:
+            names = self._needs(session, "guide", str(result.get("result") or ""))
+            if names and not self.guide_draft(session).complete:
+                self._get_outside(
+                    session, "guide", names, session.head_sha, lambda told: self._go_on_with_guide(session, told),
+                    lambda error: self._guide_cut_off(session, error),
+                )
+                return
+            if self._repair_guide(session):
+                return                          # it goes on, in the same session and the same log
         reading.finish()
         self._handles.pop(session.id, None)
         self._runs.pop(session.id, None)

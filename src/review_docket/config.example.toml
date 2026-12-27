@@ -240,6 +240,13 @@ model = "opus"
 effort = "xhigh"
 # Anything you want of every guide, in your own words, added to what Claude is asked.
 # instructions = "Assume I know Django well. Say more about the JavaScript."
+# What a change rests on can be outside its repository. Claude can ask for a library that the
+# repository pins, or a public repository of the same owner on GitHub, and the app gets it at
+# the version the pull request pins, from GitHub, PyPI, or npm. It is only read, never
+# installed or run. false: Claude has the pull request's repository and nothing else.
+# fetch_code = true
+# More people and organizations on GitHub whose public repositories Claude can ask for.
+# fetch_from = []            # e.g. ["openedx"], for pull requests in repositories of your own
 
 # The first pass reports its exact cost. Turns you take later in the desktop app are
 # estimated from token counts and list prices, which are built in for current models.
