@@ -1,0 +1,34 @@
+/* What an interactive that Claude wrote starts from: this app's colors and the look of its controls (see interactive.py). It is put
+   in the interactive's own page, which can load nothing. */
+:root {
+  color-scheme: light dark;
+  --paper: #eef1f5; --surface: #fbfcfd; --ink: #17202b; --ink-2: #445060; --ink-3: #5f6b7a; --rule: #d3dae2;
+  --iris: #4338ca; --green: #17794a; --amber: #8a5a00; --red: #b4322a;
+  --iris-wash: #e6e5fa; --green-wash: #dcf1e6; --amber-wash: #f8ecd0; --red-wash: #fae3e1;
+  --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans", "Helvetica Neue", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #1a1f26; --surface: #222a35; --ink: #e7ecf2; --ink-2: #b3bdc9; --ink-3: #8d99a8; --rule: #353f4c;
+    --iris: #aca7ff; --green: #62c792; --amber: #e0b458; --red: #f0877e;
+    --iris-wash: #2c2b57; --green-wash: #1d3d2f; --amber-wash: #42361a; --red-wash: #472825;
+  }
+}
+*, ::before, ::after { box-sizing: border-box; }
+html { background: var(--paper); }
+body { margin: 0; padding: 14px 16px 16px; font: 14px/1.5 var(--font); color: var(--ink); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+h1, h2, h3, h4 { margin: 0 0 8px; font-size: 14px; font-weight: 650; }
+p { margin: 0 0 8px; }
+button, select, input, textarea { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 3px 9px; }
+button { cursor: pointer; }
+button:hover { border-color: var(--ink-3); }
+button[aria-pressed="true"] { background: var(--iris-wash); border-color: var(--iris); color: var(--iris); }
+input[type="range"] { padding: 0; accent-color: var(--iris); }
+input[type="checkbox"], input[type="radio"] { accent-color: var(--iris); }
+:focus-visible { outline: 2px solid var(--iris); outline-offset: 2px; }
+table { border-collapse: collapse; }
+th, td { padding: 4px 8px; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; }
+th { color: var(--ink-3); font-weight: 400; }
+code, pre { font-family: var(--mono); font-size: 13px; }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }

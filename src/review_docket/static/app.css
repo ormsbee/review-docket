@@ -1454,6 +1454,8 @@ div.guide-said > p { white-space: pre-line; }
   color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: 6px;
 }
 .guide-question textarea::placeholder { color: var(--ink-3); }
+/* In a narrow panel a box with more than one button beside it has its row to itself. */
+@media (max-width: 44rem) { .guide-question:has(.guide-question-acts [data-make]) { grid-template-columns: minmax(0, 1fr); } }
 .guide-question-acts { display: flex; gap: 0.4rem; }
 :is(.guide-question, .guide-comment) button[disabled] { opacity: 0.55; cursor: default; }
 /* A review comment you are writing, and then that it is in your review. Its edge is amber, as a question for the author's is:
@@ -1494,6 +1496,28 @@ div.guide-said > p { white-space: pre-line; }
 .guide-related button:hover { background: var(--surface); }
 .guide-related b { font-weight: 650; }
 .guide-related .fine { display: block; }
+
+/* A page Claude wrote for you to click through. It is in a frame of its own, as tall as it says it is, and is closed until you
+   open it. The box around it says whose it is and what its numbers are, whatever is in it. */
+.guide-exchange[data-makes] { grid-template-columns: 4rem minmax(0, 1fr); }
+.guide-exchange[data-makes] > .guide-said > p { max-width: 86ch; }
+.guide-makes { color: var(--iris); }
+.guide-maker { color: var(--iris); }
+.guide-interactive { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.6rem; max-width: 66rem; }
+.guide-interactive > p { max-width: 86ch; }
+.guide-box { border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); overflow: hidden; }
+.guide-box > header { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; padding: 0.4rem 0.6rem 0.4rem 0.9rem; background: var(--surface); }
+.guide-box > header b { flex: 1 1 12rem; font-weight: 650; overflow-wrap: anywhere; }
+.guide-box > p { padding: 0.35rem 0.9rem 0.45rem; border-top: 1px solid var(--rule); }
+.guide-broken { color: var(--amber); overflow-wrap: anywhere; }
+.guide-frame { border-top: 1px solid var(--rule); }
+.guide-frame[hidden], .guide-broken[hidden] { display: none; }
+.guide-frame iframe { display: block; width: 100%; height: 12rem; border: 0; }
+.guide-frame.is-large { min-height: 0; border: 0; }
+.guide-frame.is-large iframe { height: 100% !important; }
+.guide-measure { display: grid; gap: 0.6rem; max-width: 86ch; padding: 0.7rem 0.9rem; border: 1px solid var(--rule); border-radius: 8px; }
+.guide-measure .start-using label { display: flex; align-items: center; gap: 0.35rem; cursor: pointer; }
+:is(.guide-measure, .guide-question)[hidden] { display: none; }
 
 /* A few steps from left to right, the last colored by how it turns out. */
 .guide-diagram { display: grid; gap: 0.9rem; }

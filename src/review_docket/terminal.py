@@ -403,14 +403,15 @@ class TerminalManager:
             self.revision += 1
         return terminal
 
-    def open(self, session_id: str, cols: int, rows: int) -> tuple[Terminal, bool]:
-        """The session's terminal, started if there is none. Also says whether it was started just now."""
+    def open(self, session_id: str, cols: int, rows: int, saying: str = "") -> tuple[Terminal, bool]:
+        """The session's terminal, started if there is none. Also says whether it was started just now. If it was, Claude is
+        asked `saying` in it at once. If not, nobody has said it."""
         size = a_size(cols, rows)
         with self._lock:
             terminal = self._find(session_id)
             if terminal is not None:
                 return terminal, False
-            command, cwd = self._sessions.terminal_command(session_id)
+            command, cwd = self._sessions.terminal_command(session_id, **({"saying": saying} if saying else {}))
             program = self._which(command[0])
             if program is None:
                 raise SessionError(

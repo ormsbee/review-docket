@@ -197,8 +197,10 @@ def resume_command(
     allowed_tools: tuple[str, ...] = (),
     theme: str | None = None,
     append_system_prompt: str = "",
+    saying: str = "",
 ) -> list[str]:
-    """The command that carries a session on in a terminal, with the settings its first pass had.
+    """The command that carries a session on in a terminal, with the settings its first pass had. `saying` is what to ask as it
+    begins, as though you had typed it.
 
     Without them Claude Code would pick up whatever model is your default today,
     and lose sight of the checkout. A session this app did not start has no first
@@ -206,7 +208,7 @@ def resume_command(
     `append_system_prompt` is said again each time, as it was when the session began:
     Claude Code keeps what it was given first only until it compacts the conversation.
     """
-    command = [claude, "--resume", session_id]
+    command = [claude, "--resume", session_id, *((saying,) if saying else ())]
     for flag, value in (("--model", model), ("--effort", effort), ("--permission-mode", permission_mode)):
         if value:
             command += [flag, value]
@@ -224,10 +226,11 @@ READING = ("Read", "Grep", "Glob")
 
 def guide_command(
     claude: str, *, session_id: str, name: str, model: str, effort: str, checkout: Path, resume: bool = False, writes: str = "guide",
-    outside: tuple[Path, ...] = (),
+    outside: tuple[Path, ...] = (), edits: bool = False,
 ) -> list[str]:
     """The command that has Claude make a guide to a pull request, or, with `resume`, go on with one it is making. Without
-    `writes` it is to answer a question about one it has made, and can only read.
+    `writes` it is to answer a question about one it has made, and can only read. With `edits` it can change what is there in part,
+    and not only write it again.
 
     It is held to less than a review is, since nobody watches it work and it needs so little. It can read two folders:
     the one it runs in, and the checkout, which the settings name (see working_in). It can read those in `outside` as well,
@@ -245,7 +248,7 @@ def guide_command(
         "--permission-mode", "dontAsk", "--restricted", "--safe-mode", "--strict-mcp-config",
         "--output-format", "stream-json", "--verbose",
         *working_in((checkout, *outside)),
-        "--tools", ",".join((*READING, "Write") if writes else READING),
+        "--tools", ",".join((*READING, *(("Write",) if writes else ()), *(("Edit",) if edits else ()))),
         "--allowedTools", *READING, *((f"Edit({writes}/**)",) if writes else ()),     # which goes for every tool that changes a file
     ]
 

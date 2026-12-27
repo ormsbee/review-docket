@@ -5376,6 +5376,20 @@ def _dictionary_folder(data_dir: Path) -> Path:
 _dictionaries_in: Path | None = None
 
 
+def keep_frames_apart(base: str) -> None:
+    """Have the browser give a frame that has no origin of its own, in a page of this app, a process of its own as well.
+
+    That is what an interactive that Claude wrote for a guide is shown in (see interactive.py). In the page's own process, a
+    script in it that never ends would stop the page around it. Told only this way, before the first page is made. It is for
+    this app's address alone: for every site's, each panel of GitHub's would take more memory. The browser goes by the host and
+    not the port, and complains of one.
+    """
+    flags = os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "")
+    if "--isolate-origins" not in flags:
+        here = urlparse(base)
+        os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = f"{flags} --isolate-origins={here.scheme}://{here.hostname}".strip()
+
+
 def name_this_app() -> None:
     """On a Mac, have the menu bar call the app Review Docket, not "python" or "review-docket".
 
@@ -5776,6 +5790,7 @@ def run(
     first public pull request beside it the way a click on its title would, saves a
     picture of the window to that path, prints what it found, and quits.
     """
+    keep_frames_apart(base)
     if QApplication.instance() is None:
         name_this_app()
     app = QApplication.instance() or QApplication(["review-docket"])

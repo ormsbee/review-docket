@@ -32,7 +32,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import claude, db, finished, guide_github, guide_since, pending, queries, synclog
+from . import claude, db, finished, guide_github, guide_since, interactive, pending, queries, synclog
 from . import guide as guides
 from .ai import PassStats, ReadingPass
 from .checkout import CheckoutError
@@ -1009,6 +1009,8 @@ def create_app(
         # A guide being made is the only one there is, from before it has anything to show. One being brought up to date is
         # there to go on with as it was, until that is done.
         updating = next((session for session in made if session.updating), None)
+        if made and not sensitive:
+            sessions.take_measured(made[0].id, folder)
         kept = sessions.guide_so_far(making) if making is not None and updating is None else guides.kept_guide(folder)
         shown, files, about, since = None, None, None, None
         finished = finished_refusal(pr_id, "") is not None
@@ -1040,14 +1042,16 @@ def create_app(
             # While the guide is being brought up to date, you can write a question, and ask it once that is done.
             why_not = "" if updating is not None else sessions.why_not_ask(shown["session"])
             later = None if why_not or updating is not None else sessions.asking_later(shown["session"])
+        options = launch_options(config)
+        models = tuple(dict.fromkeys((config.guide.model, *options.models)))
+        news = guide_news(kept, since, row, models) if since is not None and shown is not None else None
+        for talk in talks:
+            _note_old_interactives(talk, (news or {}).get("steps") or {})
         # One that did not get to its end says why, whether there is any of it to show or not.
         ended = latest if latest is not None and making is None and latest.state in ("failed", "stopped") else None
         view = describe(making or ended, now) if making or ended else None
-        options = launch_options(config)
-        models = tuple(dict.fromkeys((config.guide.model, *options.models)))
         return {
-            **page, "guide": shown,
-            "news": guide_news(kept, since, row, models) if since is not None and shown is not None else None,
+            **page, "guide": shown, "news": news, "can_make": not sensitive, "environments": options.environments,
             "updating": updating is not None, "cost_so_far": sessions.cost_so_far(making) if making else None,
             "getting": sessions.getting(making.id) if making else "",
             "not_updated": next((session.error for session in made if session.not_updated and shown and session.id == shown["session"]), ""),
@@ -1152,7 +1156,10 @@ def create_app(
             if request.query_params.get("looking") == "1" and any(each.id == session for each in made):
                 sessions.looking_at_guide(session)
             sensitive = bool(row["is_sensitive"])
-            answer["asked"] = asked_version(guides.guide_folder(config, row["repo"], row["number"], sensitive=sensitive), session)
+            folder = guides.guide_folder(config, row["repo"], row["number"], sensitive=sensitive)
+            if not sensitive and any(each.id == session for each in made):
+                sessions.take_measured(session, folder)
+            answer["asked"] = asked_version(folder, session)
             # What Claude reads names the pull request's files, so it is masked like the rest.
             answer["doing"] = sessions.answer_so_far(session) if not sensitive or wants_sensitive(request) else ""
         return JSONResponse(answer)
@@ -1361,7 +1368,7 @@ def create_app(
     @app.post("/pr/{pr_id}/guide/ask")
     async def ask_about_guide(request: Request, pr_id: str):
         """Put a question about a guide to the session that made it: about a step, about some lines of an item of one, or
-        after a question that the guide itself answers.
+        after a question that the guide itself answers. With `make`, the answer is to be an interactive (see interactive.py).
 
         That session can be in one place at a time. While a terminal has it, the answer is 423, and why; with `end`, the
         terminal is ended first.
@@ -1384,8 +1391,73 @@ def create_app(
         if not question:
             return PlainTextResponse("Write a question first.", status_code=422)
         session = kept["session"]
-        ask = functools.partial(sessions.ask, session, folder, about, question, again=again)
+        ask = functools.partial(sessions.ask, session, folder, about, question, again=again, makes=form.get("make") == "interactive")
         return await with_the_guides_session(request, form, session, ask, "The question could not be sent")
+
+    @app.get("/pr/{pr_id}/guide/interactive/{question}")
+    def show_interactive(request: Request, pr_id: str, question: str):
+        """An interactive that Claude wrote for a guide, by the question that asked for it: a page of its own, for a frame.
+
+        It is the one page here that runs a script of Claude's. What it is served with leaves it nothing to do that with: see
+        interactive.py. The app's other pages never have its words as anything but text.
+        """
+        row = pr_identity(pr_id)
+        if row is None or row["is_sensitive"]:
+            return PlainTextResponse("There is no such interactive.", status_code=404)
+        found = guide_on_show(row, pr_id, request.query_params.get("session") or "")
+        if isinstance(found, Response):
+            return found
+        folder, kept = found
+        entry = next((each for each in guides.asked(folder, kept["session"]) if each.get("id") == question), {})
+        try:
+            text = interactive.read(interactive.kept_at(folder, question))
+            title = str(entry["interactive"]["title"])
+        except (interactive.Unusable, KeyError, TypeError):
+            return PlainTextResponse("There is no such interactive.", status_code=404)
+        return HTMLResponse(interactive.page(title, text), headers=interactive.HEADERS)
+
+    @app.post("/pr/{pr_id}/guide/interactive/change")
+    async def change_interactive(request: Request, pr_id: str):
+        """Have Claude change an interactive as `words` say."""
+        form = await _form(request)
+        found = await guide_asked_of(form, pr_id)
+        if isinstance(found, Response):
+            return found
+        words = guides.as_asked(form.get("words") or "")
+        if not words:
+            return PlainTextResponse("Say what to change first.", status_code=422)
+        session = found[1]["session"]
+        change = functools.partial(sessions.change_interactive, session, found[0], form.get("question") or "", words)
+        return await with_the_guides_session(request, form, session, change, "Claude could not be asked")
+
+    @app.post("/pr/{pr_id}/guide/interactive/measure")
+    async def measure_interactive(request: Request, pr_id: str):
+        """Ask in the terminal of the session that made a guide for one of its interactives with real numbers. The terminal is
+        started for it, with `environment` for what else it is given. While one is open already, the answer is 423, and why;
+        with `end`, that one is ended first."""
+        form = await _form(request)
+        found, environments = await guide_asked_of(form, pr_id), await _form_list(request, "environment")
+        if isinstance(found, Response):
+            return found
+        folder, session, name = found[0], found[1]["session"], form.get("question") or ""
+
+        def begin() -> None:
+            saying = sessions.measure_interactive(session, folder, name, environments)
+            begun.append(saying)
+
+        begun: list[str] = []
+        response = await with_the_guides_session(request, form, session, begin, "Claude could not be asked")
+        if not begun:
+            return response
+        try:
+            # As wide as most panels. The page that shows it says how large it really is as soon as it does.
+            _, fresh = await run_in_threadpool(terminals.open, session, 110, 40, begun[0])
+        except SessionError as error:
+            return PlainTextResponse(str(error), status_code=409)
+        if not fresh:
+            return PlainTextResponse("The session was opened in its terminal meanwhile. Ask again.", status_code=409)
+        await run_in_threadpool(sessions.note_measuring, session, folder, name)
+        return response
 
     async def with_the_guides_session(request: Request, form: dict, session: str, do, failed: str, *, shared: bool = False) -> Response:
         """Do something that goes on with the session that made a guide, once no terminal has it: see ask_about_guide. `shared`
@@ -2209,6 +2281,19 @@ async def _form_list(request: Request, key: str) -> list[str]:
     """Every value a URL-encoded form body gives `key`, as a group of checkboxes sends them."""
     body = (await request.body())[:10_000].decode("utf-8", errors="replace")
     return [value for value in parse_qs(body).get(key, []) if value]
+
+
+def _note_old_interactives(talk: dict, changed: dict) -> None:
+    """Say which of the interactives in a conversation are about code that is not as it was when they were made. `changed` has the
+    steps that commits newer than the guide changed, each with its items that did."""
+    about = changed.get(talk["n"])
+    behind = about is not None and (talk["item"] in about["items"] if talk["item"] else True)
+    for turn in talk["turns"]:
+        if turn["interactive"]:
+            # Behind: until the guide is updated, Claude has the old code. Gone: it is about lines the guide no longer has.
+            turn["interactive"]["old"] = (
+                "gone" if talk["apart"] else "behind" if behind else "changed" if turn["before"] and not talk["item"] and not talk["why"] else ""
+            )
 
 
 def _is_cross_site(request: Request) -> bool:

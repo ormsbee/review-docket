@@ -2,13 +2,15 @@
 
 import html as html_text
 import json
+import os
 import re
+import time
 from datetime import datetime, timezone
 
 import pytest
 from fastapi.testclient import TestClient
 
-from review_docket import db, guide, outside
+from review_docket import db, guide, interactive, outside
 from review_docket.config import parse_config
 from review_docket.github import GitHubError
 from review_docket.history import Recorder
@@ -17,7 +19,7 @@ from review_docket.pending import ADD_COMMENT, FIND_PENDING, START_REVIEW
 from review_docket.state import StateStore
 from review_docket.web import create_app
 
-from .guide_case import BIGGER, LOOKUP, as_written, git, rebase, write_guide
+from .guide_case import BIGGER, INTERACTIVE, INTERACTIVE_ANSWER, LOOKUP, as_written, git, rebase, write_guide
 from .outside_case import Elsewhere
 from .test_guide_sessions import GuideWorld, said
 from .test_pending import FakeGitHub
@@ -1205,3 +1207,136 @@ def test_on_a_machine_that_cannot_ask_lines_still_take_a_comment(reviewing):
     client.post(f"/session/{lines['session']}/remove", data={"pr": "PR2"}, headers=FETCH)
     step = section(page(client), "step-2")
     assert "data-ask-item" not in step and step.count("data-comment-item") == 1       # not on the file that is not in the diff
+
+
+# ------------------------------------------------------------- interactives
+
+
+def interactive_in(client, world, text=INTERACTIVE, **more):
+    """A guide with an interactive about two lines of it."""
+    session, question = guided(client, world)
+    asked = client.post("/pr/PR2/guide/ask", data={**question, "question": "Show <b>it</b>", "make": "interactive", **more}, headers=FETCH)
+    assert asked.status_code == 204, asked.text
+    name = world.manager.answering(session)["id"]
+    path = interactive.written(world.config.guides_dir / session, name)
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(text)
+    world.answered(session, INTERACTIVE_ANSWER)
+    return session, name
+
+
+def shown_in(client):
+    return page(client).split('<section class="guide-interactive"')[1].split("</section>")[0]
+
+
+def test_an_interactive_is_named_on_the_page_and_nothing_of_it_is_there(site):
+    client, world = site
+    session, name = interactive_in(client, world, INTERACTIVE + "<script>onThisPage()</script>")
+    whole, box = page(client), shown_in(client)
+    assert "onThisPage" not in whole and "<iframe" not in whole and "Show &lt;b&gt;it&lt;/b&gt;" in whole
+    assert f'data-src="/pr/PR2/guide/interactive/{name}?session={session}&amp;v=1"' in box and "<b>What the cache keeps</b>" in box
+    assert "worked out from the code, not measured" in words(box) and "Ask for a change" in box and "Use real numbers" in box
+    assert whole.count("data-make ") >= 3 and "Make it interactive" in whole          # for lines, and for each step
+
+
+def test_an_interactive_is_served_with_nothing_it_can_reach(site):
+    client, world = site
+    session, name = interactive_in(client, world)
+    served = client.get(f"/pr/PR2/guide/interactive/{name}?session={session}")
+    assert served.status_code == 200 and "Pick a library to look it up." in served.text and "<title>What the cache keeps</title>" in served.text
+    policy = served.headers["Content-Security-Policy"]
+    assert policy.startswith("sandbox allow-scripts; default-src 'none';") and "allow-same-origin" not in policy and "frame-ancestors 'self'" in policy
+    assert served.headers["X-Content-Type-Options"] == "nosniff" and served.headers["Cache-Control"] == "no-store"
+    for wrong in ("ffffffffffff", "..%2Fasked", "x"):
+        assert client.get(f"/pr/PR2/guide/interactive/{wrong}?session={session}").status_code == 404
+    assert client.get(f"/pr/PR2/guide/interactive/{name}?session=x").status_code == 404
+    assert client.get(f"/pr/PR4/guide/interactive/{name}?session={session}").status_code == 404
+    client.post("/pr/PR2/guide/ask/remove", data={"session": session, "question": name}, headers=FETCH)
+    assert client.get(f"/pr/PR2/guide/interactive/{name}?session={session}").status_code == 404
+
+
+def test_a_change_to_an_interactive_is_asked_for_and_shown(site):
+    client, world = site
+    session, name = interactive_in(client, world)
+    asked = {"session": session, "question": name}
+    assert client.post("/pr/PR2/guide/interactive/change", data=asked, headers=FETCH).status_code == 422
+    assert client.post("/pr/PR2/guide/interactive/change", data={**asked, "question": "ffffffffffff", "words": "x"}, headers=FETCH).status_code == 409
+    assert client.post("/pr/PR2/guide/interactive/change", data={**asked, "words": "Start <i>small</i>"}, headers=FETCH).status_code == 204
+    box = shown_in(client)
+    assert "Changing it: Start &lt;i&gt;small&lt;/i&gt;" in box and "data-stop-answer" in box and "Ask for a change" not in box and "v=1" in box
+    interactive.written(world.config.guides_dir / session, name).write_text(INTERACTIVE + "<p>Small</p>")
+    world.answered(session, INTERACTIVE_ANSWER, at="2030-01-01T12:10:00Z")
+    assert "Changed as you asked: Start &lt;i&gt;small&lt;/i&gt;" in shown_in(client) and "v=2" in shown_in(client)
+
+
+def test_real_numbers_are_asked_for_in_a_terminal_that_is_started_for_it(tmp_path):
+    world = GuideWorld(tmp_path, environments={"box": {"label": "Dev box", "prompt": "Use the box for {number}."}})
+    began, open_ones = [], []
+
+    class Terminals:
+        def has_keyboard(self, session_id):
+            return False
+
+        def live(self):
+            return frozenset()
+
+        def unless_open(self, session_id, do):
+            if session_id in open_ones:
+                return False
+            do()
+            return True
+
+        def open(self, session_id, cols, rows, saying=""):
+            began.append(saying)
+            open_ones.append(session_id)
+            return None, True
+
+        def close(self, session_id):
+            open_ones.clear()
+
+    client, _ = _site(tmp_path, world, terminals=Terminals())
+    session, name = interactive_in(client, world)
+    assert '<input type="checkbox" name="environment" value="box"> Dev box' in shown_in(client)
+    asked = {"session": session, "question": name, "environment": "box"}
+    assert client.post("/pr/PR2/guide/interactive/measure", data=asked, headers=FETCH).status_code == 204
+    assert len(began) == 1 and "Use the box for 2." in began[0] and "openedx/openedx-core#2" in began[0]
+    assert "Asked for real numbers in the Claude tab" in words(shown_in(client)) and f'data-terminal="{session}"' in shown_in(client)
+    # A second time while that terminal is open, it says so, and can end it.
+    refused = client.post("/pr/PR2/guide/interactive/measure", data=asked, headers=FETCH)
+    assert refused.status_code == 423 and "is open in its terminal" in refused.text and len(began) == 1
+    assert client.post("/pr/PR2/guide/interactive/measure", data={**asked, "end": "1"}, headers=FETCH).status_code == 204 and len(began) == 2
+    # The page's next look takes it in once it is written.
+    before = client.get(f"/pr/PR2/guide/status?session={session}", headers=JSON).json()["asked"]
+    path = interactive.written(world.config.guides_dir / session, name, measured=True)
+    path.write_text("<p>Real</p>")
+    os.utime(path, (time.time() - 5,) * 2)
+    assert client.get(f"/pr/PR2/guide/status?session={session}", headers=JSON).json()["asked"] != before
+    box = words(shown_in(client))
+    assert "Claude says it ran the code for these numbers" in box and "Use real numbers" not in box
+    assert "<p>Real</p>" in client.get(f"/pr/PR2/guide/interactive/{name}?session={session}").text
+
+
+@pytest.mark.parametrize(("what", "says"), [
+    ({}, ""),                                                                                     # its lines are as they were
+    ({"item": "", "first": 0, "last": 0}, "Once the guide is updated, it can be made again."),        # about the step, which changed
+])
+def test_an_interactive_says_when_new_commits_changed_what_it_is_about(site, what, says):
+    client, world = site
+    session, name = interactive_in(client, world, **what)
+    assert "guide-note" not in shown_in(client)
+    world.push(BIGGER)
+    synced(world)
+    page(client)
+    assert says in words(shown_in(client)) and ("guide-note" in shown_in(client)) == bool(says)
+    world.update(session, pr=type("Pull", (), {"repo": "openedx/openedx-core", "number": 2, "is_sensitive": False, "id": "PR2", "base_ref": "main"})())
+    world.update_written(session)
+    world.update_ended(session)
+    box = shown_in(client)
+    assert ("it may be wrong now" in box and "data-make-current" in box) == bool(says)
+
+
+def test_a_sensitive_pull_requests_guide_offers_none(site):
+    client, world = site
+    client.cookies.set("show_sensitive", "1")
+    finished(client, world, "PR4")
+    assert "Make it interactive" not in page(client, "PR4") and "guide-page" in page(client, "PR4")

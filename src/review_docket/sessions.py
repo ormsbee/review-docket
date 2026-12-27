@@ -50,7 +50,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import checkout as checkouts
-from . import claude, db, guide, guide_github, guide_since, notes, outside, pending
+from . import claude, db, guide, guide_github, guide_since, interactive, notes, outside, pending
 from .config import EFFORTS, MODEL_NAME, Config, Environment, Profile
 from .github import GitHubClient, GitHubError, find_token
 
@@ -615,11 +615,12 @@ class Answering:
     folder: Path                     # the guide's
     pid: int
     stopped_at: str | None = None
+    was: dict | None = None          # the question with its interactive as you have it, while Claude changes that
     failed: str = ""                 # why it could not be gone on with
     follower: claude.Follower = field(default_factory=lambda: claude.Follower(claude.Reading()))
 
     def save(self, logs: Path) -> None:
-        about = {"entry": self.entry, "folder": str(self.folder), "pid": self.pid, "stopped_at": self.stopped_at}
+        about = {"entry": self.entry, "folder": str(self.folder), "pid": self.pid, "stopped_at": self.stopped_at, "was": self.was}
         (logs / f"{self.session_id}{QUESTION}").write_text(json.dumps(about), encoding="utf-8")
 
 
@@ -1161,14 +1162,103 @@ class SessionManager:
         asked_for = (kept.get("update") or {}).get("asked_for")
         return (str(asked_for[0]), str(asked_for[1])) if asked_for else (session.model, session.effort)
 
-    def ask(self, session_id: str, folder: Path, about: dict, question: str, *, again: str = "") -> None:
+    def ask(self, session_id: str, folder: Path, about: dict, question: str, *, again: str = "", makes: bool = False) -> None:
         """Have the session that made a guide answer a question about it, and keep the answer in the guide's `folder`.
 
         `about` is guide.asked_about's, and `again` a question kept there that this one takes the place of. The session goes on
         with the model and effort it worked on the guide with last, held to reading, and has the question and its answer from
         then on, as though you had asked in a terminal. Whoever calls this sees to it that no terminal has the session: it
-        can only be in one place at a time.
+        can only be in one place at a time. With `makes`, the answer is to be an interactive: see interactive.py.
         """
+        session, how = self._to_ask(session_id, folder)
+        entry = {
+            "id": again or uuid.uuid4().hex[:12], **{part: about[part] for part in guide.ABOUT},
+            "question": question, "asked_at": self._now(),
+        }
+        if makes:
+            self._can_make(session)
+            entry["interactive"] = {}
+            offer = outside.offer(how["fetch_from"], "it", given=how["given"]) if how["fetch_from"] else ""
+            prompt = interactive.ask_prompt(about, question, file=f"{interactive.WRITTEN}/{entry['id']}.html", moved=how["moved"], outside=offer)
+            interactive.written(Path(session.cwd), entry["id"]).unlink(missing_ok=True)
+        else:
+            prompt = guide.question_prompt(about, question, **how)
+        self._begin(session, folder, entry, prompt)
+
+    def change_interactive(self, session_id: str, folder: Path, name: str, words: str) -> None:
+        """Have Claude change an interactive as you ask. Until it has, and if it does not, you have the one you had."""
+        session, how = self._to_ask(session_id, folder)
+        self._can_make(session)
+        was, text = self._interactive(session_id, folder, name)
+        made = {part: said for part, said in was["interactive"].items() if part not in ("refused", "measuring")}
+        # As you have it, which may not be as Claude last wrote it: one with real numbers was written apart.
+        interactive.put(interactive.written(Path(session.cwd), name), text)
+        offer = outside.offer(how["fetch_from"], "the change", given=how["given"]) if how["fetch_from"] else ""
+        prompt = interactive.change_prompt(
+            made["title"], words, file=f"{interactive.WRITTEN}/{name}.html", behind=bool(was.get("before")), moved=how["moved"], outside=offer,
+        )
+        self._begin(session, folder, {**was, "asked_at": self._now(), "interactive": {**made, "changing": words}}, prompt, was={**was, "interactive": made})
+
+    def measure_interactive(self, session_id: str, folder: Path, name: str, environments: Sequence[str] = ()) -> str:
+        """What to say in a session's terminal to have Claude make an interactive again with real numbers, which it can get only
+        there, where it can run things and asks you first. The session has `environments` in its terminal from here on."""
+        session = self._openable(session_id)
+        self._can_make(session)
+        was, text = self._interactive(session_id, folder, name)
+        given = self._environments_named(environments)
+        self.store.update(session_id, environments=json.dumps([[each.name, each.label] for each in given]))
+        work = Path(session.cwd)
+        interactive.put(interactive.written(work, name), text)
+        interactive.written(work, name, measured=True).unlink(missing_ok=True)
+        return interactive.measure_prompt(
+            was["interactive"]["title"], was["question"], ref=f"{session.repo}#{session.number}", folder=work, name=name,
+            checkout=Path(session.checkout or session.cwd), using=self._environment_notes(session, given, work),
+        )
+
+    def note_measuring(self, session_id: str, folder: Path, name: str) -> None:
+        """Note that Claude has been asked for real numbers, for the guide to say so until they have come."""
+        was, _ = self._interactive(session_id, folder, name)
+        guide.keep_asked(folder, session_id, {**was, "interactive": {**was["interactive"], "measuring": self._now()}})
+
+    def take_measured(self, session_id: str, folder: Path) -> None:
+        """Take in the interactives with real numbers that Claude has written in the terminal of the session that made a guide."""
+        session = self.store.get(session_id)
+        if session is None or not session.cwd:
+            return
+        for name, path in interactive.newly_measured(Path(session.cwd)):
+            try:
+                was, _ = self._interactive(session_id, folder, name)
+            except SessionError:
+                continue                       # it has been taken out of the guide since
+            made = {part: said for part, said in was["interactive"].items() if part not in ("refused", "measuring")}
+            try:
+                interactive.put(interactive.kept_at(folder, name), interactive.read(path))
+                made.update(version=made["version"] + 1, measured="yes")
+            except interactive.Unusable as why:
+                made["refused"] = str(why)
+            except OSError as error:
+                made["refused"] = f"It could not be kept with the guide: {error}"
+            guide.keep_asked(folder, session_id, {**was, "interactive": made})
+            path.unlink(missing_ok=True)
+
+    @staticmethod
+    def _can_make(session: Session) -> None:
+        if session.is_sensitive:
+            raise SessionError("There are no interactives in guides to sensitive pull requests.")
+
+    @staticmethod
+    def _interactive(session_id: str, folder: Path, name: str) -> tuple[dict, str]:
+        """A question kept with a guide that has an interactive, and the interactive."""
+        was = next((each for each in guide.asked(folder, session_id) if each.get("id") == name), None)
+        try:
+            if was is None or not was["interactive"]["version"]:
+                raise interactive.Unusable
+            return was, interactive.read(interactive.kept_at(folder, name))
+        except (interactive.Unusable, KeyError, TypeError) as error:
+            raise SessionError("That interactive is not in this guide any more. Reload to see it as it is.") from error
+
+    def _to_ask(self, session_id: str, folder: Path) -> tuple[Session, dict]:
+        """The session that made a guide, if it can be asked something now, and what to tell Claude of how things stand."""
         if why := self.why_not_ask(session_id):
             raise SessionError(why)
         session = self._require(session_id)
@@ -1178,36 +1268,40 @@ class SessionManager:
         moved = self._moved(session, tree)
         if (kept.get("update") or {}).get("moved"):
             moved = guide.CARRIED.format(head=session.head_sha) + moved
-        prompt = guide.question_prompt(
-            about, question, moved=moved, fetch_from=self._fetch_from(session.repo), given=self._given(session, tree, session.head_sha or "HEAD"),
-        )
-        entry = {
-            "id": again or uuid.uuid4().hex[:12], **{part: about[part] for part in guide.ABOUT},
-            "question": question, "asked_at": self._now(),
+        return session, {
+            "moved": moved, "fetch_from": self._fetch_from(session.repo), "given": self._given(session, tree, session.head_sha or "HEAD"),
         }
+
+    def _begin(self, session: Session, folder: Path, entry: dict, prompt: str, *, was: dict | None = None) -> None:
+        """Send Claude something to answer, unless it is at work on something else in this session."""
+        session_id = session.id
         with self._lock:
             if session_id in self._answers:
                 raise SessionError("Claude is still answering your last question. Ask this one once it has.")
             if session_id in self._updates:
                 raise SessionError(self.why_not_ask(session_id))
-            answering = Answering(session_id, entry, folder, 0)
+            answering = Answering(session_id, entry, folder, 0, was=was)
             self._send(session, answering, prompt)
             self._answers[session_id] = answering
         if session.not_updated:
             self.store.update(session_id, error=None)         # you have gone on from that
 
     def _send(self, session: Session, answering: Answering, prompt: str) -> None:
-        """Have the session that made a guide go on with a question, with nothing but reading to answer it by."""
-        logs = self.config.session_logs_dir
+        """Have the session that made a guide go on with a question, with nothing but reading to answer it by. For an interactive
+        it can write as well, in the one folder for those."""
+        logs, makes = self.config.session_logs_dir, "interactive" in answering.entry
         logs.mkdir(parents=True, exist_ok=True)
         for suffix in (ANSWER_LOG, ANSWER_ERRORS):
             (logs / f"{session.id}{suffix}").unlink(missing_ok=True)
+        if makes:
+            (Path(session.cwd) / interactive.WRITTEN).mkdir(exist_ok=True)
         prompt_path = logs / f"{session.id}{QUESTION_PROMPT}"
         prompt_path.write_text(prompt, encoding="utf-8")
         model, effort = self.goes_on_with(session, guide.kept_guide(answering.folder) or {})
         command = claude.guide_command(
             self.config.sessions.claude, session_id=session.id, name=session.name, model=model, effort=effort,
-            checkout=Path(session.checkout or session.cwd), resume=True, writes="", outside=outside.to_use(Path(session.cwd)),
+            checkout=Path(session.checkout or session.cwd), resume=True, writes=interactive.WRITTEN if makes else "",
+            outside=outside.to_use(Path(session.cwd)), edits=answering.was is not None,
         )
         handle = self._start_claude(
             command, cwd=Path(session.cwd), prompt_path=prompt_path,
@@ -1275,7 +1369,7 @@ class SessionManager:
             try:
                 about = json.loads(path.read_text(encoding="utf-8"))
                 session_id = path.name.removesuffix(QUESTION)
-                found[session_id] = Answering(session_id, dict(about["entry"]), guide.by_todays_name(Path(about["folder"])), int(about["pid"]), about["stopped_at"])
+                found[session_id] = Answering(session_id, dict(about["entry"]), guide.by_todays_name(Path(about["folder"])), int(about["pid"]), about["stopped_at"], about.get("was"))
             except (OSError, ValueError, KeyError, TypeError):
                 continue
         return found
@@ -1315,12 +1409,17 @@ class SessionManager:
             entry["error"] = answering.failed
         elif text and not asked_for and not result.get("is_error") and result.get("subtype", "success") == "success":
             entry.update(self._take_apart(session, text))
+            title = entry.pop("title", "")
+            if "interactive" in entry:
+                entry["interactive"] = self._take_interactive(session, answering, title)
         elif answering.stopped_at:
             entry["error"] = "You stopped this before Claude had answered."
         else:
             entry["error"] = _failure(result, logs / f"{answering.session_id}{ANSWER_ERRORS}")
         if session is not None:
             entry["cost"] = self._spent_since(session, entry["asked_at"])
+        if answering.was is not None:
+            entry = self._changed(answering.was, entry)
         # A guide made afresh in the meantime has the folder, and questions of its own.
         if (guide.kept_guide(answering.folder) or {}).get("session") == answering.session_id:
             guide.keep_asked(answering.folder, answering.session_id, entry)
@@ -1332,6 +1431,36 @@ class SessionManager:
             self._watch_transcript(session)          # now, while it is known whether you are looking
             if "error" in entry and self._require(session.id).later_state == "working":
                 self.store.update(session.id, later_state="cleared")      # it was cut off, and is not at work any more
+
+    def _take_interactive(self, session: Session | None, answering: Answering, title: str) -> dict:
+        """What to keep of an interactive that Claude says it has written, or changed. The interactive itself goes beside the guide.
+        If there is none, or it is as it was, this has no version, and says why."""
+        name, made = answering.entry["id"], answering.entry["interactive"]
+        try:
+            text = interactive.read(interactive.written(Path((session and session.cwd) or ""), name))
+            if (guide.kept_guide(answering.folder) or {}).get("session") != answering.session_id:
+                raise interactive.Unusable("There is another guide now.")
+            path = interactive.kept_at(answering.folder, name)
+            if answering.was is not None and path.is_file() and path.read_text(encoding="utf-8") == text:
+                raise interactive.Unusable("Claude left it as it was.")
+            interactive.put(path, text)
+        except interactive.Unusable as why:
+            return {"refused": str(why)}
+        except OSError as error:
+            return {"refused": f"It could not be kept with the guide: {error}"}
+        return {
+            "title": title or made.get("title") or "Interactive", "version": made.get("version", 0) + 1,
+            "measured": "before" if made.get("measured") else "", "changes": [*made.get("changes", ()), *filter(None, [made.get("changing")])],
+        }
+
+    @staticmethod
+    def _changed(was: dict, entry: dict) -> dict:
+        """A question whose interactive Claude was to change: as it is now, or, if it was not changed, as it was, with why."""
+        cost = (entry.get("cost") or 0) + (was.get("cost") or 0) or None
+        if not entry["interactive"].get("version") or "error" in entry:
+            words = [entry.get("error") or entry["interactive"].get("refused"), "" if "error" in entry else entry.get("answer")]
+            return {**was, "cost": cost, "interactive": {**was["interactive"], "refused": "\n\n".join(filter(None, words))}}
+        return {**{part: said for part, said in entry.items() if part != "before"}, "cost": cost}
 
     def taken_apart(self, session_id: str, entry: dict) -> dict:
         """A question kept with a guide, with its answer taken apart, if that could not be done when it came: its sources
@@ -1946,8 +2075,8 @@ class SessionManager:
         self.note_opened(session.id)
         self.note_seen(session.id)          # it is in front of you there
 
-    def terminal_command(self, session_id: str) -> tuple[list[str], Path]:
-        """The command that carries a session on in a terminal, and the folder to run it in.
+    def terminal_command(self, session_id: str, saying: str = "") -> tuple[list[str], Path]:
+        """The command that carries a session on in a terminal, and the folder to run it in. `saying` is asked there at once.
 
         It runs where the first pass ran, with the same model, effort and permissions,
         and with the checkout's files to work on if the checkout is still there, and those
@@ -1993,6 +2122,7 @@ class SessionManager:
             allowed_tools=_tools(profile, environments),
             theme=theme,
             append_system_prompt=told,
+            saying=saying,
         )
         return command, cwd
 

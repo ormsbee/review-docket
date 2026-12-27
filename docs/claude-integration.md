@@ -42,6 +42,16 @@ figures, which are in `usage.py`.
   which steps changed, it fetches the pull request's newest commit and its base branch into refs
   of its own, `refs/review-docket/newest/<number>/`, and no checkout moves. It keeps the commit the
   guide covers under `refs/review-docket/guide/<number>`, since after a force push nothing else might.
+- **Make an interactive** for a guide, or change one: the same command as for a question, with `Write`
+  and `"Edit(interactive/**)"` allowed, and `Edit` as well for a change. Claude writes
+  `interactive/<question>.html` in the guide's folder, and the app keeps a copy beside the guide.
+  `interactive.py` says what the page is served with, and why it can do nothing but run its own
+  script. In the desktop window, `--isolate-origins=<this app's address>` gives its frame a process of
+  its own. Without that, a script in it that never ends would stop the page around it (checked with Qt
+  6.12).
+- **Ask for one with real numbers**: `claude --resume <uuid> "<what to ask>" ...` in the session's
+  terminal, with the same options as any session carried on there. Claude writes
+  `interactive/<question>.measured.html`, and the guide's page takes it in when it next looks.
 - **Get code from outside the repository** for a guide, an update, or an answer: there is no tool for
   it, since `--safe-mode` leaves out the MCP servers in `--mcp-config` too (checked against 2.1.358).
   Claude ends its turn with a line that begins `Need:` and names what it wants (`outside.py`). The app

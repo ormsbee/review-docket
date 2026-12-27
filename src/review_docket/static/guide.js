@@ -15,7 +15,8 @@
 // A guide can be brought up to date with new commits. The one you have stays until that is done. Then this takes in the steps
 // that changed, and leaves you where you were, by the step and the line, even if steps have other numbers now.
 //
-// Nothing here makes markup of what Claude wrote. The server escapes it, and the map is drawn out of text and lines.
+// Nothing here makes markup of what Claude wrote. The server escapes it, and the map is drawn out of text and lines. The one page
+// that Claude does write, an interactive you asked for, is shown in a frame that can do nothing to this page (see interactive.py).
 (() => {
   "use strict";
 
@@ -248,9 +249,18 @@
     else if ("cancelQuestion" in button.dataset) closeBox();
     else if ("endTerminal" in button.dataset) {
       const form = button.closest("form");
-      if (form.matches("[data-guide-update]")) update(form, { end: "1" });
-      else ask(form, { end: "1" });
+      const more = { ...JSON.parse(form.dataset.more ?? "{}"), end: "1" };
+      if (form.matches("[data-guide-update]")) update(form, more);
+      else if (form.matches("[data-measure]")) measure(form, more);
+      else ask(form, more);
     }
+    else if ("make" in button.dataset) makeInteractive(button.form);
+    else if ("openInteractive" in button.dataset) openInteractive(button.closest("[data-interactive]"));
+    else if ("larger" in button.dataset) enlarge(button.closest("[data-interactive]"));
+    else if ("showForm" in button.dataset) showForm(button.closest("[data-interactive]"), button.dataset.showForm);
+    else if ("hideForm" in button.dataset) hideForms(button.closest("[data-interactive]"));
+    else if ("makeCurrent" in button.dataset) changeTo(button, button.dataset.makeCurrent);
+    else if ("fix" in button.dataset) changeTo(button, `Fix this error in it: ${button.parentElement.dataset.error}`);
     else if ("stopAnswer" in button.dataset) settle(button, "stop");
     else if ("removeQuestion" in button.dataset) settle(button, "remove");
     else if ("askAgain" in button.dataset) askAgain(button);
@@ -623,6 +633,7 @@
   }
 
   async function ask(form, more = {}) {
+    if (form.matches("[data-change]")) return change(form, more);
     const field = form.elements.question;
     if (!field.value.trim()) return field.focus();
     if ("answering" in guide.dataset) return refuse(form, "Claude is still answering your last question. Ask this one once it has.");
@@ -630,7 +641,7 @@
     refuse(form, "");
     const { step, item = "", first = 0, last = 0, why = "", again = "" } = form.dataset;
     const fields = { session: guide.dataset.session, step, item, first, last, why, again, question: field.value, ...more };
-    if (!(await send(`${address}/ask`, fields, (words, status) => refuse(form, words, status === 423)))) return;
+    if (!(await send(`${address}/ask`, fields, refusing(form, more)))) return;
     field.value = "";
     delete form.dataset.again;
     size(field);
@@ -643,6 +654,12 @@
     look(ANSWERING);
   }
 
+  // Says why the server would not. Where that is an open terminal, the way on is to end it and then do the same.
+  const refusing = (form, more) => (words, status) => {
+    form.dataset.more = JSON.stringify(more);
+    refuse(form, words, status === 423);
+  };
+
   function askQuickly(button) {
     const form = button.closest("form");
     form.elements.question.value = button.dataset.quick;
@@ -650,7 +667,7 @@
   }
 
   // Where you go on with a conversation: its own box, or that of the question of Claude's it is under.
-  const formOf = (talk) => talk?.querySelector("form") ?? talk?.closest(".guide-why")?.querySelector("form");
+  const formOf = (talk) => talk?.querySelector("form:not([data-change], [data-measure])") ?? talk?.closest(".guide-why")?.querySelector("form[data-why]");
 
   // The same question, in the place of the one that got no answer.
   function askAgain(button) {
@@ -659,7 +676,7 @@
     if (!form) return;
     form.dataset.again = exchange.dataset.question;
     form.elements.question.value = exchange.querySelector("[data-said]").textContent;
-    ask(form);
+    ask(form, "makes" in exchange.dataset ? { make: "interactive" } : {});
   }
 
   async function settle(button, how) {
@@ -721,11 +738,204 @@
   function setBusy() {
     const busy = "answering" in guide.dataset || "updating" in guide.dataset;
     for (const form of [...guide.querySelectorAll(".guide-question"), ...(box && !isComment(box) ? [box] : [])]) {
-      for (const button of form.querySelectorAll("button[type=submit], [data-quick]")) {
+      for (const button of form.querySelectorAll("button[type=submit], [data-quick], [data-make]")) {
+        button.dataset.title ??= button.title;
         button.disabled = busy;
-        button.title = !busy ? "" : "updating" in guide.dataset ? "Claude is updating the guide" : "Claude is still answering your last question";
+        button.title = !busy ? button.dataset.title : "updating" in guide.dataset ? "Claude is updating the guide" : "Claude is still answering your last question";
       }
     }
+  }
+
+  // ------------------------------------------------------- interactives
+
+  // A page that Claude wrote for you to click through, in a frame of its own. The frame may run script and do nothing else: it
+  // has no origin, and what it is served with keeps it from everything outside of it. What it says to this page is taken as a
+  // stranger's words: how tall it is, within limits, and what went wrong in it, as text.
+  const TALLEST = 2400;        // pixels, past which one scrolls in its frame
+  const ASKING = 2000;         // milliseconds between asking each on show whether it is still there
+  const SILENT = 4;            // times that one can leave that unanswered. Then its script is stuck, and it is closed.
+  const opened = new Set();    // those you have open, by the question that asked for each
+  const coming = new Set();    // those Claude was writing when this page last looked. Each opens as it comes.
+  const larger = document.getElementById("larger");
+
+  const holderOf = (name) => guide.querySelector(`.guide-page [data-interactive="${name}"]`);
+
+  function makeInteractive(form) {
+    const field = form.elements.question;
+    if (!field.value.trim()) field.value = "Show how this works.";
+    ask(form, { make: "interactive" });
+  }
+
+  // Each is closed when you come to the guide, so that nothing of it runs before you ask for it.
+  function showFrames() {
+    for (const exchange of guide.querySelectorAll(".guide-page .guide-exchange[data-makes]")) {
+      const name = exchange.dataset.question;
+      const holder = exchange.querySelector("[data-interactive]");
+      if (!holder) {
+        if ("waiting" in exchange.dataset) coming.add(name);
+      } else {
+        if (coming.delete(name)) opened.add(name);
+        if (larger.dataset.name !== name) setFrame(holder, opened.has(name));
+      }
+    }
+  }
+
+  function setFrame(holder, open) {
+    const button = holder.querySelector("[data-open-interactive]");
+    const place = holder.querySelector("[data-frame]");
+    button.textContent = open ? "Close" : "Open";
+    button.setAttribute("aria-expanded", String(open));
+    holder.querySelector("[data-larger]").hidden = !open;
+    place.hidden = !open;
+    if (!open) return place.replaceChildren();
+    if (place.firstChild?.dataset.of === holder.dataset.src) return;
+    const frame = element("iframe");
+    Object.assign(frame.dataset, { of: holder.dataset.src, name: holder.dataset.interactive, unanswered: 0 });
+    frame.setAttribute("sandbox", "allow-scripts");
+    frame.setAttribute("referrerpolicy", "no-referrer");
+    frame.title = holder.getAttribute("aria-label");
+    frame.src = holder.dataset.src;
+    sayBroken(holder, "");
+    place.replaceChildren(frame);
+  }
+
+  function openInteractive(holder) {
+    const name = holder.dataset.interactive;
+    if (!opened.delete(name)) opened.add(name);
+    sayBroken(holder, "");
+    setFrame(holder, opened.has(name));
+  }
+
+  // Move a frame without its page beginning anew, where the browser can.
+  function moveFrame(frame, to) {
+    if (!to.moveBefore) return to.replaceChildren(frame);
+    to.replaceChildren();
+    to.moveBefore(frame, null);
+  }
+
+  // The conversation around one is drawn anew, as when you ask something after it: what you had picked in it stays picked.
+  function keepFrames(was, now) {
+    for (const frame of was.querySelectorAll("[data-frame] > iframe")) {
+      const holder = now.querySelector(`[data-interactive="${frame.dataset.name}"]`);
+      if (holder?.dataset.src !== frame.dataset.of) continue;
+      const broken = was.querySelector(`[data-interactive="${frame.dataset.name}"] [data-broken]`);
+      if (!broken.hidden) sayBroken(holder, broken.dataset.error, broken.querySelector("span").textContent);
+      moveFrame(frame, holder.querySelector("[data-frame]"));
+    }
+  }
+
+  function enlarge(holder) {
+    const frame = holder.querySelector("[data-frame] > iframe");
+    if (!frame) return;
+    larger.dataset.name = frame.dataset.name;
+    larger.querySelector("h2").textContent = holder.querySelector("header b").textContent;
+    larger.showModal();
+    moveFrame(frame, larger.querySelector("[data-larger-frame]"));
+    frame.focus();
+  }
+
+  larger.addEventListener("close", () => {
+    const frame = larger.querySelector("iframe");
+    const holder = holderOf(larger.dataset.name);
+    delete larger.dataset.name;
+    if (frame && holder?.dataset.src === frame.dataset.of) moveFrame(frame, holder.querySelector("[data-frame]"));
+    larger.querySelector("[data-larger-frame]").replaceChildren();
+    showFrames();
+    holder?.querySelector("[data-larger]").focus({ preventScroll: true });
+  });
+
+  // `words` is what to say in place of the error, which is what Claude is told if you have it fix that.
+  function sayBroken(holder, error, words = `Something in it went wrong, so some of it may not work: ${error}`) {
+    const line = holder.querySelector("[data-broken]");
+    line.hidden = !error;
+    line.dataset.error = error;
+    line.querySelector("span").textContent = error && words;
+  }
+
+  window.addEventListener("message", (event) => {
+    const said = event.data?.interactive;
+    const frame = said && [...root.querySelectorAll(".guide-frame > iframe")].find((each) => each.contentWindow === event.source);
+    if (!frame) return;
+    frame.dataset.unanswered = 0;
+    if (Number.isFinite(said.height)) frame.style.height = `${Math.min(Math.max(Math.round(said.height), 40), TALLEST)}px`;
+    const holder = holderOf(frame.dataset.name);
+    if (holder && typeof said.error === "string" && said.error && holder.querySelector("[data-broken]").hidden) sayBroken(holder, said.error.slice(0, 300));
+  });
+
+  setInterval(() => {
+    if (document.hidden) return;
+    for (const frame of root.querySelectorAll(".guide-frame > iframe")) {
+      if (!frame.offsetParent) continue;
+      if (Number(frame.dataset.unanswered) < SILENT) {
+        frame.dataset.unanswered = Number(frame.dataset.unanswered) + 1;
+        frame.contentWindow.postMessage({ interactive: "there?" }, "*");
+        continue;
+      }
+      const holder = holderOf(frame.dataset.name);
+      opened.delete(frame.dataset.name);
+      frame.remove();
+      if (larger.open) larger.close();
+      if (!holder) continue;
+      setFrame(holder, false);
+      sayBroken(holder, "its script runs without end, and nothing in it answers.", "It stopped answering, so it was closed.");
+    }
+  }, ASKING);
+
+  // ................................ having one changed, or made with real numbers
+
+  const formIn = (holder, name) => holder.querySelector(`form[data-${name}]`);
+
+  function showForm(holder, name, focus = true) {
+    const form = formIn(holder, name);
+    const shown = !form.hidden;
+    hideForms(holder);
+    if (shown && focus) return;
+    form.hidden = false;
+    holder.querySelector(`[data-show-form="${name}"]`).setAttribute("aria-expanded", "true");
+    if (!focus) return;
+    form.scrollIntoView({ block: "nearest" });
+    form.querySelector("textarea, input, button").focus({ preventScroll: true });
+  }
+
+  function hideForms(holder) {
+    for (const form of holder.querySelectorAll("form")) form.hidden = true;
+    for (const button of holder.querySelectorAll("[data-show-form]")) button.setAttribute("aria-expanded", "false");
+  }
+
+  // One of the changes that a button asks for. It goes by the box for them, which says so if it cannot be asked now.
+  function changeTo(button, words) {
+    const holder = button.closest("[data-interactive]");
+    const form = formIn(holder, "change");
+    showForm(holder, "change", false);
+    form.elements.question.value = words;
+    size(form.elements.question);
+    change(form);
+  }
+
+  async function change(form, more = {}) {
+    const field = form.elements.question;
+    if (!field.value.trim()) return field.focus();
+    if ("answering" in guide.dataset) return refuse(form, "Claude is still answering your last question. Ask for this once it has.");
+    if ("updating" in guide.dataset) return refuse(form, "Claude is updating the guide. Ask for this once it has.");
+    refuse(form, "");
+    const fields = { session: guide.dataset.session, question: form.closest("[data-interactive]").dataset.interactive, words: field.value, ...more };
+    if (!(await send(`${address}/interactive/change`, fields, refusing(form, more)))) return;
+    field.value = "";
+    form.hidden = true;
+    await refreshTalks();
+    look(ANSWERING);
+  }
+
+  async function measure(form, more = {}) {
+    refuse(form, "");
+    const fields = [
+      ["session", guide.dataset.session], ["question", form.closest("[data-interactive]").dataset.interactive],
+      ...[...form.querySelectorAll("input:checked")].map((box) => ["environment", box.value]), ...Object.entries(more),
+    ];
+    if (!(await send(`${address}/interactive/measure`, fields, refusing(form, more)))) return;
+    form.querySelector("[data-terminal]").click();
+    await refreshTalks();
+    look(WRITING);
   }
 
   // ------------------------------------------------- your notes, and your review
@@ -934,13 +1144,15 @@
         let talk = was?.talk;
         if (was?.sent !== each.outerHTML) {
           talk = each.cloneNode(true);
-          const [from, to] = [was?.talk.querySelector("textarea"), talk.querySelector("textarea")];
-          if (from && to) to.value = from.value;
-          const typing = from && document.activeElement === from ? [from.selectionStart, from.selectionEnd] : null;
-          if (was?.talk.isConnected) was.talk.replaceWith(talk);
-          if (typing && to?.isConnected) {
-            to.focus({ preventScroll: true });
-            to.setSelectionRange(...typing);
+          const typing = was && keepWritten(was.talk, talk);
+          if (was?.talk.isConnected) {
+            was.talk.after(talk);
+            keepFrames(was.talk, talk);          // while both are on the page
+            was.talk.remove();
+          }
+          if (typing?.field.isConnected) {
+            typing.field.focus({ preventScroll: true });
+            typing.field.setSelectionRange(...typing.at);
           }
           talks.set(key, { talk, sent: each.outerHTML });
         }
@@ -959,8 +1171,25 @@
     for (const field of guide.querySelectorAll(".guide-page .guide-question textarea")) if (field.value) size(field);
     keepBox();
     setBusy();
+    showFrames();
     listTalks();
     sayNews();
+  }
+
+  // What you have written in the boxes of a conversation, for when it is drawn anew. Gives back the one you are typing in.
+  function keepWritten(was, now) {
+    const nameOf = (form) => (form.matches("[data-change]") ? form.closest("[data-interactive]").dataset.interactive : "");
+    const boxes = (talk) => [...talk.querySelectorAll(".guide-question")];
+    let typing = null;
+    for (const form of boxes(now)) {
+      const before = boxes(was).find((each) => nameOf(each) === nameOf(form));
+      if (!before) continue;
+      const [from, to] = [before.elements.question, form.elements.question];
+      to.value = from.value;
+      if (form.hidden && !before.hidden) showForm(form.closest("[data-interactive]"), "change", false);
+      if (document.activeElement === from) typing = { field: to, at: [from.selectionStart, from.selectionEnd] };
+    }
+    return typing;
   }
 
   function place(talk) {
@@ -1119,7 +1348,11 @@
       event.preventDefault();
       return addComment(form);
     }
-    if (form.matches("[data-guide-question]")) {
+    if (form.matches("[data-measure]")) {
+      event.preventDefault();
+      return measure(form);
+    }
+    if (form.matches("[data-guide-question], [data-change]")) {
       event.preventDefault();
       return ask(form);
     }
@@ -1267,7 +1500,10 @@
   }
 
   let timer = null;
-  const pace = () => ("answering" in guide.dataset ? ANSWERING : "making" in guide.dataset || "looking" in guide.dataset ? WRITING : RESTING);
+  const pace = () => {
+    if ("answering" in guide.dataset) return ANSWERING;
+    return "making" in guide.dataset || "looking" in guide.dataset || guide.querySelector("[data-measuring]") ? WRITING : RESTING;
+  };
 
   function look(wait) {
     clearTimeout(timer);

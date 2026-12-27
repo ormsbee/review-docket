@@ -1,19 +1,33 @@
 """Making a guide: a session like a review's, held to reading, whose files the app checks and keeps."""
 
 import json
+import os
 import sqlite3
+import time
 from datetime import datetime
 from pathlib import Path
 
 import pytest
 
-from review_docket import guide, outside
+from review_docket import guide, interactive, outside
 from review_docket.checkout import Checkout, CheckoutError
 from review_docket.sessions import GUIDE, SessionError, SessionStore, describe, draft_of, for_tab, foremost
 
-from .guide_case import BIGGER, answer, as_written, git, make_tree, push, talk, updated, write_guide
+from .guide_case import (
+    BIGGER,
+    INTERACTIVE,
+    INTERACTIVE_ANSWER,
+    answer,
+    as_written,
+    git,
+    make_tree,
+    push,
+    talk,
+    updated,
+    write_guide,
+)
 from .outside_case import Elsewhere
-from .test_sessions import PR, SECRET, World
+from .test_sessions import ENVIRONMENTS, PR, SECRET, World
 
 
 class GuideWorld(World):
@@ -1202,3 +1216,180 @@ def test_a_terminal_and_the_end_of_a_session_know_of_the_code(far):
     far.manager.remove(session.id)
     assert not folder.with_name(f"{session.id}.outside.json").exists() and not list(far.config.session_logs_dir.glob(f"{session.id}*"))
     assert far.kept()["outside"]                       # the guide itself is with your notes
+
+
+# ------------------------------------------------------------- interactives
+
+
+def folder_of(world):
+    return guide.guide_folder(world.config, PR.repo, PR.number, sensitive=False)
+
+
+def made(world, text=INTERACTIVE, said=INTERACTIVE_ANSWER, **how):
+    """Ask for an interactive, and have Claude write it. Gives back the question it is kept with."""
+    session = world.guided()
+    world.ask(session, "Show what is dropped", makes=True, **how)
+    write(world, session, text)
+    world.answered(session, said)
+    return session, world.questions(session)[-1]
+
+
+def write(world, session, text, *, measured=False):
+    name = (world.manager.answering(session) or world.questions(session)[-1])["id"]
+    path = interactive.written(world.config.guides_dir / session, name, measured=measured)
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(text)
+    os.utime(path, (time.time() - 5,) * 2)
+
+
+def test_an_interactive_is_written_in_the_one_place_for_it_and_kept_with_the_guide(world):
+    session = world.guided()
+    world.ask(session, "Show what is dropped", makes=True)
+    run, name = world.launched[-1], world.manager.answering(session)["id"]
+    command = run["command"]
+    assert command[command.index("--tools") + 1] == "Read,Grep,Glob,Write"
+    assert command[command.index("--allowedTools") + 1:] == ["Read", "Grep", "Glob", "Edit(interactive/**)"]
+    assert {"--restricted", "--safe-mode", "--strict-mcp-config"} <= set(command)
+    assert f"Write it to interactive/{name}.html" in run["prompt"] and "Show what is dropped" in run["prompt"] and "Need: acme/" in run["prompt"]
+    write(world, session, INTERACTIVE)
+    world.answered(session, INTERACTIVE_ANSWER)
+    kept, = world.questions(session)
+    assert kept["interactive"] == {"title": "What the cache keeps", "version": 1, "measured": "", "changes": []}
+    assert kept["answer"].startswith("Each library you look up") and "Interactive:" not in kept["answer"] and "title" not in kept
+    assert [source["kind"] for source in kept["sources"]] == ["code", "inference"]
+    assert interactive.kept_at(folder_of(world), name).read_text() == INTERACTIVE
+    # An ordinary question after it can only read again.
+    world.ask(session)
+    assert world.launched[-1]["command"][world.launched[-1]["command"].index("--tools") + 1] == "Read,Grep,Glob"
+
+
+def test_an_answer_in_words_is_as_good_where_there_is_nothing_to_show(world):
+    session = world.guided()
+    world.ask(session, "Show it", makes=True)
+    world.answered(session, "It is one line, so words will do.\n\nFrom: inference")
+    kept, = world.questions(session)
+    assert kept["answer"] == "It is one line, so words will do." and kept["interactive"] == {"refused": "Claude wrote no interactive."}
+    turn = guide.talks(world.kept(), [kept], repo=PR.repo, number=PR.number)[0]["turns"][0]
+    assert (turn["makes"], turn["interactive"], turn["none"], turn["waiting"]) == (True, None, "Claude wrote no interactive.", False)
+
+
+def test_an_interactive_can_be_changed_and_you_have_the_old_one_until_it_is(world):
+    session, kept = made(world)
+    name, path = kept["id"], interactive.kept_at(folder_of(world), kept["id"])
+    world.manager.change_interactive(session, folder_of(world), name, "Start with two")
+    run = world.launched[-1]
+    assert run["command"][run["command"].index("--tools") + 1] == "Read,Grep,Glob,Write,Edit" and "\nStart with two\n" in run["prompt"]
+    turn = guide.talks(world.kept(), [world.manager.answering(session)], repo=PR.repo, number=PR.number)[0]["turns"][0]
+    assert turn["waiting"] and turn["answer"] and turn["interactive"]["changing"] == "Start with two" and path.read_text() == INTERACTIVE
+    write(world, session, INTERACTIVE + "<p>Two</p>")
+    world.answered(session, INTERACTIVE_ANSWER.replace("What the cache keeps", "The last two"), at="2030-01-01T12:09:00Z")
+    now, = world.questions(session)
+    assert (now["id"], now["question"], now["interactive"]) == (
+        name, "Show what is dropped", {"title": "The last two", "version": 2, "measured": "", "changes": ["Start with two"]},
+    )
+    assert path.read_text().endswith("<p>Two</p>") and now["cost"] > kept["cost"]
+
+
+@pytest.mark.parametrize(("how", "why"), [
+    (lambda world, session: world.answered(session, "It cannot be done.\n\nFrom: inference"), "Claude left it as it was.\n\nIt cannot be done."),
+    (lambda world, session: world.answered(session, "", is_error=True, subtype="error_during_execution", result="Usage limit reached"), "Usage limit"),
+    (lambda world, session: (world.manager.stop_answer(session), world.answered(session, "", code=-15, is_error=True)), "You stopped this"),
+])
+def test_a_change_that_does_not_come_about_leaves_what_you_had_and_says_why(world, how, why):
+    session, kept = made(world)
+    world.manager.change_interactive(session, folder_of(world), kept["id"], "Start with two")
+    how(world, session)
+    now, = world.questions(session)
+    assert why in now["interactive"].pop("refused") and now["interactive"] == kept["interactive"] and "error" not in now
+    assert now["answer"] == kept["answer"] and now["asked_at"] == kept["asked_at"] and world.manager.answering(session) is None
+    assert interactive.kept_at(folder_of(world), kept["id"]).read_text() == INTERACTIVE
+
+
+def test_a_change_outlives_a_restart_of_the_app(world):
+    session, kept = made(world)
+    world.manager.change_interactive(session, folder_of(world), kept["id"], "Start with two")
+    world.manager._answers = world.manager._answers_under_way()
+    world.manager._answer_handles.clear()
+    world.runs[session].code = 0
+    world.manager.tick(transcripts=False)
+    now, = world.questions(session)
+    assert now["interactive"]["version"] == 1 and now["interactive"]["refused"]
+
+
+def test_an_interactive_can_ask_for_code_from_outside_and_is_still_one(far):
+    session = far.guided()
+    far.ask(session, "Show the lock", makes=True)
+    far.answered(session, NEED)
+    command = far.launched[-1]["command"]
+    assert "Edit(interactive/**)" in command and len(readable(far.launched[-1])) == 3
+    write(far, session, INTERACTIVE)
+    far.answered(session, INTERACTIVE_ANSWER)
+    assert far.questions(session)[0]["interactive"]["version"] == 1
+
+
+def test_real_numbers_are_asked_for_in_the_terminal_and_taken_in_from_there(tmp_path):
+    world = GuideWorld(tmp_path, environments=ENVIRONMENTS)
+    session, kept = made(world)
+    folder, name, work = folder_of(world), kept["id"], world.config.guides_dir / kept_session(world)
+    said = world.manager.measure_interactive(session, folder, name, ["box"])
+    assert str(interactive.written(work, name, measured=True)) in said and str(world.tree) in said and "acme/widgets#7" in said
+    assert world.get(session).environments == (("box", "Dev box"),)
+    command, cwd = world.manager.terminal_command(session, said)
+    assert command[:4] == ["claude", "--resume", session, said] and cwd == work and "--restricted" not in command
+    world.manager.note_measuring(session, folder, name)
+    world.manager.take_measured(session, folder)
+    assert world.questions(session)[0]["interactive"]["measuring"] and world.questions(session)[0]["interactive"]["version"] == 1
+    write(world, session, "<p>Real</p>", measured=True)
+    world.manager.take_measured(session, folder)
+    now = world.questions(session)[0]["interactive"]
+    assert now == {"title": "What the cache keeps", "version": 2, "measured": "yes", "changes": []}
+    assert interactive.kept_at(folder, name).read_text() == "<p>Real</p>" and not list(interactive.newly_measured(work))
+    # A guide's own Claude has run nothing, so once it has changed this one, the numbers are only what they were.
+    world.manager.change_interactive(session, folder, name, "Bigger")
+    assert interactive.written(work, name).read_text() == "<p>Real</p>"          # it goes on from the one you have
+    write(world, session, "<p>Real, bigger</p>")
+    world.answered(session, INTERACTIVE_ANSWER)
+    assert world.questions(session)[0]["interactive"]["measured"] == "before"
+
+
+def kept_session(world):
+    return world.kept()["session"]
+
+
+def test_there_are_none_for_sensitive_pull_requests_and_none_of_what_is_gone(world):
+    secret = world.manager.start_guide(SECRET)
+    world.guide_written(secret.id)
+    world.finish(secret.id)
+    world.note_transcript(secret.id, world.tree.with_name("secret.jsonl"), said(world.now, "Written."))
+    folder = guide.guide_folder(world.config, SECRET.repo, SECRET.number, sensitive=True)
+    about = guide.asked_about(world.kept(SECRET), world.kept(SECRET)["outline"]["steps"][0]["mark"])
+    with pytest.raises(SessionError, match="no interactives in guides to sensitive"):
+        world.manager.ask(secret.id, folder, about, "Show it", makes=True)
+    session, kept = made(world)
+    guide.drop_asked(folder_of(world), session, kept["id"])
+    assert not interactive.kept_at(folder_of(world), kept["id"]).exists()
+    for does in (world.manager.measure_interactive, world.manager.note_measuring, lambda *of: world.manager.change_interactive(*of, "Bigger")):
+        with pytest.raises(SessionError, match="not in this guide any more"):
+            does(session, folder_of(world), kept["id"])
+
+
+def test_interactives_go_with_the_guide_they_are_in(world):
+    _, kept = made(world)
+    folder = folder_of(world)
+    world.manager.start_guide(PR)
+    assert not (folder / "interactives").exists() and (folder / "replaced" / "interactives" / f"{kept['id']}.html").exists()
+
+
+def test_an_interactive_about_a_step_that_changed_can_be_brought_up_to_date(world):
+    session, kept = made(world, whole=True)
+    world.push(BIGGER)
+    world.now = "2030-01-02T09:00:00Z"
+    world.update(session)
+    world.update_written(session)
+    world.update_ended(session)
+    assert world.questions(session)[0]["before"] and interactive.kept_at(folder_of(world), kept["id"]).exists()
+    world.manager.change_interactive(session, folder_of(world), kept["id"], "Bigger")
+    assert "has changed since you wrote it" in world.launched[-1]["prompt"]
+    write(world, session, INTERACTIVE + "<p>Now</p>")
+    world.answered(session, INTERACTIVE_ANSWER, at="2030-01-02T09:20:00Z")
+    assert "before" not in world.questions(session)[0]

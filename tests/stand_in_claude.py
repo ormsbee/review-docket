@@ -17,13 +17,16 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tests.guide_case import STEPS, answer, updated, write_guide  # noqa: E402
+from tests.guide_case import INTERACTIVE, INTERACTIVE_ANSWER, STEPS, answer, updated, write_guide  # noqa: E402
 
 MODEL = "claude-opus-5-6"
 
 
 def main(arguments: list[str]) -> int:
     if "-p" not in arguments:
+        if measured := re.search(r"Write the new one to (\S+\.measured\.html)", " ".join(arguments)):
+            Path(measured[1]).write_text(INTERACTIVE + "<p>From running `remembered` on six libraries.</p>")
+            print("This is the demo. It wrote the interactive again, as though it had run something.")
         print("This is the demo, and Claude is not in it. Press Enter to leave.")
         sys.stdin.readline()
         return 0
@@ -45,6 +48,11 @@ def main(arguments: list[str]) -> int:
             work(session, "Write", str(folder / f"{name}.json"))
             write_guide(folder, outline, part)
         text = "The guide is written."
+    elif wanted := re.search(r"(?:Write it to|It is in) (interactive/[0-9a-f]{12}\.html)", prompt):
+        work(session, "Read", str(tree / "libraries" / "cache.py"))
+        work(session, "Write", wanted[1])
+        Path(wanted[1]).write_text(INTERACTIVE if "asks for a change" not in prompt else INTERACTIVE.replace("Pick a library", "Changed. Pick a library"))
+        text = INTERACTIVE_ANSWER
     else:
         work(session, "Read", str(tree / "libraries" / "cache.py"))
         text = answer(tree)

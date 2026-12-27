@@ -22,7 +22,8 @@ this machine.
 In its first days a guide was called a tour, on disk as well. See `made_in` and `by_todays_name` for what is done about that.
 
 A guide covers one commit. What newer ones do to it, and how it is brought up to date with them, is in guide_since.py. Code
-from outside the repository, which Claude can ask for and name as a source, is in outside.py.
+from outside the repository, which Claude can ask for and name as a source, is in outside.py. The one thing Claude writes that
+is a page, and not data, is an interactive you ask for: how that is kept away from everything else is in interactive.py.
 """
 
 from __future__ import annotations
@@ -42,7 +43,7 @@ from urllib.parse import quote
 
 from markupsafe import Markup, escape
 
-from . import outside
+from . import interactive, outside
 from . import source as sources_of
 from .checkout import REPO_NAME, CheckoutError, ask_git
 from .config import Config
@@ -851,9 +852,10 @@ class Checker:
         """What Claude answered, taken apart: its words, what they rest on, and the drawing, if there is one.
 
         A source that does not exist is left out, as is a drawing that cannot be drawn. An answer that keeps to none of
-        the form asked for is still an answer, and shows as it was written.
+        the form asked for is still an answer, and shows as it was written. One that comes with an interactive has a `title`
+        for it.
         """
-        said, sources, diagram = [], [], None
+        said, sources, diagram, title = [], [], None, ""
         for line in text.replace("\r\n", "\n").split("\n"):
             label, _, rest = line.strip().lstrip("*_").partition(":")
             rest = rest.strip().strip("*_").strip()
@@ -869,8 +871,12 @@ class Checker:
                 except (ValueError, RecursionError):
                     pass
                 continue
+            if label == "Interactive" and rest:
+                title = in_a_line(rest.replace("`", ""), 120)
+                continue
             said.append(line)
-        return {"answer": _spoken("\n".join(said), 8_000), "sources": sources, "diagram": diagram}
+        found = {"answer": _spoken("\n".join(said), 8_000), "sources": sources, "diagram": diagram}
+        return {**found, "title": title} if title else found
 
 
 def _diagram(raw, problems: list[str]) -> dict | None:
@@ -1149,6 +1155,8 @@ def put_away(folder: Path) -> None:
     for name in ("guide.json", "marks.json", "asked.json"):
         if (folder / name).exists():
             (folder / name).replace(folder / REPLACED / name)
+    if (folder / interactive.KEPT).is_dir():
+        (folder / interactive.KEPT).rename(folder / REPLACED / interactive.KEPT)
 
 
 def kept_guide(folder: Path) -> dict | None:
@@ -1315,6 +1323,7 @@ def drop_asked(folder: Path, session: str, question: str) -> None:
         entries = asked(folder, session)
         if any(entry.get("id") == question for entry in entries):
             write_asked(folder, session, [entry for entry in entries if entry.get("id") != question])
+            interactive.drop(folder, question)
 
 
 def asked_stamp(folder: Path) -> str:
@@ -1662,8 +1671,9 @@ def talks(kept: dict, entries: list[dict], *, repo: str, number: int, marked: Ma
                 "id": str(entry["id"]), "question": str(entry["question"]), "answer": paragraphs(str(entry.get("answer") or "")), "error": error,
                 "sources": _linked(kept, entry.get("sources") or [], repo, number), "diagram": entry.get("diagram"),
                 "waiting": not error and "answer" not in entry, "took": _took(entry.get("asked_at"), entry.get("answered_at")), "cost": entry.get("cost"),
-                "before": bool(entry.get("before")),
+                "before": bool(entry.get("before")), **_interactive(entry),
             }
+            turn["waiting"] = turn["waiting"] or bool(turn["interactive"] and turn["interactive"]["changing"])
             apart = entry.get("apart") or {}
             lines = [
                 {"line": row[1] if _side(row) == "old" else row[2], "kind": str(row[0]).strip(), "code": str(row[3])} for row in apart.get("rows") or ()
@@ -1683,6 +1693,20 @@ def talks(kept: dict, entries: list[dict], *, repo: str, number: int, marked: Ma
         talk["open"] = talk["key"] in marked.opened if talk["apart"] else talk["key"] not in marked.closed
         talk["turns"].append(turn)
     return list(found.values())
+
+
+def _interactive(entry: dict) -> dict:
+    """What a page needs of a question that asked for an interactive: that it did, and the interactive, once there is one."""
+    made = entry.get("interactive")
+    if not isinstance(made, dict):
+        return {"makes": False, "interactive": None}
+    if not made.get("version"):
+        return {"makes": True, "interactive": None, "none": str(made.get("refused") or "")}
+    return {"makes": True, "interactive": {
+        "title": str(made.get("title") or ""), "version": int(made["version"]), "measured": str(made.get("measured") or ""),
+        "changes": [str(each) for each in made.get("changes") or ()], "changing": str(made.get("changing") or ""),
+        "refused": str(made.get("refused") or ""), "measuring": bool(made.get("measuring")),
+    }}
 
 
 def _took(since, until) -> str:

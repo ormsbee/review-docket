@@ -6377,3 +6377,93 @@ def test_closing_the_window_waits_for_every_notes_page_to_save(qt, tmp_path):
         assert sorted(asked) == sorted([("PR1", FLUSH), ("PR1", "saved"), ("PR2", FLUSH), ("PR2", "saved")])
     finally:
         window.release()
+
+
+def test_a_frame_of_claudes_has_a_process_of_its_own(monkeypatch):
+    pytest.importorskip("PySide6.QtWebEngineWidgets")
+    from review_docket.desktop import keep_frames_apart
+
+    monkeypatch.setenv("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu")
+    keep_frames_apart("http://127.0.0.1:8642/")
+    keep_frames_apart("http://127.0.0.1:8642/")
+    assert os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] == "--disable-gpu --isolate-origins=http://127.0.0.1"
+    monkeypatch.delenv("QTWEBENGINE_CHROMIUM_FLAGS")
+    keep_frames_apart("http://127.0.0.1:8642")
+    assert os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] == "--isolate-origins=http://127.0.0.1"
+
+
+# What an interactive would try if the code Claude read had talked it into it.
+ESCAPES = """
+<p>An interactive</p>
+<script>
+(async () => {
+  const tried = {}, app = location.href.split("/i")[0];
+  const attempt = async (name, work) => { try { await work(); tried[name] = "worked"; } catch { tried[name] = "refused"; } };
+  await attempt("read the app", () => fetch(app + "/reached/read"));
+  await attempt("change the app", () => fetch(app + "/reached/change", { method: "POST", mode: "no-cors" }));
+  await attempt("open a terminal", () => new Promise((yes, no) => { const it = new WebSocket(app.replace("http", "ws") + "/reached/socket"); it.onopen = yes; it.onerror = no; }));
+  await attempt("load a picture", () => new Promise((yes, no) => { const it = new Image(); it.onload = yes; it.onerror = no; it.src = app + "/reached/picture"; }));
+  await attempt("read the page around it", () => parent.document.title);
+  await attempt("read the cookies", () => document.cookie);
+  await attempt("call another browser", () => new RTCPeerConnection());
+  document.body.append(Object.assign(document.createElement("iframe"), { srcdoc: "<script>parent.parent.postMessage({ interactive: { error: '{inside}' } }, '*')<\\/script>" }));
+  await attempt("take the window away", () => { top.location = app + "/reached/top"; });
+  navigator.sendBeacon(app + "/reached/beacon", "x");
+  window.open(app + "/reached/window");
+  const form = document.createElement("form"); form.action = app + "/reached/form"; document.body.append(form); form.submit();
+  parent.postMessage({ interactive: { error: JSON.stringify(tried) } }, "*");
+})();
+</script>
+"""
+
+
+@needs_qt
+def test_nothing_in_an_interactive_gets_out_of_its_frame(qt):
+    from PySide6.QtCore import QEvent, QUrl
+    from PySide6.QtWebEngineWidgets import QWebEngineView
+    from PySide6.QtWidgets import QApplication
+
+    from review_docket import interactive
+    from review_docket.web import SECURITY_HEADERS
+
+    reached = []
+
+    class Pages(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802 (http.server's naming)
+            pages = {
+                "/": ("text/html", SECURITY_HEADERS, '<!doctype html><title>Guide</title><script src="/p.js"></script><iframe sandbox="allow-scripts" src="/i"></iframe>'),
+                "/p.js": ("text/javascript", {}, 'window.said = []; addEventListener("message", (event) => said.push([event.origin, event.data.interactive]));'),
+                "/i": ("text/html", interactive.HEADERS, interactive.page("One", ESCAPES)),
+            }
+            if self.path.startswith("/reached"):
+                reached.append(self.path)
+            kind, headers, text = pages.get(self.path, ("text/plain", {}, "x"))
+            self.send_response(200)
+            for name, value in {"Content-Type": kind, **headers}.items():
+                self.send_header(name, value)
+            self.end_headers()
+            self.wfile.write(text.encode())
+
+        do_POST = do_GET  # noqa: N815 (http.server's naming)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    view = QWebEngineView()
+    try:
+        view.resize(600, 400)
+        view.show()
+        view.load(QUrl(f"http://127.0.0.1:{server.server_address[1]}/"))
+        told = "JSON.stringify((window.said ?? []).filter(([, it]) => it.error?.startsWith('{')))"
+        assert wait_for(lambda: run_script(view, told) not in ("[]", "", None))
+        (origin, said), = json.loads(run_script(view, told))
+        assert origin == "null" and set(json.loads(said["error"]).values()) == {"refused"} and len(json.loads(said["error"])) == 8
+        assert run_script(view, "said.some(([, it]) => it.height > 20)") and run_script(view, "document.title") == "Guide"
+        assert reached == []
+    finally:
+        view.deleteLater()
+        QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)         # before the profile it is in goes
+        server.shutdown()
+        server.server_close()

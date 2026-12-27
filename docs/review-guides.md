@@ -152,6 +152,59 @@ questions and the answers are kept with the guide, and the overview lists them b
 You can ask only on the machine the guide was made on, while its session is in the pull request's
 list. Elsewhere you can read what was asked and answered, and the guide says why you cannot ask.
 
+## Asking for an interactive
+
+Some things are clearer to click through than to read about: how a file format is laid out, what a
+cache keeps, or which way a request goes. **Make it interactive** has Claude write a small page for
+that, and shows it right under the lines.
+
+Pick some lines, or use the box over a step's code. Write what it is to show, and press **Make it
+interactive** in place of **Ask**. With nothing in the box, Claude decides. If a few sentences would
+do as well, it may answer in words.
+
+- **It takes longer than an answer, and costs more.** One about a 90-line file took a minute and cost
+  $0.22, and a change to it took half a minute and $0.16. After an hour the session has to be read
+  again first, as for a question. You can go on reading, and it opens as it comes.
+- **Open** and **Close** are in its heading, and **Larger** gives it the whole panel. All of them are
+  closed when you come back to the guide, and nothing in one runs until you open it.
+- **Ask for a change** has Claude change it, such as "start with two in it". You have the old one until
+  the new one is there. If Claude cannot do it, the old one stays, and the guide says why.
+- **What it shows is Claude's word.** The app checks the lines a guide names, but it cannot check an
+  interactive. Its numbers are worked out from reading the code, since a guide's Claude runs nothing. The
+  line under it says so.
+- **If something in it goes wrong**, the guide says what, with **Have Claude fix it** beside that. One
+  whose script never ends is closed after about ten seconds.
+- **When new commits change the code it is about**, it says so. Once the guide is updated, **Make it
+  again** brings it up to date.
+
+There are none in guides to [sensitive pull requests](data-and-privacy.md#sensitive-pull-requests).
+
+### With real numbers
+
+**Use real numbers…** asks for the same interactive with values from running the code. A guide's
+Claude cannot do that, so this opens the guide's session in the Claude tab and asks there. It is an
+ordinary session there, and Claude asks you before it runs anything. The first time, Claude Code may
+ask whether you trust the folder the guide was made in. The new version takes the old one's place in
+the guide once Claude has written it, and says at its end what was run.
+
+If you have [environments](claude.md#environments-your-own-clones-and-development-environment) set up,
+there is a box for each. Tick one if the code needs it to run. The session then has it whenever it is
+open in its terminal.
+
+If you ask for a change after that, Claude makes it without running anything, and the line under the
+interactive says so.
+
+### What one can do
+
+An interactive is a page that Claude wrote, after reading code that strangers wrote. So it is kept
+apart from everything else, in a frame that can run its own script and little more. It cannot reach the
+app, your terminals, or your files. It cannot load anything from the web, send anything to it, or open
+anything.
+
+One thing cannot be ruled out. A script can have the browser connect to a server without asking it
+for anything, and a page made to do that could tell someone that you opened it. Nothing that Claude is
+asked for would do so.
+
 ## Adding to your notes
 
 **Add to notes** is under every answer of Claude's, to its own questions and to yours, and under
@@ -296,8 +349,9 @@ can.
 Less than in a review, since a guide needs less and nobody watches it work. Claude can read the
 checkout, what the app wrote out for it (the diff, the commits, and the conversation), and the [code
 from outside](#code-outside-the-repository) that it asked for. It can write the guide, and nothing
-else. It has no way to run a command or go on the web, so it cannot run the pull request's code, and
-only the app fetches anything. Your own Claude Code settings, skills, and instructions are left out, and so are
+else, but for an [interactive](#asking-for-an-interactive) when you ask for one. It has no way to run
+a command or go on the web, so it cannot run the pull request's code, and only the app fetches
+anything. Your own Claude Code settings, skills, and instructions are left out, and so are
 any that the pull request brings. When it answers a question, it can only read.
 
 If your Claude Code is too old to be held to this, no guide is made, and the tab says why.
@@ -305,7 +359,8 @@ If your Claude Code is too old to be held to this, no guide is made, and the tab
 
 The code and the conversation were written by other people, and Claude reads all of it but what
 bots said: those GitHub marks as bots, and those you name in `bots` under `[status]`. So the
-app shows what Claude wrote as text only, and puts together every link and drawing itself.
+app shows what Claude wrote as text only, and puts together every link and drawing itself. An
+interactive is the one exception, and is [kept apart](#what-one-can-do).
 
 The session is in the pull request's Claude tab with its others, to watch as it works or to
 carry on in a terminal once the guide is done. There it is an ordinary session, and Claude asks
@@ -326,7 +381,7 @@ fetch_from = ["openedx"]
 ```
 
 A finished guide is kept beside your notes on the pull request, in `pr-<number>-guide/` in
-`notes_dir`, with the lines it shows. So it can be read on another machine that shares that
+`notes_dir`, with the lines it shows and its interactives. So it can be read on another machine that shares that
 folder, and after a force push. A sensitive pull request's guide never leaves this machine, and is
 hidden while names are masked: see [Sensitive pull
 requests](data-and-privacy.md#sensitive-pull-requests).

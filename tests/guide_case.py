@@ -313,3 +313,42 @@ From: thread 1; code libraries/cache.py:12; commit SECOND; code libraries/nowher
 
 def answer(tree: Path) -> str:
     return ANSWER.replace("SECOND", git(tree, "rev-parse", "--short=10", "HEAD"))
+
+
+# What Claude might write when it is asked for an interactive about those lines, and say of it.
+INTERACTIVE = """\
+<style>
+.shelf { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.shelf span { padding: 6px 12px; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); }
+.shelf .is-new { border-color: var(--iris); background: var(--iris-wash); color: var(--iris); }
+</style>
+<p>The cache keeps the last <b>4</b> libraries asked for. In the code it is 500.</p>
+<div id="ask"></div>
+<div class="shelf" id="kept"></div>
+<p id="said" aria-live="polite">Pick a library to look it up.</p>
+<script>
+const MOST = 4, seen = [];
+const say = (id) => document.getElementById(id);
+for (const key of ["algebra", "biology", "chemistry", "drama", "economics", "french"]) {
+  const button = document.createElement("button");
+  button.textContent = key;
+  button.onclick = () => {
+    const at = seen.indexOf(key);
+    if (at >= 0) seen.splice(at, 1);
+    seen.push(key);
+    const gone = seen.length > MOST ? seen.shift() : "";
+    say("said").textContent = (at >= 0 ? key + " was there, and moves to the end." : key + " is read from the catalog, and kept.") + (gone ? " " + gone + " is dropped." : "");
+    say("kept").replaceChildren(...seen.map((each) => Object.assign(document.createElement("span"), { textContent: each, className: each === key ? "is-new" : "" })));
+  };
+  say("ask").append(button, " ");
+}
+</script>
+"""
+INTERACTIVE_ANSWER = """\
+Each library you look up goes to the end of the row. Once there are more than the limit, the first one goes.
+
+Look one up twice, and see that `move_to_end` keeps it.
+
+Interactive: What the cache keeps
+From: code libraries/cache.py:12; inference
+"""

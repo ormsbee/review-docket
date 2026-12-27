@@ -1,4 +1,5 @@
 {% extends "layout.html" %}
+{% from "_parts.html" import icon %}
 {% block title %}Guide | {{ page.ref }} | Review Docket{% endblock %}
 {% block body_attributes %} class="solo guide-body"{% endblock %}
 {% block scripts %}<script src="/static/vendor/dagre/dagre.min.js?v={{ asset_version }}" defer></script>
@@ -16,5 +17,9 @@
 <main id="guide" data-id="{{ page.id }}">
 {% include "_guide.html" %}
 <dialog id="whole-file" class="file-dialog" aria-labelledby="whole-file-title"></dialog>
+<dialog id="larger" class="file-dialog" aria-labelledby="larger-title"><div class="file-view">
+  <header><h2 id="larger-title"></h2><form method="dialog"><button type="submit" class="dialog-close" aria-label="Close" title="Close (Esc)">{{ icon("close") }}</button></form></header>
+  <div class="guide-frame is-large" data-larger-frame></div>
+</div></dialog>
 </main>
 {% endblock %}

@@ -49,13 +49,18 @@
 </div>
 {%- endmacro %}
 
+{# Asks for an interactive in place of an answer in words, about what is written in the box, if anything is. #}
+{% macro maker() -%}
+<button type="button" class="guide-item-act guide-maker" data-make title="Have Claude write a small page to click through. What you write in the box says what it is to show. It takes longer than an answer, and costs more.">{{ icon("click") }}Make it interactive</button>
+{%- endmacro %}
+
 {# Where you write a question for Claude: about a step, about lines of it (guide.js says which), or on from an answer. #}
-{% macro question_box(label, name="Ask", step="", talk=None, quick=False, cancel=False, hint="", why="") -%}
+{% macro question_box(label, name="Ask", step="", talk=None, quick=False, cancel=False, hint="", why="", make=False) -%}
 <form class="guide-question" data-guide-question data-step="{{ step }}"{% if why %} data-why="{{ why }}"{% endif %}{% if talk %} data-item="{{ talk.item }}" data-first="{{ talk.first }}" data-last="{{ talk.last }}"{% endif %}>
   <label><span{% if hint %} class="visually-hidden"{% endif %} data-about>{{ label }}</span>
     <textarea name="question" rows="1" maxlength="4000" placeholder="{{ hint or 'Your question' }}"></textarea></label>
-  <span class="guide-question-acts"><button type="submit"{% if not hint %} class="primary"{% endif %}>{{ name }}</button>{% if cancel %}<button type="button" class="quiet" data-cancel-question>Cancel</button>{% endif %}</span>
-  {% if quick %}<p class="guide-quick">{% for asked in ("Why is it done this way?", "What would break without it?", "Draw this") %}<button type="button" data-quick="{{ asked }}">{{ asked }}</button>{% endfor %}{% if page.can_comment %}<button type="button" class="guide-item-act" data-comment-instead title="Draft a review comment on these lines instead. It goes in your pending review on GitHub, which only you can see until you submit it.">{{ icon("comment") }}Comment</button>{% endif %}</p>{% endif %}
+  <span class="guide-question-acts"><button type="submit"{% if not hint %} class="primary"{% endif %}>{{ name }}</button>{% if make and page.can_make %}{{ maker() }}{% endif %}{% if cancel %}<button type="button" class="quiet" data-cancel-question>Cancel</button>{% endif %}</span>
+  {% if quick %}<p class="guide-quick">{% for asked in ("Why is it done this way?", "What would break without it?", "Draw this") %}<button type="button" data-quick="{{ asked }}">{{ asked }}</button>{% endfor %}{% if page.can_make %}{{ maker() }}{% endif %}{% if page.can_comment %}<button type="button" class="guide-item-act" data-comment-instead title="Draft a review comment on these lines instead. It goes in your pending review on GitHub, which only you can see until you submit it.">{{ icon("comment") }}Comment</button>{% endif %}</p>{% endif %}
   <p class="guide-refused" role="alert" hidden></p>
   <p class="fine guide-later" hidden></p>
 </form>
@@ -72,13 +77,57 @@
 </form>
 {%- endmacro %}
 
+{# An interactive that Claude wrote, closed until you open it. guide.js puts it in a frame of its own then, and nothing of it is
+   on this page: see interactive.py. #}
+{% macro interactive(turn, talk) -%}
+{% set made = turn.interactive %}
+{% set can = not page.why_not_ask and not talk.apart and not made.changing %}
+<section class="guide-interactive" data-interactive="{{ turn.id }}" data-src="/pr/{{ page.id | urlencode }}/guide/interactive/{{ turn.id }}?session={{ guide.session }}&amp;v={{ made.version }}" aria-label="Interactive: {{ made.title }}">
+  {% if made.old %}<p class="guide-note">{% if made.old == "behind" %}New commits changed this code, so this may be wrong now. Once the guide is updated, it can be made again.
+    {% elif made.old == "gone" %}This is about code as it was. New commits have changed it since.
+    {% else %}New commits changed this step after this was made, so it may be wrong now.{% if can %} <button type="button" data-make-current="Bring it up to date with the code as it is now.">Make it again</button>{% endif %}{% endif %}</p>{% endif %}
+  <div class="guide-box">
+    <header><b>{{ made.title }}</b><button type="button" class="quiet" data-larger hidden>Larger</button><button type="button" data-open-interactive aria-expanded="false">Open</button></header>
+    <div class="guide-frame" data-frame hidden></div>
+    <p class="guide-broken" data-broken role="status" hidden><span></span>{% if can %} <button type="button" data-fix>Have Claude fix it</button>{% endif %}</p>
+    <p class="fine">{% if made.measured == "yes" %}Claude says it ran the code for these numbers. At the end, it says what it ran.
+      {% elif made.measured %}Claude measured the numbers in an earlier version. It changed this one since without running anything.
+      {% else %}Claude’s illustration. Its numbers are worked out from the code, not measured.{% endif %}</p>
+  </div>
+  {% if made.changes %}<p class="fine">Changed as you asked: {{ made.changes | join("; ") }}</p>{% endif %}
+  {% if made.refused %}<p class="session-error guide-said">{{ made.refused }}</p>{% endif %}
+  {% if made.changing %}<p class="guide-waiting"><span class="guide-pulse" aria-hidden="true"></span><span>Changing it: {{ made.changing }}</span><span class="fine" data-doing></span><button type="button" class="quiet" data-stop-answer>Stop</button></p>
+  {% elif made.measuring %}<p class="guide-waiting" data-measuring><span class="guide-pulse" aria-hidden="true"></span><span>Asked for real numbers in the Claude tab. The new version shows here once Claude has written it.</span>{{ to_terminal("Go to the Claude tab") }}</p>{% endif %}
+  {% if can %}
+  <p class="guide-after"><button type="button" data-show-form="change" aria-expanded="false">Ask for a change</button>{% if made.measured != "yes" %}<button type="button" data-show-form="measure" aria-expanded="false">Use real numbers…</button>{% endif %}</p>
+  <form class="guide-question" data-change data-item="{{ talk.item }}" hidden>
+    <label><span class="visually-hidden">What to change</span><textarea name="question" rows="1" maxlength="4000" placeholder="What to change"></textarea></label>
+    <span class="guide-question-acts"><button type="submit" class="primary">Change it</button><button type="button" class="quiet" data-hide-form>Cancel</button></span>
+    <p class="guide-refused" role="alert" hidden></p>
+    <p class="fine guide-later" hidden></p>
+  </form>
+  {% if made.measured != "yes" %}<form class="guide-measure" data-measure hidden>
+    <p>A guide’s Claude can only read. In its terminal it can run the code, and asks you before it does. This opens the session in the Claude tab and asks for the same interactive there, with real numbers. It shows here once it is written.</p>
+    {% if page.environments %}<fieldset class="start-using"><legend>Using</legend>{% for environment in page.environments %}<label><input type="checkbox" name="environment" value="{{ environment.name }}"> {{ environment.label }}</label>{% endfor %}</fieldset>{% endif %}
+    <p class="guide-question-acts"><button type="submit" class="primary">Ask in the Claude tab</button><button type="button" class="quiet" data-hide-form>Cancel</button></p>
+    <p class="guide-refused" role="alert" hidden></p>
+    {{ to_terminal("", hidden=True) }}
+  </form>{% endif %}
+  {% endif %}
+</section>
+{%- endmacro %}
+
+{% macro to_terminal(words, hidden=False) -%}
+<a {% if hidden %}hidden{% else %}class="button"{% endif %} href="/session/{{ guide.session }}/terminal?pr={{ page.id | urlencode }}" target="_blank" rel="noopener" data-terminal="{{ guide.session }}">{{ words }}</a>
+{%- endmacro %}
+
 {# One question of yours, and its answer. #}
 {% macro exchange(turn, talk) -%}
-<div class="guide-exchange" data-question="{{ turn.id }}"{% if turn.waiting %} data-waiting{% endif %} data-asked-of="{{ talk.about }}" data-in="{{ talk.path }}">
-  <b>You</b><p class="guide-said" data-said>{{ turn.question }}</p>
+<div class="guide-exchange" data-question="{{ turn.id }}"{% if turn.makes %} data-makes{% endif %}{% if turn.waiting %} data-waiting{% endif %} data-asked-of="{{ talk.about }}" data-in="{{ talk.path }}">
+  <b>You</b><p class="guide-said">{% if turn.makes %}<span class="tag guide-makes">Interactive</span> {% endif %}<span data-said>{{ turn.question }}</span></p>
   <b class="is-claude">Claude</b>
   <div class="guide-said">
-    {% if turn.waiting %}
+    {% if turn.waiting and not turn.interactive %}
     <p class="guide-waiting"><span class="guide-pulse" aria-hidden="true"></span><span data-doing>Reading…</span><button type="button" class="quiet" data-stop-answer>Stop</button></p>
     {% elif turn.error %}
     <p class="session-error">{{ turn.error }}</p>
@@ -86,6 +135,7 @@
     {% else %}
     {% for part in turn.answer %}<p>{{ part }}</p>{% endfor %}
     {% if turn.diagram %}{{ drawing(turn.diagram) }}{% endif %}
+    {% if turn.interactive %}{{ interactive(turn, talk) }}{% elif turn.none %}<p class="fine">{{ turn.none }}</p>{% endif %}
     {{ sources(turn.sources) }}
     <p class="guide-after fine">{% if turn.took %}{{ turn.took }}{% if turn.cost %}, about {{ "under $0.01" if turn.cost < 0.01 else "$%.2f" | format(turn.cost) }}{% endif %}{% endif %}{% if turn.before %}<span>Asked before the guide was updated</span>{% endif %}{{ take("question", turn.id, "" if talk.apart else turn.question) }}<button type="button" class="quiet" data-remove-question title="Take this question and its answer out of the guide. The session you asked it in keeps both.">Remove</button></p>
     {% endif %}
@@ -314,7 +364,7 @@
     {% for item in step.whole %}<div class="guide-alone" data-ask>{{ ask(item) }}</div>{% endfor %}
     <div class="guide-whole" data-whole></div>
     {% if page.why_not_ask %}<p class="fine">{{ page.why_not_ask }}</p>
-    {% else %}{{ question_box("Ask about this step", step=step.mark, hint="Ask about this step, or select lines below to ask about them") }}{% endif %}
+    {% else %}{{ question_box("Ask about this step", step=step.mark, hint="Ask about this step, or select lines below to ask about them", make=True) }}{% endif %}
     {% for place in step.places %}
     {% set path %}<span class="guide-path">{{ place.path }}{% if place.old %} <span class="tag">as it was</span>{% endif %}{% if since and place.mark in since["items"] %} <span class="tag guide-hard">Changed since</span>{% elif place.fresh %} <span class="tag guide-hard guide-fresh">Updated</span>{% endif %}</span>{% endset %}
     {# One that the questions on show opened, though you had closed it, says so: they close it again as they go. #}
