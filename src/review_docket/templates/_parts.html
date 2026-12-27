@@ -287,7 +287,7 @@
 {% if session.guide %}<a class="claude{{ state }}" href="/pr/{{ row.id }}/guide" target="_blank" rel="noopener" data-guide title="{{ session.label }}. {{ session.sentence }} Shows the guide beside the list.">Guide</a>
 {% else %}{{ terminal_link(session, "claude" ~ state, "Claude", session.label ~ ". " ~ session.sentence ~ where, row.id) }}{% endif %}
 
-<span class="claude-caption"><span class="claude-mark{{ state }}">{{ session.label }}</span>{% if row.cost %}<span class="sep" aria-hidden="true">·</span><span class="cost" title="{{ row.cost_detail }}">{{ row.cost }}</span>{% endif %}</span>
+<span class="claude-caption"><span class="claude-mark{{ state }}">{{ session.caption }}</span>{% if row.cost %}<span class="sep" aria-hidden="true">·</span><span class="cost" title="{{ row.cost_detail }}">{{ row.cost }}</span>{% endif %}</span>
 {% elif launch.enabled and not row.finished %}
 {# Nothing is started on a row in Recently finished: its sessions are there to look back at.
    The button opens a short list of the ways to start a review: what to give it on top of its profile, if there is

@@ -29,8 +29,8 @@ change it. Guides need `notes_dir` set under `[sessions]`, as reviews do.
 - **It can be made while a review runs,** and a review can be started while a guide is made.
   Both count toward `max_running`.
 
-The row in the list says **Making a guide**, and then **Guide ready** until you look at the
-guide. Its **Guide** button opens the tab.
+The row in the list has a **Guide** button, which opens the tab. With it, the row says **Making**,
+and then **Guide ready** until you look at the guide.
 
 ## Reading one
 

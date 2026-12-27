@@ -155,6 +155,11 @@ GUIDE_LABEL = "Guide"
 IDLE = "Idle"
 # What it says when Claude has finished a turn in it that you have not looked at yet.
 UNREAD = "Finished"
+# What it says while Claude makes a guide, or brings one up to date. On the row this stands under a button that says
+# Guide, in a caption with room for two short words and a cost, so there it is one word: see SessionView.caption.
+MAKING_GUIDE = "Making a guide"
+UPDATING_GUIDE = "Updating guide"
+UNDER_GUIDE = {MAKING_GUIDE: "Making", UPDATING_GUIDE: "Updating"}
 
 ACTIVE_STATES = ("preparing", "running")
 # What a guide's session was told did not hold in the guide it wrote is in a file of the logs named for it and this. That
@@ -2724,7 +2729,7 @@ class SessionView:
     id: str
     kind: str                 # preparing, running, ready, working, asking, quiet, done, open, failed, stopped
     in_terminal: bool         # whether it is running in a terminal here now
-    label: str                # two or three words, for a row
+    label: str                # two or three words, wherever it stands alone: see caption for the row's
     sentence: str             # what is going on, in full
     profile: str
     model: str
@@ -2752,6 +2757,11 @@ class SessionView:
     cost_estimated: bool = False      # whether any of it is an estimate
     environments: tuple[str, ...] = ()   # what it was given on top of its profile, by label
     guide: bool = False             # whether it makes a guide, which the pull request's Guide tab shows
+
+    @property
+    def caption(self) -> str:
+        """The label as the row has it, under the session's button: "Making", where the button says Guide."""
+        return UNDER_GUIDE.get(self.label, self.label)
 
     @property
     def how(self) -> str:
@@ -2884,16 +2894,16 @@ def _guide_standing(session: Session, now: datetime, age) -> tuple[str, str, str
         if session.stop_requested_at:
             return "running", "Stopping", "Stopping the update of the guide. The guide stays as it was."
         if session.state == "preparing":
-            return "preparing", "Updating guide", "Getting the pull request's new commits ready, to bring its guide up to date."
-        return "running", "Updating guide", "Claude is bringing the guide up to date with new commits."
+            return "preparing", UPDATING_GUIDE, "Getting the pull request's new commits ready, to bring its guide up to date."
+        return "running", UPDATING_GUIDE, "Claude is bringing the guide up to date with new commits."
     if session.not_updated:
         return ("done" if session.unread else "open"), "Update failed" if session.unread else IDLE, "The guide could not be brought up to date with new commits. It is as it was."
     if session.state == "preparing":
-        return "preparing", "Making a guide", "Getting the pull request's code and conversation ready."
+        return "preparing", MAKING_GUIDE, "Getting the pull request's code and conversation ready."
     if session.state == "running":
         if session.stop_requested_at:
             return "running", "Stopping", "Stopping the guide."
-        return "running", "Making a guide", f"Claude started on a guide {age(session.started_at, now)} ago."
+        return "running", MAKING_GUIDE, f"Claude started on a guide {age(session.started_at, now)} ago."
     if session.later_state:
         return None
     if session.state == "failed":

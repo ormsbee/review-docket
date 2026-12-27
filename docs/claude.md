@@ -155,9 +155,9 @@ in a narrow list) words that say what the session is doing:
 | Idle | The session is there to carry on, nothing is going on in it, and there is nothing new to look at: you have looked at what Claude last finished, it is a blank session, it is a session of yours from elsewhere, or you said one that read Stuck? was not. Point at **Claude** to see which. |
 | Stopped, Failed | Nothing is waiting. Click **Claude** on a failed one for why. |
 
-A session that makes a [guide](review-guides.md) says **Making a guide**, then **Guide ready**, and
-its row's button is **Guide**, which opens the pull request's Guide tab. While the guide is brought up
-to date with [new commits](review-guides.md#when-there-are-new-commits), the row says **Updating guide**, and
+A session that makes a [guide](review-guides.md) has a **Guide** button on its row, which opens the pull
+request's Guide tab. With it, the row says **Making**, then **Guide ready**. While the guide is brought up
+to date with [new commits](review-guides.md#when-there-are-new-commits), the row says **Updating**, and
 **Update failed** if that did not work, until you look at the guide. When Claude finishes an update, or
 answers a [question about the guide](review-guides.md#asking-about-it), the row says **Finished** only if you
 were not in the guide to see it.

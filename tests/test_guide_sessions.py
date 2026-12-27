@@ -403,10 +403,12 @@ def test_a_row_says_where_a_guide_stands(world):
     session = world.manager.start_guide(PR)
     said = world.view(session.id)
     assert (said.kind, said.label, said.guide, said.reviews) == ("running", "Making a guide", True, True)
+    assert said.caption == "Making"             # under a button that says Guide
     world.guide_written(session.id)
     world.finish(session.id)
     said = world.view(session.id)
     assert (said.kind, said.label, said.needs_you, said.can_post) == ("ready", "Guide ready", True, False)
+    assert said.caption == said.label
     assert said.how == "Guide, with opus at xhigh effort"
     world.manager.note_seen(session.id)
     assert (world.view(session.id).kind, world.view(session.id).label) == ("open", "Idle")
@@ -643,7 +645,7 @@ def test_an_update_goes_on_with_the_session_that_made_the_guide(behind):
     assert 'step 2, "What the cache keeps, and for how long"' in run["prompt"] and str(behind.tree) in run["prompt"]
     assert run["log"].name == f"{behind.made}.update.jsonl" and (folder / "material" / "update-1" / "since.txt").exists()
     said = behind.view(behind.made)
-    assert (said.kind, said.label) == ("running", "Updating guide") and behind.get(behind.made).updating
+    assert (said.kind, said.label, said.caption) == ("running", "Updating guide", "Updating") and behind.get(behind.made).updating
     assert behind.kept() == behind.before and behind.manager.guide_so_far(behind.get(behind.made)) is None
 
 

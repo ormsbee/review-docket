@@ -116,6 +116,9 @@ def test_making_a_guide_counts_as_starting_a_review(site):
     assert "/pr/PR2" in mine and "Claude started on a guide" in mine and "Making a guide" in mine
     # Its row's button goes to the guide, not to a terminal.
     assert re.search(r'<a class="claude claude-running" href="/pr/PR2/guide"[^>]*data-guide[^>]*>Guide</a>', mine)
+    # Under a button that says Guide, one word is enough, and leaves room for the cost. The button's title has them all.
+    assert '<span class="claude-caption"><span class="claude-mark claude-running">Making</span>' in mine
+    assert 'title="Making a guide. Claude started on a guide' in mine
     again = client.post("/pr/PR2/guide", headers=FETCH)
     assert (again.status_code, again.text) == (409, "A guide to this pull request is already being made.")
     # And it can be stopped, which puts the row back.
