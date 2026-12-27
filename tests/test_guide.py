@@ -121,6 +121,8 @@ def test_the_prompt_names_the_checkout_and_adds_your_instructions(tmp_path):
     prompt = guide.guide_prompt(tmp_path / "pr-7", "alice")
     assert f"- {tmp_path / 'pr-7'}: the repository" in prompt and '{"n": 1, "title"' in prompt and "{{" not in prompt
     assert "The reader adds this" not in prompt and "The pull request's author is @alice: write that" in prompt
+    # Left to itself, Claude puts what a file says of itself away with the imports under it.
+    assert "Where a new file begins with a docstring" in prompt and "Never leave such a one out along with the imports" in " ".join(prompt.split())
     assert guide.guide_prompt(tmp_path, "alice", "Say less about {tests}.\n").endswith("want their guides:\n\nSay less about {tests}.\n")
 
 

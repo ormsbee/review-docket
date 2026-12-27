@@ -42,8 +42,10 @@ says what else changed.
 
 **A step** opens with what that part does, and a few have a diagram. Then comes what there is to
 ask about the step as a whole, with a box for a question of your own. Under that are its items:
-lines to look at, each with what to see in them, and then the reasons for them. An item can show
-code that the pull request does not change, when that is what explains it.
+lines to look at, each with what to see in them, and then the reasons for them. If a new file begins
+with a docstring that says why it is there or how to use it, that comes before the rest of the file,
+since those are the author's own words. An item can show code that the pull request does not change,
+when that is what explains it.
 
 - **Every explanation says where it comes from**: a commit, a review thread, a comment, the
   description, a comment in the code, or the code itself. Each of those is a link. A thread or a

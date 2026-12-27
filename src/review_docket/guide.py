@@ -466,7 +466,7 @@ you finish. Everything outside guide/ is read-only.
  "order_why": "One sentence on why this order.",
  "steps": [{{"n": 1, "title": "What this step is about", "why_here": "One sentence.", "tag": "",
             "covers": [{{"path": "a/b.py", "side": "new", "start": 10, "end": 42}}]}}],
- "left_out": [{{"path": "a/b.py", "side": "new", "start": 1, "end": 4, "reason": "imports"}}]}}
+ "left_out": [{{"path": "a/b.py", "side": "new", "start": 12, "end": 17, "reason": "imports"}}]}}
 
 2. guide/step-1.json, guide/step-2.json, and so on:
 {{"n": 1,
@@ -488,6 +488,11 @@ Rules for the guide:
 - "places" are the lines to show: only the ones that matter, at most about 20 lines each, in reading order. They can be
   existing code outside the diff, where that explains the change. The app draws the code from git, so never paste code
   into your text; name functions in backticks.
+- Where a new file begins with a docstring or a comment that says why the file is there, what it answers for, or how it is to
+  be used, show that as a place of its own, before the file's other places, in the step that introduces the file. Those are
+  the author's own words for it, so go by them, with their line as the source, and let the "note" add to them and not repeat
+  them. The same holds for a long one that the change rewrites. Never leave such a one out along with the imports under it. One
+  that only names what is in the file, as most of a single line do, goes in "left_out", and so does a license.
 - "place" is which of the step's places something is about, counted from 0. It is shown right under those lines. Use
   null only for what is about the step as a whole.
 - "tag" is "Hardest part" for at most one step, "Mostly moved" where most of the step's code only moved, else "". Where
