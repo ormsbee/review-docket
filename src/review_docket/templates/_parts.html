@@ -204,6 +204,12 @@
 <circle cx="8" cy="8" r="4.5" stroke-dasharray="0.1 2.6"/>
 {%- elif name == "checks-disabled" -%}
 <circle cx="8" cy="8" r="5"/><path d="M4.5 11.5l7-7"/>
+{#- How much there is to read in a row's pull request, where that is little or a lot. A bolt: it is quick to review. A
+    mountain: it is a climb. -#}
+{%- elif name == "size-quick" -%}
+<path d="M9.25 1.75 3.5 9.25h4l-.75 5 5.75-7.5h-4z"/>
+{%- elif name == "size-large" -%}
+<path d="M1.25 13.25 6 4.25l3 5.6 1.75-2.6 4 6z"/>
 {%- endif -%}
 {%- if struck -%}
 </g><path d="M2 2l12 12"/>
@@ -306,6 +312,9 @@
     <a class="choice choice-more" href="/pr/{{ row.id }}/claude" target="_blank" rel="noopener" data-claude title="Choose another model and effort, in this pull request's Claude tab">Another model or effort…</a>
   </form>
 </details>
+{# Where a session's caption would be, on a large pull request: the way to have a guide made. It opens the Guide tab,
+   where you choose how, and starts nothing by itself. #}
+{% if row.can_guide and row.size and row.size.kind == "large" %}<a class="claude-caption make-guide" href="/pr/{{ row.id }}/guide" target="_blank" rel="noopener" data-guide title="Opens the Guide tab, where you can have Claude make a guide to this large pull request (u)">Make a guide</a>{% endif %}
 {% endif %}
 {% if row.cost and not session %}<span class="cost" title="{{ row.cost_detail }}">{{ row.cost }}</span>{% endif %}
 {%- endmacro %}
@@ -431,9 +440,11 @@
       {% if row.watching %}<span class="watching watching-sub" role="img" aria-label="Watching" title="Watching. {{ row.watching }}">{{ icon("binoculars") }}</span>{% endif %}
       {# The repository's name shows only those in it, as the rail's Repositories does. A masked row's is a secret.
          Right after the number, what the checks say, as a mark: a green check, a red cross, a ring of dots while they
-         run, or a struck circle where GitHub runs none. The words are for the pointer and a screen reader. #}
+         run, or a struck circle where GitHub runs none. Then, on one that is quick to review or large, a bolt or a
+         mountain. The words are for the pointer and a screen reader. #}
       <span class="ref">{% if row.hidden %}{{ row.ref }}{% else %}<a class="ref-repo" href="{{ link(repo=row.repo) }}" title="Show only pull requests in {{ row.repo }}">{{ row.repo }}</a>{{ row.ref[row.repo|length:] }}{% endif %}
-        {%- if row.ci and not row.finished %}<span class="ci ci-{{ row.ci }}" role="img" aria-label="Checks {{ row.ci }}" title="{% if row.ci == 'disabled' %}Checks disabled. {{ checks_disabled_words }}{% else %}Checks {{ row.ci }}{% endif %}">{{ icon("check" if row.ci == "pass" else "checks-" ~ row.ci) }}</span>{% endif %}</span>
+        {%- if row.ci and not row.finished %}<span class="ci ci-{{ row.ci }}" role="img" aria-label="Checks {{ row.ci }}" title="{% if row.ci == 'disabled' %}Checks disabled. {{ checks_disabled_words }}{% else %}Checks {{ row.ci }}{% endif %}">{{ icon("check" if row.ci == "pass" else "checks-" ~ row.ci) }}</span>{% endif %}
+        {%- if row.size %}<span class="size" role="img" aria-label="{{ row.size.label }}" title="{{ row.size.label }}. {{ row.size.counts }}.">{{ icon("size-" ~ row.size.kind) }}</span>{% endif %}</span>
       {% if row.author %}<a class="chip" href="{{ link(author=row.author) }}">@{{ row.author }}</a>{% endif %}
       {% for epic in row.epics %}<a class="chip" href="{{ link(epic=epic.key) }}" title="{{ epic.ref }}{% if epic.inferred %} (inferred from a mention){% endif %}">{{ epic.title }}{% if epic.inferred %}?{% endif %}</a>{% endfor %}
       {% if row.stack %}<a class="chip" href="{{ link(group='stack') }}">{% if row.stack.position %}{{ row.stack.position }} of {{ row.stack.size }} in a stack{% elif row.stack.kind == 'stack' %}beside a stack of {{ row.stack.size - 1 }}{% else %}one of a set of {{ row.stack.size }}{% endif %}</a>{% endif %}

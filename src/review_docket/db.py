@@ -11,7 +11,7 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"      # how every time in the cache is written, in UTC
 
 SCHEMA = """
@@ -88,6 +88,16 @@ CREATE TABLE IF NOT EXISTS pr_review_requests (
     reviewer TEXT NOT NULL,
     kind     TEXT NOT NULL,                -- 'user' or 'team'
     PRIMARY KEY (pr_id, reviewer, kind)
+);
+
+-- The files a pull request changes, of which GitHub lists the first 100, and how many lines of each. They say how much
+-- there is to read in it (see effort.py).
+CREATE TABLE IF NOT EXISTS pr_files (
+    pr_id     TEXT NOT NULL REFERENCES pull_requests (id) ON DELETE CASCADE,
+    path      TEXT NOT NULL,
+    additions INTEGER NOT NULL,
+    deletions INTEGER NOT NULL,
+    PRIMARY KEY (pr_id, path)
 );
 
 -- Each reviewer's latest review that carries an opinion.
@@ -314,6 +324,10 @@ def migrate(conn: sqlite3.Connection) -> None:
     if version < 8:
         # Version 8 notes which pull requests merged or closed while on your list. None has, as far as it knows.
         _add_column(conn, "pull_requests", "finished_on_list_at", "TEXT")
+    if version < 9:
+        # Version 9 adds pr_files, which the schema above creates. The next sync fetches every open pull request again
+        # to fill it.
+        conn.execute("UPDATE pull_requests SET detail_updated_at = NULL WHERE state = 'OPEN'")
     conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     conn.commit()
 

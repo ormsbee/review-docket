@@ -112,6 +112,7 @@ fragment PrDetailFields on PullRequest {{
   additions
   deletions
   changedFiles
+  files(first: 100) {{ nodes {{ path additions deletions }} }}
   reviewDecision
   mergeable
   viewerDidAuthor

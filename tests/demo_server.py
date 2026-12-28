@@ -263,7 +263,7 @@ def seed(config, now: datetime | None = None, *, head: str = "sha-101") -> None:
     from review_docket.state import StateStore
     from review_docket.sync import Syncer
 
-    from .fakes import FakeGitHub, pr_node
+    from .fakes import FakeGitHub, pr_node, sized
 
     now = now or datetime.now(timezone.utc)
 
@@ -274,6 +274,7 @@ def seed(config, now: datetime | None = None, *, head: str = "sha-101") -> None:
     github = FakeGitHub(viewer="me")
     github.add_pr(
         pr_node("D1", CORE, 101, title="feat: add a cache for content libraries", author={"login": "alice"}, headRefOid=head,
+                **sized(("openedx_content/cache.py", 118, 12), ("openedx_content/api.py", 40, 26), ("tests/openedx_content/test_cache.py", 54, 0)),
                 createdAt=ago(1), updatedAt=ago(1), reviewRequests={"nodes": [{"requestedReviewer": me}]},
                 body="Adds a small cache in front of the library lookups.\n\nCloses #90."),
         "review-requested:@me",
@@ -281,6 +282,7 @@ def seed(config, now: datetime | None = None, *, head: str = "sha-101") -> None:
     github.add_pr(
         pr_node(
             "D2", CORE, 102, title="fix: parse dates in the importer", author={"login": "bob"},
+            **sized(("importer/dates.py", 9, 6), ("tests/importer/test_dates.py", 9, 0)),
             createdAt=ago(6), updatedAt=ago(hours=3),
             viewerLatestReview={"reviewState": "CHANGES_REQUESTED", "submittedAt": ago(4), "reviewCommit": {"oid": "old"}},
             latestOpinionatedReviews={"nodes": [{"author": me, "reviewState": "CHANGES_REQUESTED", "submittedAt": ago(4)}]},
@@ -295,6 +297,7 @@ def seed(config, now: datetime | None = None, *, head: str = "sha-101") -> None:
     github.add_pr(
         pr_node(
             "D3", PLATFORM, 2001, title="refactor: move grading signals into their own app", author={"login": "carol"},
+            **sized(("lms/djangoapps/grades/signals/handlers.py", 700, 300), ("lms/djangoapps/grades/tests/test_signals.py", 665, 181)),
             createdAt=ago(9), updatedAt=ago(2),
             # Reviewed at the head commit: nothing pushed since, so it is the author's turn.
             viewerLatestReview={"reviewState": "CHANGES_REQUESTED", "submittedAt": ago(2), "reviewCommit": {"oid": "sha-2001"}},
@@ -306,6 +309,7 @@ def seed(config, now: datetime | None = None, *, head: str = "sha-101") -> None:
     github.add_pr(
         pr_node(
             "D7", PLATFORM, 2003, title="fix: keep the course outline in order after a move", author={"login": "frank"},
+            **sized(("cms/djangoapps/contentstore/outline.py", 61, 33), ("cms/djangoapps/contentstore/tests/test_outline.py", 35, 0)),
             createdAt=ago(5), updatedAt=ago(1), reviewDecision="REVIEW_REQUIRED",       # the repository wants two approvals
             viewerLatestReview={"reviewState": "APPROVED", "submittedAt": ago(1), "reviewCommit": {"oid": "sha-2003"}},
             latestOpinionatedReviews={"nodes": [{"author": me, "reviewState": "APPROVED", "submittedAt": ago(1)}]},
@@ -316,6 +320,7 @@ def seed(config, now: datetime | None = None, *, head: str = "sha-101") -> None:
     github.add_pr(
         pr_node(
             "D4", CORE, 103, title="docs: explain how to run the importer", author={"login": "me"}, viewerDidAuthor=True,
+            **sized(("docs/importer.rst", 45, 1)),
             createdAt=ago(3), updatedAt=ago(1), reviewDecision="APPROVED",
             latestOpinionatedReviews={"nodes": [{"author": {"__typename": "User", "login": "dana"}, "reviewState": "APPROVED",
                                                  "submittedAt": ago(1)}]},
@@ -325,12 +330,14 @@ def seed(config, now: datetime | None = None, *, head: str = "sha-101") -> None:
     )
     github.add_pr(
         pr_node("D5", PLATFORM, 2002, title="feat: let staff export grades as CSV", author={"login": "erin"},
+                **sized(("lms/djangoapps/grades/export.py", 240, 70), ("lms/djangoapps/grades/tests/test_export.py", 183, 20)),
                 createdAt=ago(70), updatedAt=ago(45), reviewRequests={"nodes": [{"requestedReviewer": me}]}),
         "review-requested:@me",
     )
     github.add_pr(
         pr_node("D6", CORE, 104, title="chore: upgrade the test requirements", author={"login": "me"}, viewerDidAuthor=True,
-                isDraft=True, createdAt=ago(2), updatedAt=ago(hours=8)),
+                isDraft=True, **sized(("requirements/test.txt", 60, 58), ("requirements/test.in", 4, 3)),
+                createdAt=ago(2), updatedAt=ago(hours=8)),
         "author:@me",
     )
     github.add_pr(

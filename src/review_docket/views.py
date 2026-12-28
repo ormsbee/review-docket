@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from urllib.parse import quote
 
-from . import ai, db, finished, grouping
+from . import ai, db, effort, finished, grouping
 from .config import EFFORTS, Config, Environment, Profile
 from .finished import Finish
 from .sessions import Session, SessionView, describe, for_tab, foremost, total_cost
@@ -196,6 +196,10 @@ class PrView:
     finished: str = ""
     leaves: tuple[str, str] = ("", "")
     ended_words: str = ""
+    # Whether it is quick to review, or large, and None between the two, or for one of your own: it is there to help
+    # you choose what to review next (see effort.py).
+    size: effort.Size | None = None
+    can_guide: bool = False               # a guide to it can be made, which its row offers if it is large
 
     @property
     def lane(self) -> str:
@@ -402,6 +406,7 @@ def _load_views(
     verdicts = ai.load_verdicts(conn) if config.ai.enabled else {}
     epics = grouping.epics_by_pr(conn)
     groups = grouping.related_groups(conn)
+    files = effort.files_by_pr(conn)
     places: dict[str, StackPlace] = {}
     for index, group in enumerate(groups):
         for position, pr_id in enumerate(group.members, start=1):
@@ -485,6 +490,11 @@ def _load_views(
             finished=finish.ended if finish is not None else "",
             leaves=_leaving(finish, now) if finish is not None else ("", ""),
             ended_words=_ended_words(viewer, finish, now) if finish is not None else "",
+            size=(
+                effort.size_of(row["additions"], row["deletions"], row["changed_files"], files.get(pr_id, ()))
+                if finish is None and not row["viewer_is_author"] else None
+            ),
+            can_guide=finish is None and not row["is_sensitive"],
         )
     return views, groups
 

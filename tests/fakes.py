@@ -51,6 +51,7 @@ def pr_node(pr_id: str, repo: str, number: int, **overrides) -> dict:
         "additions": 10,
         "deletions": 2,
         "changedFiles": 3,
+        "files": {"nodes": []},
         "reviewDecision": "REVIEW_REQUIRED",
         "mergeable": "MERGEABLE",
         "viewerDidAuthor": False,
@@ -77,6 +78,15 @@ def pr_node(pr_id: str, repo: str, number: int, **overrides) -> dict:
         node["repository"]["isPrivate"] = private
     node.update(overrides)
     return node
+
+
+def sized(*files: tuple[str, int, int]) -> dict:
+    """What a pull request that changes these files has of its size, for pr_node: each its path, and the lines added to
+    and removed from it."""
+    return {
+        "additions": sum(added for _, added, _ in files), "deletions": sum(removed for _, _, removed in files), "changedFiles": len(files),
+        "files": {"nodes": [{"path": path, "additions": added, "deletions": removed} for path, added, removed in files]},
+    }
 
 
 def comment_node(comment_id: str, author: str, body: str, at: str = "2026-12-10T09:00:00Z", *, bot: bool = False,

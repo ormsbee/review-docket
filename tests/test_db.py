@@ -66,6 +66,25 @@ def test_a_cache_from_before_recently_finished_has_nothing_in_it(tmp_path):
     assert (row["finished_on_list_at"], row["detail_updated_at"]) == (None, "2026-12-01T00:00:00Z")
 
 
+def test_a_cache_from_before_it_kept_files_fetches_each_open_pull_request_again(tmp_path):
+    path = tmp_path / "cache.db"
+    conn = db.connect(path)
+    for number, state in ((1, "OPEN"), (2, "MERGED")):
+        conn.execute(
+            "INSERT INTO pull_requests (id, repo, number, state, detail_updated_at) VALUES (?, 'o/r', ?, ?, '2026-12-01T00:00:00Z')",
+            (f"PR{number}", number, state),
+        )
+    conn.execute("DROP TABLE pr_files")
+    conn.execute("PRAGMA user_version = 8")
+    conn.commit()
+    conn.close()
+
+    upgraded = db.connect(path)
+    assert upgraded.execute("SELECT COUNT(*) FROM pr_files").fetchone()[0] == 0
+    # Only an open one's row says how large it is.
+    assert [row[0] for row in upgraded.execute("SELECT detail_updated_at FROM pull_requests ORDER BY id")] == [None, "2026-12-01T00:00:00Z"]
+
+
 def test_a_cache_from_a_newer_version_is_refused(tmp_path):
     path = tmp_path / "cache.db"
     conn = db.connect(path)

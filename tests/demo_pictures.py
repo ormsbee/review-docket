@@ -40,7 +40,7 @@ BESIDE = (1600, 960)                           # and with a pull request beside 
 SETTLE = 2500                                  # milliseconds for a page to finish drawing
 # The quick reference's small pictures: each file's name, and what draws it. A lane's marker and a picture are the
 # macros of those names in templates/_parts.html; "finished" is the mark a merged or closed row has for a marker, and
-# "checks" the mark before a row's times, in its colour.
+# "checks" the mark after a row's number, in its colour, as "size" is the one after that.
 LEGEND = {
     "your-turn": ("court", "your_turn"), "ready-to-merge": ("court", "ready"), "their-turn": ("court", "their_turn"),
     "blocked": ("court", "blocked"), "not-started": ("court", "not_started"), "stalled": ("court", "stalled"),
@@ -51,7 +51,7 @@ LEGEND = {
     "names-masked": ("icon", "eye-off"), "expand-all": ("icon", "expand-all"), "collapse-all": ("icon", "collapse-all"),
     "explanations-shown": ("icon", "explained"), "explanations-hidden": ("icon", "terse"),
     "checks-pass": ("checks", "pass"), "checks-fail": ("checks", "fail"), "checks-running": ("checks", "running"),
-    "checks-disabled": ("checks", "disabled"),
+    "checks-disabled": ("checks", "disabled"), "size-quick": ("size", "quick"), "size-large": ("size", "large"),
 }
 CELL = (30, 26)                                # the room each of them is given, in the page's pixels
 PICTURES = ("list.png", "row.png", "window.png", "guide.png", *(f"legend/{name}.png" for name in LEGEND))
@@ -231,6 +231,7 @@ def legend_page() -> str:
         "court": parts.court,
         "icon": parts.icon,
         "finished": lambda how: f'<span class="finished-mark is-{how}">{parts.icon("pr-" + how)}</span>',
+        "size": lambda what: f'<span class="size">{parts.icon("size-" + what)}</span>',
         "checks": lambda what: f'<span class="ci ci-{what}">{parts.icon("check" if what == "pass" else "checks-" + what)}</span>',
     }
     cells = "".join(f'<span class="cell" id="{name}">{drawn[kind](what)}</span>' for name, (kind, what) in LEGEND.items())

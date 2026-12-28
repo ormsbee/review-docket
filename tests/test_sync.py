@@ -7,7 +7,7 @@ from review_docket import db, grouping
 from review_docket.config import parse_config
 from review_docket.sync import Syncer
 
-from .fakes import FakeGitHub, issue_node, pr_node, stub_of
+from .fakes import FakeGitHub, issue_node, pr_node, sized, stub_of
 
 CORE = "openedx/openedx-core"
 PLATFORM = "openedx/openedx-platform"
@@ -208,6 +208,27 @@ def test_timeline_threads_and_labels_are_stored(conn):
     assert [row["name"] for row in conn.execute("SELECT name FROM pr_labels")] == ["bug"]
     row = pr_row(conn, "PR1")
     assert (row["viewer_review_state"], row["viewer_review_sha"], row["head_sha"]) == ("CHANGES_REQUESTED", "old", "sha-1")
+
+
+def test_each_files_lines_are_kept_and_follow_the_pull_request(conn):
+    def kept():
+        return [tuple(row) for row in conn.execute("SELECT path, additions, deletions FROM pr_files ORDER BY path")]
+
+    github = FakeGitHub()
+    pr = pr_node("PR1", CORE, 1, **sized(("api.py", 40, 2), ("tests/test_api.py", 90, 0)))
+    github.add_pr(pr, "review-requested:@me")
+    sync(conn, github)
+    assert kept() == [("api.py", 40, 2), ("tests/test_api.py", 90, 0)]
+
+    # A push that drops one file and changes another.
+    pr.update(updatedAt="2026-12-03T00:00:00Z", **sized(("api.py", 45, 2)))
+    sync(conn, github)
+    assert kept() == [("api.py", 45, 2)]
+
+    # GitHub can have no list to give.
+    pr.update(updatedAt="2026-12-04T00:00:00Z", files=None)
+    sync(conn, github)
+    assert kept() == []
 
 
 def test_formal_link_places_a_pull_request_under_its_epic(conn):

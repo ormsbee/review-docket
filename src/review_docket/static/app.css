@@ -498,6 +498,11 @@ a.tag:hover { color: var(--ink); border-color: var(--ink-3); }
 /* None run, by GitHub's design, in a security advisory's private fork: neither a pass nor a failure, so neither
    colour, and the pointer says why. */
 .ci-disabled { cursor: help; }
+/* After it, on a pull request that is quick to review, a bolt, and on a large one, a mountain. They are what you look
+   down the list for when you choose what to review next, so they are as dark as a title, but have no color: neither is
+   a thing gone right or wrong. */
+.size { display: inline-flex; vertical-align: -0.15em; margin-left: 0.35rem; color: var(--ink); cursor: help; }
+.size .icon { width: 14px; height: 14px; stroke-width: 1.5; }
 /* When a row in Recently finished leaves the list, under how long since anyone acted on it; or that your pin keeps it,
    in the pin's own color. The pointer gives the time. */
 .leaves, .kept { font-size: 0.86rem; cursor: help; }
@@ -588,6 +593,9 @@ a.tag:hover { color: var(--ink); border-color: var(--ink-3); }
   position: absolute; top: calc(100% + 0.3rem); left: calc(var(--claude-pad) + 1px);
 }
 .row .claude-cell > .cost { font-size: 0.85rem; }
+/* On a large pull request with no session, the caption is the way to have a guide made. */
+.make-guide { text-decoration: none; }
+.make-guide:hover { color: var(--ink); text-decoration: underline; }
 /* A session's status: its words, after the dot of one at work or in a terminal. The words give it its baseline, so
    that it sits level with the words beside it, as a row's cost; the dot, which has none, is centered on them. Were
    the dot to give it, the status would sit on the dot's foot, and its words a pixel or two low. */

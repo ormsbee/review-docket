@@ -46,6 +46,20 @@ as **3 more**. While anything narrows the list, the line over the lanes says how
 requests it lets through, and offers **Clear filters**. On a row, the repository, the
 author, an epic, a label, and the "draft" tag are links to the same filters.
 
+**A bolt or a mountain after a row's number** says how much there is to read, to help you
+choose what to review next. A bolt is one that is quick to review, and need not wait its
+turn. A mountain is a large one, to put off until you have the time, or to have a
+[guide](review-guides.md) made for: with [Claude reviews](claude.md#claude-reviews) on, a
+row that has no session yet offers **Make a guide** under its Review button, which opens the
+Guide tab. Most rows have neither mark. Your own pull requests never do, and nor do those in
+Recently finished.
+
+Rest the pointer on the mark for the figures. The first is an estimate of the lines there
+are to read: under 50 is quick, and 500 or more is large. It counts a line of a test as half
+a line and a removed line as a quarter, and leaves out what nobody reads, such as lock files,
+pinned requirements, and translations. The lines added and removed after it are GitHub's own
+count.
+
 Labels that say nothing to you, such as those a bot puts on every pull request, can be left
 out with `hidden_labels` under `[status]` in `config.toml`: glob patterns, with case
 ignored, as for `blocked_labels`. Rows don't show them, and they are not among the labels

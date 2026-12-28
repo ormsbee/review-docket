@@ -59,6 +59,7 @@ checks a pull request's commit messages (`.github/workflows/commitlint.yml`).
 | `sync.py`, `queries.py`, `github.py` | Fetch from GitHub into the cache (`db.py`) |
 | `refs.py`, `grouping.py` | Find references in text; work out epics, stacks, and security advisories |
 | `status.py` | The lane rules, and how far a reading may change them |
+| `effort.py` | How much there is to read in a pull request, and which are marked as quick to review or large |
 | `finished.py` | Recently finished: which merged and closed pull requests stay on the list, and until when |
 | `ai.py` | What Claude is shown, how it is asked, and the pass that keeps readings current |
 | `state.py` | Pins, lane changes, pull requests tracked by hand, and finished ones cleared, split between the shared and local stores |

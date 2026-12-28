@@ -569,6 +569,16 @@ class Syncer:
             [(pr_id, label["name"], label["color"]) for label in pr["labels"]["nodes"] if label],
         )
 
+        conn.execute("DELETE FROM pr_files WHERE pr_id = ?", (pr_id,))
+        conn.executemany(
+            "INSERT OR IGNORE INTO pr_files (pr_id, path, additions, deletions) VALUES (?, ?, ?, ?)",
+            [
+                (pr_id, file["path"], file["additions"], file["deletions"])
+                for file in (pr.get("files") or {}).get("nodes") or ()
+                if file
+            ],
+        )
+
         conn.execute("DELETE FROM pr_review_requests WHERE pr_id = ?", (pr_id,))
         for request in pr["reviewRequests"]["nodes"]:
             reviewer = _reviewer(request and request.get("requestedReviewer"))

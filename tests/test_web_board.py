@@ -19,7 +19,7 @@ from review_docket.sync import Syncer, SyncStats
 from review_docket.views import Filters, build_board, title_type
 from review_docket.web import SyncManager, create_app
 
-from .fakes import FakeGitHub, pr_node
+from .fakes import FakeGitHub, pr_node, sized
 from .test_ai import FakeAnalyst, a_cache, comment, review
 
 # The snooze button says what it is and whether it is on in words that are not shown: the button is a picture.
@@ -1220,8 +1220,8 @@ def test_a_sessions_status_takes_its_baseline_from_its_words_not_its_dot():
 def test_checks_that_pass_are_a_green_check_right_after_the_pull_requests_number(tmp_path):
     client, _, _ = a_board(tmp_path)
     row = row_of(client.get("/").text, "PR1")
-    ref = row.split('<span class="ref">', 1)[1].split("</span></span>", 1)[0]
-    # The mark ends the reference, with the words for the pointer and a screen reader only.
+    ref = row.split('<span class="ref">', 1)[1].split("</span>", 1)[0]
+    # The mark follows the number, with the words for the pointer and a screen reader only.
     assert ref.endswith('>openedx/openedx-core</a>#1<span class="ci ci-pass" role="img" aria-label="Checks pass" '
                         'title="Checks pass"><svg class="icon icon-check" viewBox="0 0 16 16" width="16" height="16" '
                         'fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" '
@@ -1233,6 +1233,57 @@ def test_checks_that_pass_are_a_green_check_right_after_the_pull_requests_number
     css = (Path(__file__).parent.parent / "src" / "review_docket" / "static" / "app.css").read_text()
     assert ".ci { display: inline-flex; vertical-align: -0.15em; margin-left: 0.3rem;" in css
     assert ".ci-pass { color: var(--green); }" in css and ".ci-fail { color: var(--red); }" in css
+
+
+def some_sizes(tmp_path, **settings):
+    """A quick review, one that is neither, a large one, a large sensitive one, and a large one of your own."""
+    config = parse_config({"ai": {"enabled": False}, **settings}, base_dir=tmp_path)
+    github = FakeGitHub()
+    large = sized(("grades/signals.py", 700, 300), ("grades/tests/test_signals.py", 665, 181))
+    for number, title, size in (
+        (1, "Quick fix", sized(("api.py", 18, 6))), (2, "Middling change", sized(("api.py", 212, 38))), (3, "Large refactor", large),
+    ):
+        github.add_pr(pr_node(f"PR{number}", CORE, number, title=title, reviewRequests=ASKED, **size), "review-requested:@me")
+    github.add_pr(pr_node("PR4", ADVISORY, 4, title="Large secret", private=True, reviewRequests=ASKED, **large), "review-requested:@me")
+    github.add_pr(pr_node("PR5", CORE, 5, title="Mine", viewerDidAuthor=True, author=ME, **large), "author:@me")
+    conn = db.connect(config.cache_db_path)
+    Syncer(config, conn, github).run()
+    app = create_app(config, background_sync=False, watch_sessions=False, allowed_hosts=("testserver",), clock=lambda: NOW)
+    return TestClient(app), conn
+
+
+def test_a_row_marks_a_quick_review_with_a_bolt_and_a_large_one_with_a_mountain(tmp_path):
+    client, conn = some_sizes(tmp_path)
+    html = client.get("/").text
+    quick, middle, large, mine = (row_of(html, f"PR{number}") for number in (1, 2, 3, 5))
+    # Right after what the checks say, with the words for the pointer: a rough figure first, then GitHub's own.
+    assert ('</span><span class="size" role="img" aria-label="Quick: about 20 lines to read" '
+            'title="Quick: about 20 lines to read. +18 −6 in 1 file."><svg class="icon icon-size-quick"') in quick
+    assert 'title="Large: about 1,100 lines to read. +1,365 −481 in 2 files."><svg class="icon icon-size-large"' in large
+    # Nothing is said of one between the two, or of your own, which you have no need to choose among.
+    assert 'class="size"' not in middle and 'class="size"' not in mine
+    # The mark goes once there is nothing to review.
+    conn.execute("UPDATE pull_requests SET state = 'MERGED', merged_at = ?, finished_on_list_at = ? WHERE id = 'PR3'", ("2026-12-11T11:00:00Z",) * 2)
+    conn.commit()
+    ended = row_of(client.get("/").text, "PR3")
+    assert "finished-mark is-merged" in ended and 'class="size"' not in ended
+
+
+def test_a_large_pull_request_offers_a_guide_under_its_review_button(tmp_path):
+    client, _ = some_sizes(tmp_path, sessions={"notes_dir": "notes"})
+    html = client.get("/").text
+    cell = row_of(html, "PR3").split('<div class="claude-cell">', 1)[1].split('<div class="acts">', 1)[0]
+    # A link to the Guide tab, where you choose how, and not a button that starts one.
+    assert cell.index("Review</summary>") < cell.index('<a class="claude-caption make-guide" href="/pr/PR3/guide"')
+    assert " data-guide " in cell.split("make-guide", 1)[1] and ">Make a guide</a>" in cell
+    # Only on a large one whose guide can be made: none is of a sensitive pull request, though its size shows.
+    assert [f"PR{number}" for number in range(1, 6) if "make-guide" in row_of(html, f"PR{number}")] == ["PR3"]
+    assert 'aria-label="Large: about 1,100 lines to read"' in row_of(html, "PR4") and "Large secret" not in html
+
+
+def test_no_guide_is_offered_where_claude_is_off(tmp_path):
+    client, _ = some_sizes(tmp_path)
+    assert "make-guide" not in client.get("/").text
 
 
 def test_a_pull_request_in_an_advisorys_private_fork_says_its_checks_are_disabled(tmp_path):

@@ -11,7 +11,9 @@ list to open it. In a browser, `u` opens the guide in a window of its own.
 
 ## Making one
 
-A guide is made only when you ask. Choose a model and an effort, and press **Make a guide**.
+A guide is made only when you ask. Open the Guide tab: on a
+[large pull request](using.md#the-list) that has no session yet, **Make a guide** under the
+row's Review button does that too, and starts nothing. Choose a model and an effort, and press **Make a guide**.
 The two start at what `[guide]` in `config.toml` says: Opus at xhigh effort, unless you
 change it. Guides need `notes_dir` set under `[sessions]`, as reviews do.
 
