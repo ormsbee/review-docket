@@ -545,7 +545,8 @@ def accent_sheet(highlights: dict[str, str]) -> QWebEngineScript:
     """The script that gives one of this app's pages a Mac's accent colour (see accent_highlights) for its highlight.
 
     It adds a style sheet of its own as the page begins, before anything is drawn, laid over the page's
-    own: the same colours, `--iris` and `--iris-wash`, for light and for dark.
+    own: the same colours, `--iris` and `--iris-wash`, for light and for dark. What marks Your turn is a colour of its
+    own there, `--your-turn`, which this leaves alone: a lane is the same colour on every machine.
     """
     light, dark, accent = highlights["light"], highlights["dark"], highlights["accent"]
     css = (
@@ -2418,8 +2419,8 @@ class DocketWindow(QMainWindow):
                 self.setWindowFlag(Qt.WindowType.ExpandedClientAreaHint, True)
             self.setWindowFlag(Qt.WindowType.NoTitleBarBackgroundHint, True)
         # On a Mac, its accent colour is the highlight: of this app's pages, the Claude tab's mark, the tab in front,
-        # and the box being typed in (see accent_highlights). Elsewhere the pages keep their indigo, and the window
-        # the desktop's highlight. It is read as the window opens.
+        # and the box being typed in (see accent_highlights), but not of Your turn, which is indigo everywhere. Elsewhere
+        # the pages keep their indigo, and the window the desktop's highlight. It is read as the window opens.
         self._accents = accent_highlights(QApplication.palette().color(QPalette.ColorRole.Accent)) if MAC else None
         self._mark_colours = {**MARK_COLORS, "for_you": self._accents} if self._accents else MARK_COLORS
         self._highlight = self._accents["accent"] if self._accents else "palette(highlight)"

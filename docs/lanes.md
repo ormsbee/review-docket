@@ -32,7 +32,7 @@ is remembered in the browser.
 
 Each row explains why it is in its lane, in the sentence under its title, and each lane has
 a line under its name. These show to begin with. While they do, the first button beside
-**Group by**, a line with two shorter lines under it, is pressed, in the color of Your turn.
+**Group by**, a line with two shorter lines under it, is pressed, in the highlight color.
 
 Once you trust the lanes, you may want them out of the way, except when you check why each
 pull request is where it is. Choose the button, or press `w`, to hide them and fit more on

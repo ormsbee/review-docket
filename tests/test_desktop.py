@@ -3900,6 +3900,47 @@ def test_the_accents_style_sheet_is_laid_over_a_page_before_anything_is_drawn(qt
 
 
 @needs_qt
+def test_your_turn_keeps_its_indigo_under_a_macs_accent(qt, served):
+    """Its marker turned blue on a Mac with the accent it comes with, and was still indigo everywhere else."""
+    from pathlib import Path
+
+    from PySide6.QtCore import QUrl
+    from PySide6.QtWebEngineCore import QWebEnginePage
+    from PySide6.QtWebEngineWidgets import QWebEngineView
+
+    from review_docket import desktop
+
+    css = (Path(desktop.__file__).parent / "static" / "app.css").read_text()
+    view = QWebEngineView()
+    page = QWebEnginePage(view)
+    page.scripts().insert(desktop.accent_sheet({"accent": "#007aff", "light": "#0066d6", "dark": "#2e92ff"}))
+    view.setPage(page)
+    loaded = []
+    view.loadFinished.connect(loaded.append)
+    view.load(QUrl(served(
+        f"""<!doctype html><style>{css}</style><span class="court court-your_turn"></span>
+        <section class="lane-your_turn"><div class="lane-head"><h2>Your turn <span class="count">3</span></h2></div></section>
+        <span class="kept">pinned</span>""".encode()
+    )))
+    try:
+        assert wait_for(lambda: loaded)
+        drawn = json.loads(run_script(view, """(() => {
+          const style = (what, part) => getComputedStyle(document.querySelector(what), part);
+          return JSON.stringify({
+            marker: style(".court", "::before").backgroundColor, edge: style(".court", "::before").borderLeftColor,
+            name: style("h2").color, count: style(".count").color, rule: style(".lane-head").borderBottomColor,
+            highlight: style(".kept").color,
+          });
+        })()"""))
+        highlight = drawn.pop("highlight")
+        assert highlight in ("rgb(0, 102, 214)", "rgb(46, 146, 255)")                     # the accent, light or dark
+        indigo = "rgb(67, 56, 202)" if highlight == "rgb(0, 102, 214)" else "rgb(172, 167, 255)"
+        assert set(drawn.values()) == {indigo}, drawn
+    finally:
+        view.deleteLater()
+
+
+@needs_qt
 def test_elsewhere_the_pages_keep_their_indigo_and_the_window_the_desktops_highlight(qt, tmp_path):
     from review_docket import desktop
 

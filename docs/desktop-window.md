@@ -380,10 +380,11 @@ on Linux; see [Setup](../README.md#setup).)
   between the list and the panels are lines; and a place's tabs are drawn as Safari's,
   sharing the width of their bar, the one in front a lighter pill. They are still tabs to
   drag a panel by.
-- **Your accent color is the highlight**: of your turn, the row you are on, the box you are
-  typing in, and the Claude tab's mark, in place of the indigo it has elsewhere. Where words
-  are written in it, it is made a little darker or lighter, if it has to be, to read
-  plainly. A new accent takes effect when you next open the window.
+- **Your accent color is the highlight**: of the row you are on, the box you are typing in,
+  and the Claude tab's mark, in place of the indigo it has elsewhere. Your turn stays
+  indigo, its marker and its lane's name alike, as it is on every machine. Where words are
+  written in your accent color, it is made a little darker or lighter, if it has to be, to
+  read plainly. A new accent takes effect when you next open the window.
 - **A swipe goes back and forward** in a GitHub panel, if your trackpad is set to swipe
   between pages with three fingers (System Settings, Trackpad, More Gestures). A swipe with
   two fingers only scrolls: the window cannot tell it from scrolling a page sideways.
