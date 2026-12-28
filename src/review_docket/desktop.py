@@ -80,6 +80,7 @@ from PySide6.QtCore import (
     QProcess,
     QRect,
     QRectF,
+    QSettings,
     QSize,
     Qt,
     QTimer,
@@ -93,6 +94,7 @@ from PySide6.QtGui import (
     QColor,
     QCursor,
     QDesktopServices,
+    QFontDatabase,
     QIcon,
     QKeySequence,
     QPainter,
@@ -290,6 +292,8 @@ READABLE = 4.5
 MARK_SHARE = 7 / 16        # how wide the mark is, as a share of a tab's icon: 7 pixels of 16, as the list's dot
 TAB_PADDING = 14           # pixels of padding before a tab's name; after it, what leaves as much room there
 BEHIND = 0.68              # how strong the name of a tab behind another is, against one in front
+# How strong a Mac draws a window's title against its title bar, light and dark: in front, and behind another window.
+TITLE_STRENGTH = {"light": (0.75, 0.32), "dark": (0.6, 0.28)}
 # Safari's tabs, as a Mac's are drawn here (see DocketWindow._safari_tabs): this tall, this far apart, this round.
 SAFARI_TAB_HEIGHT = 22
 SAFARI_TAB_GAP = 2
@@ -520,6 +524,13 @@ def _contrast(one: QColor, other: QColor) -> float:
     """How plainly one colour reads against another, as WCAG measures it: from 1 to 21, and 4.5 for words to read."""
     lighter, darker = sorted((_luminance(one), _luminance(other)), reverse=True)
     return (lighter + 0.05) / (darker + 0.05)
+
+
+def title_bar_double_click() -> str:
+    """What a double click on a window's title bar does on this Mac, as System Settings, Desktop & Dock keeps it: "Minimize",
+    "None", or anything else, or nothing yet chosen, for zooming the window."""
+    kept = QSettings(str(Path.home() / "Library/Preferences/.GlobalPreferences.plist"), QSettings.Format.NativeFormat)
+    return str(kept.value("AppleActionOnDoubleClick") or "")
 
 
 def accent_highlights(accent: QColor) -> dict[str, str]:
@@ -2411,8 +2422,11 @@ class DocketWindow(QMainWindow):
         self.setWindowTitle(APP_NAME)
         # On a Mac the title bar has no colour of its own: the window's shows through it, and this window paints that
         # strip the colour of the list's top bar, so the two read as one band, as a Mac app's title bar and toolbar do.
-        # Everything else stays below it, clear of the buttons at its left, and the title bar still moves the window.
+        # Everything else stays below it, clear of the buttons at its left. The Mac leaves a click on such a title bar to
+        # the window, which has to move and zoom itself: see mousePressEvent.
         self._title_band: QColor | None = None
+        self._title_ink = QApplication.palette().color(QPalette.ColorRole.WindowText)
+        self._draws_title = False          # set once the Mac's own title is hidden: see showEvent
         if MAC:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore", DeprecationWarning)          # PySide warns of an older name for the same flag
@@ -4034,6 +4048,8 @@ class DocketWindow(QMainWindow):
         super().changeEvent(event)
         if event.type() == QEvent.Type.PaletteChange and hasattr(self, "_retint"):     # not while it is being made
             self._retint.start()
+        elif event.type() == QEvent.Type.ActivationChange and self._draws_title:
+            self.update(0, 0, self.width(), self._title_bar_height())           # its title, fainter behind another app's
 
     def _tint_all(self) -> None:
         """Have the window and its pages follow the desktop from light to dark, or back.
@@ -4092,18 +4108,69 @@ class DocketWindow(QMainWindow):
         quiet.setAlphaF(0.7)
         self._draw_watching(quiet)
         if MAC and bar:
-            self._title_band = bar["background"]
-            handle = self.windowHandle()
-            self.update(0, 0, self.width(), handle.safeAreaMargins().top() if handle else 0)      # the band alone
+            self._title_band, self._title_ink = bar["background"], QColor(words)
+            self.update(0, 0, self.width(), self._title_bar_height())      # the band alone
 
     def paintEvent(self, event) -> None:  # noqa: N802 (Qt's naming)
         """On a Mac, the band behind the title bar: see __init__."""
         super().paintEvent(event)
-        top = self.windowHandle().safeAreaMargins().top() if self._title_band is not None and self.windowHandle() else 0
-        if top > 0:
-            painter = QPainter(self)
-            painter.fillRect(QRect(0, 0, self.width(), top), self._title_band)
-            painter.end()
+        top = self._title_bar_height()
+        if top <= 0 or (self._title_band is None and not self._draws_title):
+            return
+        band, painter = QRect(0, 0, self.width(), top), QPainter(self)
+        if self._title_band is not None:
+            painter.fillRect(band, self._title_band)
+        if self._draws_title:
+            painter.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.TitleFont))
+            painter.setPen(self._title_ink)
+            painter.setOpacity(TITLE_STRENGTH["dark" if _is_dark() else "light"][0 if self.isActiveWindow() else 1])
+            painter.drawText(band.translated(0, -1), Qt.AlignmentFlag.AlignCenter, self.windowTitle())
+        painter.end()
+
+    def showEvent(self, event) -> None:  # noqa: N802 (Qt's naming)
+        """On a Mac, take the place of the title bar's own title, which would keep clicks on it from this window: they
+        would neither move it nor zoom it. See mousePressEvent. The band has the same words, drawn by paintEvent."""
+        super().showEvent(event)
+        self._draws_title = hide_title(self)
+
+    def _title_bar_height(self) -> int:
+        """How much of the top of this window is under a Mac's title bar: none elsewhere, or before the window is shown."""
+        handle = self.windowHandle()
+        return handle.safeAreaMargins().top() if MAC and handle else 0
+
+    def _on_title_bar(self, event) -> bool:
+        left = event.button() == Qt.MouseButton.LeftButton
+        return left and not self.isFullScreen() and event.position().y() < self._title_bar_height()
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802 (Qt's naming)
+        """On a Mac, have a press on the title bar move the window.
+
+        A title bar with no background, over a page that goes up under it (see __init__), gets no clicks of its own:
+        they come here, and unless this window acts on them it can be neither dragged nor zoomed by its title bar.
+        """
+        if self._on_title_bar(event) and self.windowHandle().startSystemMove():
+            event.accept()
+        else:
+            super().mousePressEvent(event)
+
+    def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802 (Qt's naming)
+        """On a Mac, have a double click on the title bar do what System Settings says it does: see mousePressEvent."""
+        if not self._on_title_bar(event):
+            super().mouseDoubleClickEvent(event)
+            return
+        event.accept()
+        does = title_bar_double_click()
+        if does == "Minimize":
+            self.showMinimized()
+        elif does != "None":
+            self._zoom_window()
+
+    def _zoom_window(self) -> None:
+        """A Mac's Zoom: fill the screen, or go back to the size before."""
+        if self.isMaximized():
+            self.showNormal()
+        else:
+            self.showMaximized()
 
     def _draw_watching(self, colour: QColor) -> None:
         """The binoculars for a pull request you only watch: 16 pixels beside words of 14, as on the list's row,
@@ -5108,7 +5175,7 @@ class DocketWindow(QMainWindow):
 
         window = bar.addMenu("Window")
         window.addAction(self._command("Minimize", self.showMinimized, "minimize"))
-        window.addAction(self._command("Zoom", lambda: self.showNormal() if self.isMaximized() else self.showMaximized()))
+        window.addAction(self._command("Zoom", self._zoom_window))
 
         help_menu = bar.addMenu("Help")
         help_menu.addAction(self._command(f"{APP_NAME} Help", lambda: QDesktopServices.openUrl(QUrl(HELP))))
@@ -5428,6 +5495,29 @@ def name_this_app() -> None:
         send_one(send(cls(b"NSProcessInfo"), selector(b"processInfo")), selector(b"setProcessName:"), name)
     except (OSError, AttributeError, TypeError, ValueError):
         pass
+
+
+def hide_title(window: QWidget) -> bool:
+    """Hide the title in a window's title bar on a Mac, and say whether it is hidden. The window still has it, for the
+    Window menu and Mission Control. Qt has no way to ask for this, so it is asked of the Mac's own window."""
+    if not MAC or QApplication.platformName() != "cocoa":
+        return False
+    try:
+        import ctypes
+        import ctypes.util
+
+        objc = ctypes.cdll.LoadLibrary(ctypes.util.find_library("objc"))
+        objc.sel_registerName.restype = ctypes.c_void_p
+        objc.sel_registerName.argtypes = [ctypes.c_char_p]
+        ask = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(("objc_msgSend", objc))
+        tell = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_long)(("objc_msgSend", objc))
+        own = ask(int(window.winId()), objc.sel_registerName(b"window"))
+        if not own:
+            return False
+        tell(own, objc.sel_registerName(b"setTitleVisibility:"), 1)          # NSWindowTitleHidden
+    except (OSError, AttributeError, TypeError, ValueError):
+        return False
+    return True
 
 
 def _hairline() -> QColor:

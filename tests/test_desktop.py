@@ -3986,6 +3986,86 @@ def test_on_a_mac_the_title_bar_has_the_list_bars_colour_and_the_dividers_are_li
 
 
 @needs_qt
+def test_on_a_mac_the_title_bar_moves_the_window_and_a_double_click_on_it_zooms(qt, tmp_path, monkeypatch):
+    """A Mac hands clicks on a title bar with no background to the window: it could not be dragged, nor zoomed."""
+    from PySide6.QtCore import QEvent, QMargins, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+
+    from review_docket import desktop
+
+    said = []
+    handle = types.SimpleNamespace(safeAreaMargins=lambda: QMargins(0, 28, 0, 0), startSystemMove=lambda: said.append("move") or True)
+    left, right = Qt.MouseButton.LeftButton, Qt.MouseButton.RightButton
+
+    def at(window, down, kind=QEvent.Type.MouseButtonPress, button=left) -> list:
+        said.clear()
+        where = QPointF(300, down)
+        qt.sendEvent(window, QMouseEvent(kind, where, window.mapToGlobal(where), button, button, Qt.KeyboardModifier.NoModifier))
+        return list(said)
+
+    def handled(window) -> None:
+        monkeypatch.setattr(window, "windowHandle", lambda: handle, raising=False)
+        monkeypatch.setattr(window, "showMaximized", lambda: said.append("zoom"), raising=False)
+        monkeypatch.setattr(window, "showMinimized", lambda: said.append("minimize"), raising=False)
+
+    linux = a_window(tmp_path / "linux")
+    try:
+        handled(linux)
+        assert at(linux, 10) == at(linux, 10, QEvent.Type.MouseButtonDblClick) == []
+    finally:
+        monkeypatch.undo()
+        linux.close()
+        linux.release()
+
+    monkeypatch.setattr(desktop, "MAC", True)
+    window = a_window(tmp_path / "mac")
+    try:
+        handled(window)
+        assert at(window, 0) == at(window, 27) == ["move"]
+        assert at(window, 28) == at(window, 200) == at(window, 10, button=right) == []          # below it, or another button
+        for chosen, does in (("", "zoom"), ("Maximize", "zoom"), ("Fill", "zoom"), ("Minimize", "minimize"), ("None", None)):
+            monkeypatch.setattr(desktop, "title_bar_double_click", lambda chosen=chosen: chosen)
+            assert at(window, 10, QEvent.Type.MouseButtonDblClick) == ([does] if does else [])
+        assert at(window, 28, QEvent.Type.MouseButtonDblClick) == []
+    finally:
+        monkeypatch.undo()
+        window.close()
+        window.release()
+
+
+@needs_qt
+def test_a_macs_title_bar_has_its_title_drawn_by_the_window_only_where_the_macs_own_is_hidden(qt, tmp_path, monkeypatch):
+    """The Mac's own title keeps clicks on it from the window, which could not be dragged by it."""
+    from PySide6.QtCore import QPoint
+    from PySide6.QtGui import QColor, QImage, QRegion
+    from PySide6.QtWidgets import QWidget
+
+    from review_docket import desktop
+
+    monkeypatch.setattr(desktop, "MAC", True)
+    window = a_window(tmp_path)
+    try:
+        window.show()
+        assert not window._draws_title                     # drawn to nothing here, so there is no title bar to hide it in
+        monkeypatch.setattr(window, "_title_bar_height", lambda: 28, raising=False)
+        window._title_band, window._title_ink = QColor("#1a1f26"), QColor("#e7ecf2")
+
+        def words() -> bool:
+            band = QImage(window.width(), 28, QImage.Format.Format_RGB32)
+            window.render(band, QPoint(), QRegion(0, 0, window.width(), 28), QWidget.RenderFlag(0))      # it alone, not what is in it
+            middle = range(band.width() // 2 - 60, band.width() // 2 + 60)
+            return any(band.pixelColor(x, y).lightness() > 80 for x in middle for y in range(4, 24))
+
+        assert not words()
+        window._draws_title = True
+        assert words()
+    finally:
+        monkeypatch.undo()
+        window.close()
+        window.release()
+
+
+@needs_qt
 def test_on_a_mac_the_tabs_of_a_place_are_drawn_as_safaris(qt, tmp_path, monkeypatch):
     """They share their bar's width, the one in front a pill, with a line between the others: none beside the one in front."""
     from review_docket import desktop
