@@ -1,5 +1,7 @@
 """Source files for a page: what some lines are inside of, and how their code is colored."""
 
+from pathlib import Path
+
 import pytest
 
 from review_docket import source
@@ -143,14 +145,46 @@ def colors(path, text):
 
 
 def test_code_has_githubs_colors():
-    first, second, third, fourth = colors("a.py", 'from a import Thing  # why\nMOST = 5\ndef go(x):\n    return Thing(self.size, self.find("k"), None)')
+    first, second, third, fourth = colors("a.py", 'from a.b import Thing  # why\nMOST = 5\ndef go(x):\n    return Thing(self.size, self.find("k"), None)')
     assert first == {"from": "k", "import": "k", "Thing": "t", "# why": "c"}
-    assert second == {"MOST": "n", "5": "n"} and third == {"def": "k", "go": "f"}
-    assert fourth == {"return": "k", "Thing": "t", "size": "n", "find": "f", '"k"': "s", "None": "n"}
+    assert second == {"MOST": "n", "=": "n", "5": "n"} and third == {"def": "k", "go": "f"}
+    assert fourth == {"return": "k", "Thing": "f", "size": "n", "find": "n", '"k"': "s", "None": "n"}
+
+
+@pytest.mark.parametrize("path, text, expected", [
+    # A type that is one name has no color, and the names in a longer one do.
+    ("a.py", "def go(a: Thing, b: str) -> Thing:", {"def": "k", "go": "f", "->": "n"}),
+    ("a.py", "def go(a: Thing | None) -> list[Thing]:", {"def": "k", "go": "f", "Thing": "t", "|": "n", "None": "n", "->": "n"}),
+    ("a.py", "x = {a: Thing}", {"=": "n", "Thing": "t"}),
+    ("a.py", "@once(size=5)", {"@once(size": "f", "=5": "n", ")": "f"}),
+    ("a.py", "x = y is not None and len(z)", {"=": "n", "is": "n", "not": "n", "None": "n", "and": "n", "len": "f"}),
+    ("a.py", "f'{x} is' '%s'", {"f'": "s", " is'": "s", "'%s'": "s"}),
+    ("a.tsx", "const go = (x: string) => this.find(x);", {"const": "k", "go": "f", "=": "n", "=>": "n", "find": "f"}),
+    ("a.tsx", "const x = { size: 5, go: () => 1, ...rest };", {"const": "k", "=": "n", "size": "n", "5": "n", "go": "f", "=>": "n", "1": "n"}),
+    ("a.tsx", "interface Thing { go: () => void; size?: string; }", {"interface": "k", "go": "n", "=>": "n", "void": "k", "size": "n"}),
+    ("a.tsx", "useState<Thing>(a.b)", {"useState": "f", "<": "n", ">": "n", "b": "n"}),
+    ("a.tsx", 'x = <Form size="5"><div /></Form>', {"=": "n", "<": "n", "Form": "t", "size=": "n", '"5"': "s", "><": "n", ">": "n"}),
+    ("a.scss", ".thing { color: $red; margin: 3px; }", {".thing": "f", "color": "n", "$red": "t", "margin": "n", "3": "n", "px": "k"}),
+    ("a.css", "ul .thing { color: #fff; }", {"ul": "g", "thing": "n", "color": "n", "#fff": "s"}),
+    ("a.yml", "name: a thing", {"name": "g", "a thing": "s"}),
+    ("a.toml", "[tool.x]", {"tool": "f", "x": "f"}),
+    ("a.ini", "[tox]\nsize = 5", {"[tox]": "f"}),
+    ("a.md", "# Title\n", {"# Title": "h"}),
+])
+def test_each_language_has_the_colors_it_has_on_github(path, text, expected):
+    found = colors(path, text)[0]
+    assert {said.strip(" "): color for said, color in found.items()} == {said.strip(" "): color for said, color in expected.items()}
+
+
+def test_every_color_is_in_the_stylesheet():
+    style = (Path(source.__file__).parent / "static" / "app.css").read_text()
+    uses = {"name", "type", "operator", "hole", "word", "value", "setting", "style", ""}
+    named = {color for table in (source.COLORS, *source.COLORS_IN.values()) for _, color in table} - uses
+    assert named and all(f".hl-{color} {{" in style for color in named)
 
 
 def test_a_name_after_a_sentence_is_not_something_of_an_objects():
-    assert colors("a.py", "# It ends here.\ncache = 1")[1] == {"1": "n"}
+    assert colors("a.py", "# It ends here.\ncache = 1")[1] == {"=": "n", "1": "n"}
 
 
 def test_a_line_is_colored_by_the_whole_file():

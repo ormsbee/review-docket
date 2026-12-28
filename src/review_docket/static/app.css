@@ -20,13 +20,21 @@
   --red: #b4322a;
   --amber: #8a5a00;
   --purple: #7340c2;
+  /* Code in a guide has the colors of GitHub's own themes, Light default here and Dark default below, with the paper
+     and the washes of changed lines that they were chosen for. */
+  --code-paper: #ffffff;
+  --code-ink: #1f2328;
+  --code-number: #59636e;
+  --code-new: #dafbe1;
+  --code-old: #ffebe9;
   --hl-comment: #59636e;
   --hl-string: #0a3069;
   --hl-keyword: #cf222e;
   --hl-constant: #0550ae;
   --hl-function: #6639ba;
   --hl-class: #953800;
-  --hl-tag: #116329;
+  --hl-tag: #0550ae;
+  --hl-heading: #0550ae;
   --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans", "Helvetica Neue", sans-serif;
   --rail: 15.5rem;
   /* How tall the bar across the top is. What stays put beneath it as the page scrolls starts
@@ -49,6 +57,11 @@
     --red: #f0877e;
     --amber: #e0b458;
     --purple: #c4a2ff;
+    --code-paper: #0d1117;
+    --code-ink: #f0f6fc;
+    --code-number: #9198a1;
+    --code-new: #2ea04326;
+    --code-old: #f851491a;
     --hl-comment: #9198a1;
     --hl-string: #a5d6ff;
     --hl-keyword: #ff7b72;
@@ -56,6 +69,7 @@
     --hl-function: #d2a8ff;
     --hl-class: #ffa657;
     --hl-tag: #7ee787;
+    --hl-heading: #1f6feb;
   }
 }
 
@@ -1341,14 +1355,14 @@ a.history-title:hover { text-decoration: underline; }
 .guide-path { font: 0.93rem/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; overflow-wrap: anywhere; }
 /* As wide as the item, for its color, with its words no wider than the rest of the guide's. */
 .guide-see { padding: 0.55rem max(0.9rem, calc(100% - 0.9rem - 90ch)) 0.55rem 0.9rem; background: var(--surface); border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; }
-.guide-code { overflow-x: auto; container-type: inline-size; font: 0.9rem/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; tab-size: 4; }
+.guide-code { overflow-x: auto; container-type: inline-size; background: var(--code-paper); color: var(--code-ink); font: 0.9rem/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; tab-size: 4; }
 .guide-code table { border-collapse: collapse; min-width: 100%; }
 .guide-code [data-row] td { padding: 0; white-space: pre; }
-.guide-code [data-row] td:nth-child(1) { width: 1%; padding: 0 0.8em 0 1em; color: var(--ink-3); text-align: right; user-select: none; }
-.guide-code [data-row] td:nth-child(2) { width: 1%; padding-right: 0.7em; color: var(--ink-3); user-select: none; }
+.guide-code [data-row] td:nth-child(1) { width: 1%; padding: 0 0.8em 0 1em; color: var(--code-number); text-align: right; user-select: none; }
+.guide-code [data-row] td:nth-child(2) { width: 1%; padding-right: 0.7em; color: var(--code-number); user-select: none; }
 .guide-code [data-row] td:nth-child(3) { padding-right: 1em; }
-.guide-code .is-new { background: color-mix(in srgb, var(--green) 14%, transparent); }
-.guide-code .is-old { background: color-mix(in srgb, var(--red) 14%, transparent); }
+.guide-code .is-new { background: var(--code-new); }
+.guide-code .is-old { background: var(--code-old); }
 /* What the lines are inside of: the lines of the file that begin it, over them and not among them. */
 .guide-within { cursor: pointer; background: var(--surface); }
 .guide-code .guide-within td { padding: 0; white-space: pre; border-bottom: 1px dotted var(--rule); }
@@ -1363,6 +1377,7 @@ a.history-title:hover { text-decoration: underline; }
 .hl-f { color: var(--hl-function); }
 .hl-t { color: var(--hl-class); }
 .hl-g { color: var(--hl-tag); }
+.hl-h { color: var(--hl-heading); font-weight: 700; }
 /* Lines you are choosing to ask about, by their numbers, and those you have asked about. */
 :is([data-can-ask], [data-can-comment]) .guide-item [data-row] td:nth-child(-n+2) { cursor: pointer; touch-action: none; }
 :is([data-can-ask], [data-can-comment]) .guide-item [data-row]:hover td:nth-child(1) { color: var(--ink); }

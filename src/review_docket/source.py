@@ -14,6 +14,7 @@ from __future__ import annotations
 import ast
 import re
 import warnings
+from collections.abc import Iterator
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
@@ -204,17 +205,51 @@ def _under_headings(lines: list[str], *, rst: bool) -> list[Scope]:
 
 # --------------------------------------------------------- the colors of code
 
-# What each kind of thing in code is called in the stylesheet, which has a color for each. The first that a token is a
-# kind of is the one. GitHub goes by the same few, and gives a name its color by how it is used: see _by_use.
+# What each kind of thing in code is called in the stylesheet, which has a color for each: a letter, or "" for none. The
+# first that a token is a kind of is the one. A word in place of a letter is for what has its color by how it is used, as
+# GitHub has it: see _by_use.
 COLORS = (
     (Token.Comment.Preproc, "k"), (Token.Comment.PreprocFile, "s"), (Token.Comment, "c"),
-    (Token.Keyword.Constant, "n"), (Token.Keyword.Type, "t"), (Token.Keyword, "k"), (Token.Operator.Word, "k"),
-    (Token.Literal.String.Interpol, ""), (Token.Literal.String.Affix, "k"), (Token.Literal.String, "s"), (Token.Literal, "n"),
-    (Token.Name.Function, "f"), (Token.Name.Class, "t"), (Token.Name.Exception, "t"), (Token.Name.Decorator, "f"),
-    (Token.Name.Tag, "g"), (Token.Name.Attribute, "n"), (Token.Name.Constant, "n"), (Token.Name.Builtin.Pseudo, ""),
-    (Token.Name.Builtin, "f"), (Token.Name, "?"),
-    (Token.Generic.Heading, "n"), (Token.Generic.Subheading, "n"),
+    (Token.Keyword.Constant, "n"), (Token.Keyword.Type, "t"), (Token.Keyword, "k"), (Token.Operator.Word, "k"), (Token.Operator, "operator"),
+    (Token.Literal.String.Interpol, "hole"), (Token.Literal.String.Affix, "k"), (Token.Literal.String, "s"), (Token.Literal, "n"),
+    (Token.Name.Function, "f"), (Token.Name.Class, "t"), (Token.Name.Decorator, "f"), (Token.Name.Namespace, ""),
+    (Token.Name.Tag, "g"), (Token.Name.Attribute, "n"), (Token.Name.Constant, "n"), (Token.Name.Builtin.Pseudo, ""), (Token.Name, "name"),
+    (Token.Generic.Heading, "h"), (Token.Generic.Subheading, "h"),
 )
+# What GitHub colors another way in some languages, and what Pygments has another name for in them. These go before COLORS.
+# Worked out by comparing whole files of Open edX with the same files on GitHub, in December 2026.
+_SCRIPT = ((Token.Keyword.Type, "type"), (Token.Punctuation, "operator"), (Token.Name.Tag, "name"))
+_MARKUP = ((Token.Operator, ""),)
+COLORS_IN = {
+    "python": ((Token.Operator.Word, "n"), (Token.Literal.String.Affix, "s")),
+    "javascript": _SCRIPT, "jsx": _SCRIPT, "typescript": _SCRIPT, "tsx": _SCRIPT,
+    "html": _MARKUP, "html+mako": _MARKUP, "html+django": _MARKUP,
+    "css": (
+        (Token.Name.Class, "n"), (Token.Name.Decorator, "n"), (Token.Name.Builtin, "f"), (Token.Name.Function, "f"), (Token.Name.Variable, ""),
+        (Token.Name.Tag, "g"), (Token.Name, "n"), (Token.Keyword.Constant, ""), (Token.Keyword.Type, ""), (Token.Keyword, "n"), (Token.Literal.Number.Hex, "s"),
+    ),
+    "scss": (
+        (Token.Name.Tag, "style"), (Token.Name.Class, "style"), (Token.Name.Decorator, "word"), (Token.Name.Variable, "t"), (Token.Name, "n"),
+        (Token.Keyword.Type, "k"), (Token.Literal.String.Interpol, "n"),
+    ),
+    "yaml": ((Token.Literal, "value"), (Token.Name.Constant, "s"), (Token.Name.Variable, "s")),
+    "toml": ((Token.Keyword.Constant, "n"), (Token.Keyword, "word"), (Token.Name, ""), (Token.Operator, "")),
+    "ini": ((Token.Name.Attribute, "setting"), (Token.Keyword, "f"), (Token.Literal.String, ""), (Token.Operator, "")),
+    "bash": ((Token.Name.Builtin, "n"), (Token.Name, ""), (Token.Operator, ""), (Token.Literal.String.Escape, "")),
+    "make": ((Token.Name.Function, "f"), (Token.Name, ""), (Token.Operator, ""), (Token.Literal.String.Escape, "")),
+    "restructuredtext": (
+        (Token.Literal.String.Escape, ""), (Token.Literal.String.Interpol, "s"), (Token.Literal.String, "n"), (Token.Literal.Number, ""),
+        (Token.Name.Variable, "s"), (Token.Name.Tag, "f"), (Token.Name.Attribute, "k"), (Token.Operator.Word, "n"),
+    ),
+    "markdown": ((Token.Literal.String.Backtick, "n"), (Token.Name.Attribute, "s"), (Token.Name.Tag, ""), (Token.Keyword, "t")),
+}
+OPERATOR = re.compile(r"(?!</)[-+*/%=<>!&|^~@]+")
+# What comes after a name in JavaScript that is called, and after one that is a function's. Most functions there are kept in a
+# constant or by a key. A key in an interface says only what kind of function goes there, and its line ends with a semicolon.
+CALLED = re.compile(r"\s*(?:\?\.)?(?:<[^()=;]{1,80}>)?\(")
+_FUNCTION = r"\s*(?:async\s*)?(?:function\b|\w+\s*=>|\([^()]{0,2000}\)\s*(?::[^=;{]{1,200})?=>)"
+IS_FUNCTION = re.compile(rf"\s*(?:={_FUNCTION}|:{_FUNCTION}(?![^\n{{}}(]*;))")
+LIKE_JAVASCRIPT = ("javascript", "jsx", "typescript", "tsx")
 Painted = tuple[tuple[str, str], ...]          # a line of code in pieces, each with the name of its color, "" for none
 
 
@@ -228,7 +263,7 @@ def paint(path: str, text: str) -> tuple[Painted, ...]:
         return plain
     painted: list[list[tuple[str, str]]] = [[]]
     try:
-        for color, piece in _by_use(lexer.get_tokens_unprocessed(text)):
+        for color, piece in _by_use(lexer, text):
             for index, part in enumerate(piece.split("\n")):
                 if index:
                     painted.append([])
@@ -245,33 +280,131 @@ def paint(path: str, text: str) -> tuple[Painted, ...]:
     )
 
 
-def _by_use(tokens):
-    """Tokens with the names of their colors. A plain name has the color of what it is used as: a call, something of an
-    object's, a constant, or a class. Pygments calls nearly every name just that, and GitHub tells them apart."""
-    kept = [(_color(kind), said) for _, kind, said in tokens if said]
-    before = ""                                   # the last thing said that was not space, a comment, or a string
-    for index, (color, said) in enumerate(kept):
-        if color == "?":
-            after = next((each for _, each in kept[index + 1: index + 4] if each.strip()), "").lstrip()
-            if after.startswith("("):
-                color = "t" if _is_class(said) else "f"
-            elif said.isupper() and len(said) > 1:
-                color = "n"
-            elif _is_class(said):
-                color = "t"
-            else:
-                color = "n" if before.endswith(".") else ""
-        if said.strip():
-            before = "" if color in ("c", "s") else said.rstrip()
+@dataclass
+class _Place:
+    """Where a piece of code is: what is around it says how it is used."""
+
+    language: str
+    before: str = ""            # the last thing said that was not space, a comment, or a string
+    earlier: str = ""           # and the one before that
+    after: str = ""             # some of the text that follows, from the first of it that is not space
+    within: str = ""            # the innermost bracket that is open
+
+
+def _by_use(lexer, text: str) -> Iterator[tuple[str, str]]:
+    """The text in pieces, each with its color. Pygments calls nearly every name just that, and GitHub tells them apart: a
+    call, something of an object's, a constant, a class, or a plain name, which has no color."""
+    place = _Place(lexer.aliases[0])
+    held: list[str] = []                          # the brackets that are open
+    decorated: int | None = None                  # in a decorator, how many were open before it
+    for at, color, said in _pieces(lexer, text):
+        end = at + len(said)
+        place.after, place.within = text[end: end + 40].lstrip(), held[-1] if held else ""
+        if color in ("name", "type"):
+            color = _name(said, place, text, end, is_type=color == "type")
+        elif color == "operator":
+            color = "n" if OPERATOR.fullmatch(said) and "/>" not in text[max(0, at - 1): end + 1] else ""
+        elif color == "hole":                     # the brackets around code in a string, or a %s, which is only a string
+            color = "" if said in ("{", "}", "${", "#{") else "s"
+        elif color == "word":
+            color = "f" if re.search(r"\w", said) else ""
+        elif color == "value":
+            color = "n" if re.fullmatch(r"true|false|null|~|[-+]?\d[\d_.]*", said) else "s"
+        elif color == "setting":                  # the lines that go on with a value are given as names too
+            color = "k" if place.after.startswith(("=", ":")) else ""
+        elif color == "style":
+            color = _style(said, place, text, at)
+        elif said in ("this", "super"):
+            color = ""
+        if place.language == "python":            # a decorator is all one color, but for what has one of its own
+            if said.startswith("@") and color == "f":
+                decorated = len(held)
+            elif decorated == len(held) and "\n" in said:
+                decorated = None
+            elif decorated is not None and not color:
+                color = "f"
         yield color, said
+        if said.strip() and color in ("c", "s"):
+            place.before, place.earlier = "", place.before
+        elif said.strip():
+            place.before, place.earlier = said.strip(), place.before
+            for each in said:
+                if each in "([{":
+                    held.append(each)
+                elif each in ")]}" and held:
+                    held.pop()
+
+
+def _pieces(lexer, text: str) -> Iterator[tuple[int, str, str]]:
+    """What the lexer finds in the text: where each piece is, what COLORS says of it, and what it says."""
+    table = COLORS_IN.get(lexer.aliases[0], ()) + COLORS
+    colors: dict = {}
+    for at, kind, said in lexer.get_tokens_unprocessed(text):
+        if kind not in colors:
+            colors[kind] = next((color for each, color in table if kind in each), "")
+        color = colors[kind]
+        if color in ("name", "type"):             # which in TypeScript can be a whole a.b?.c
+            yield from ((at + part.start(), color, part[0]) for part in re.finditer(r"[\w$]+|[^\w$]+", said))
+        elif color == "style" and (size := re.fullmatch(r"([-+]?[\d.]+)([a-z]+|%)", said)):
+            yield from ((at, "n", size[1]), (at + size.start(2), "k", size[2]))
+        elif said:
+            yield at, color, said
+
+
+def _name(said: str, place: _Place, text: str, end: int, *, is_type: bool) -> str:
+    """The color of a name, by what is on either side of it. `end` is where in the text it ends."""
+    if not re.match(r"[\w$]", said):
+        return ""
+    before, after = place.before, place.after
+    of_an_object = before.endswith(".") and not before.endswith("...")
+    if place.language == "python":
+        if of_an_object:
+            return "n"
+        if after.startswith("("):
+            return "f"
+        # GitHub gives a type that is a name and nothing else no color, unlike the names in a longer one.
+        begins = text[max(0, end - len(said) - 9): end - len(said)].rstrip().endswith("->") or (
+            before == ":" and place.earlier.isidentifier() and place.within in ("", "("))
+        if (begins and not after.startswith(("[", ".", "|"))) or (said.isupper() and said[0] == "_"):
+            return ""
+    elif place.language in LIKE_JAVASCRIPT:
+        # Pygments takes whatever comes after a colon in TypeScript for a type.
+        if is_type and said in ("async", "typeof"):
+            return "k"
+        if is_type and re.fullmatch(r"\d+|true|false|null|undefined", said):
+            return "n"
+        if IS_FUNCTION.match(text, end) or CALLED.match(text, end):
+            return "t" if _is_class(said) else "f"
+        if place.within == "{" and before != "?" and after.startswith((":", "?:")):
+            return "n"
+        # What an interface is called, Thing<...>, what is in those brackets unless they are a tag's, and }: Thing or ): Thing.
+        is_type = (is_type or before in ("interface", "type") or after.startswith("<") or (before == ":" and place.earlier[-1:] in (")", "}"))
+                   or bool(re.search(r"\w<$", text[max(0, end - len(said) - 2): end - len(said)])))
+    elif after.startswith("("):
+        return "t" if _is_class(said) else "f"
+    if said.isupper():
+        return "n"
+    if _is_class(said):
+        return "" if is_type else "t"
+    return "n" if of_an_object else ""
+
+
+def _style(said: str, place: _Place, text: str, at: int) -> str:
+    """The color of a word in Sass. What a rule is for comes before its bracket, and what it says does not."""
+    if place.before in ("@", "!"):
+        return "k"
+    if said.startswith("--"):
+        return "t"
+    if re.match(r"\.?\d", said):
+        return "n"
+    if place.before in (".", "%") or said[0] in ".%":
+        return "f"
+    ends = re.compile(r"[;{}]").search(text, at, at + 500)
+    return "g" if ends and ends[0] == "{" else "n"
 
 
 def _is_class(name: str) -> bool:
     return name[:1].isupper() and not name.isupper()
-
-
-def _color(kind) -> str:
-    return next((color for each, color in COLORS if kind in each), "")
 
 
 def _lexer(path: str, text: str):
