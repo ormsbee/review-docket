@@ -18,7 +18,9 @@ other steps in as they were, with their lines' new numbers, and only then lets i
 step has changed, there is nothing for Claude to do, and the app does it alone.
 
 What you have done with a guide, and what you asked about it, is kept by what its parts say, not by where they are. So it
-stays with whatever is as it was (see _carry). A conversation about lines that are gone stays in its step, with the lines.
+stays with whatever is as it was (see _carry). An item you are done with stays done as long as the code it shows is as it was,
+even where Claude says something else of it now (see _in_place_of). A conversation about lines that are gone stays in its step,
+with the lines.
 """
 
 from __future__ import annotations
@@ -765,16 +767,56 @@ def _carry(
         place_mark(place) for about, step in zip(before["outline"]["steps"], before["steps"], strict=True)
         if about["mark"] in marks.read and step for place in step["places"]
     }
-    renamed = {**carried, **talks}
+    renamed, instead = {**carried, **talks}, _in_place_of(since, after, was, carried)
 
     def now(found: Iterable[str]) -> frozenset[str]:
-        return frozenset(renamed.get(mark, mark) for mark in found)
+        found = set(found)
+        return frozenset(renamed.get(mark, mark) for mark in found) | {mark for mark, old in instead.items() if old in found}
 
     return replace(
         marks, done=now(marks.done | whole), read=frozenset(steps[mark] for mark in marks.read if mark in unchanged and mark in steps),
         closed=now(marks.closed | whole), settled=now(marks.settled), opened=now(marks.opened),
         at=steps.get(marks.at, ""),           # the overview, if the step you had open is gone
     ), entries
+
+
+def _in_place_of(since: Since, after: dict, was: dict[int, int], carried: dict[str, str]) -> dict[str, str]:
+    """The items that Claude wrote again about code that is as it was, each with the one it had there before, by their marks.
+
+    Claude seldom says the same of an item twice, and is to say something else where that no longer holds. But what you are
+    done with is the code. An item can show less than the one before did. It is in place of one alone, the closest, so that none
+    is taken as done for sharing lines with another that is.
+    """
+    here = {place_mark(place) for step in after["steps"] if step for place in step["places"]}
+    before = [
+        (n, place, carried.get(mark, mark)) for n, step in enumerate(since.kept["steps"], start=1) if step
+        for place in step["places"] if (mark := place_mark(place))
+    ]
+    known = {mark for _, _, mark in before}
+    gone = [(n, place) for n, place, mark in before if mark not in here]
+    found = {}
+    for n, step in enumerate(after["steps"], start=1):
+        for place in step["places"] if step else ():
+            alike = [(len(old["rows"]), was.get(n) != at, place_mark(old)) for at, old in gone if _is_of(since, place, old)]
+            if alike and place_mark(place) not in known:
+                found[place_mark(place)] = min(alike)[-1]
+    return found
+
+
+def _is_of(since: Since, place: dict, old: dict) -> bool:
+    """Whether an item shows what one of the guide before did, or a part of that, with nothing in it changed since."""
+    side, numbered = place["side"], 1 if place["side"] == "old" else 2
+    if old["side"] != side:
+        return False
+    shows = [(place["path"], side, row[numbered]) for row in place["rows"] if row[numbered] and _says(row[3])]
+    rows = [index for index, row in enumerate(old["rows"]) if row[numbered] and _says(row[3])]
+    now = [since.versions.now((old["path"], side, old["rows"][index][numbered])) for index in rows]
+    if not shows or shows[0] not in now:
+        return False
+    first, last = now.index(shows[0]), now.index(shows[0]) + len(shows) - 1
+    if now[first: last + 1] != shows:
+        return False
+    return since._says_the_same({**old, "rows": old["rows"][rows[first]: rows[last] + 1]}, place["path"], place["rows"])
 
 
 def _entry(since: Since, after: dict, steps: dict[str, str], unchanged: set[str], entry: dict) -> dict:

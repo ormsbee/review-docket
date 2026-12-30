@@ -565,6 +565,70 @@ def test_a_step_you_were_done_with_that_was_written_again_is_news_until_you_look
     assert case.shown()["steps"][1]["fresh"] == ""
 
 
+def reworded(steps):
+    for step in steps.values():
+        for place in step["places"]:
+            place["note"] = f"In other words: {place['note']}"
+
+
+def test_an_item_stays_done_while_its_code_is_as_it_was_whatever_claude_says_of_it_now(case):
+    case.mark(1, done=True)
+    case.mark(2, done=True)
+    case.mark(2, 1, closed=False)                                  # done, and opened again
+    push(case.tree, BIGGER)
+    outline, steps = updated(case.tree)
+    outline["steps"][0] = {**as_written(case.tree)[0]["steps"][0], "was": 1}
+    steps[1] = as_written(case.tree)[1][1]
+    reworded(steps)
+    assert case.update(outline, steps) == {}
+    first, second = case.shown()["steps"]
+    assert first["done"] and (first["fresh"], bool(first["news"])) == ("Updated", True)          # which you still hear of
+    assert [place["done"] for place in second["places"]] == [True, True, False]                   # the last is of new code
+    assert [place["open"] for place in second["places"]] == [False, True, True]
+
+
+def test_an_item_whose_code_changed_is_not_done_any_more(case):
+    case.mark(2, done=True)
+    for index, (was, now) in enumerate([
+        ("return dict(_seen[key])", "return _seen[key]"),          # a line that says something else
+        ("            _seen.popitem(last=False)\n", ""),            # one taken out
+        ("        _seen.move_to_end(key)\n", "        _seen.move_to_end(key)\n        check(key)\n"),       # and one put in
+    ]):
+        text = (case.tree / "libraries" / "cache.py").read_text()
+        assert was in text
+        push(case.tree, {"libraries/cache.py": text.replace(was, now)})
+        lines = text.replace(was, now).count("\n")
+        outline, steps = as_written(case.tree)
+        outline["left_out"] = []
+        outline["steps"] = [{"n": 1, "was": 1, "keep": True}, {**outline["steps"][1], "was": 2}]
+        outline["steps"][1]["covers"][0]["end"] = lines
+        steps = {2: {**steps[2], "whys": []}}
+        steps[2]["places"][0]["end"] = min(17, lines)
+        reworded(steps)
+        assert case.update(outline, steps) == {}
+        assert [place["done"] for place in case.shown()["steps"][1]["places"]] == [False, True], index
+        case.mark(2, 0, done=True)
+
+
+def test_a_part_of_an_item_you_were_done_with_is_done_and_one_you_were_not_done_with_is_not(tmp_path):
+    def within(outline, steps):                                    # the second step shows some of the same lines twice
+        steps[2]["places"] = [{**steps[2]["places"][0], "start": start, "end": end, "note": note} for start, end, note in ((9, 17, "All of it."), (11, 12, "A hit."))]
+        steps[2]["whys"], steps[2]["ask_author"] = [], []
+
+    case = Case(tmp_path, change=within)
+    case.mark(2, 0, done=True)
+    push(case.tree, BIGGER)
+    outline, steps = updated(case.tree)
+    place = steps[2]["places"][0]
+    steps[2].update(whys=[], ask_author=[], places=[
+        {**place, "start": start, "end": end, "note": note} for start, end, note in (
+            (9, 13, "The first half."), (14, 17, "The second."), (11, 12, "A hit, in other words."), (5, 10, "The limit, and where it begins."),
+        )
+    ])
+    assert case.update(outline, steps) == {}
+    assert [place["done"] for place in case.shown()["steps"][1]["places"]] == [True, True, False, False]
+
+
 def test_a_guide_from_the_first_versions_of_the_app_can_be_updated(case):
     kept = json.loads((case.folder / "guide.json").read_text())
     outline = kept["outline"]

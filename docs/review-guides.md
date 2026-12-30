@@ -287,10 +287,10 @@ another model. The rest is not estimated, and nothing limits it.
   update fails, or you stop it, the guide stays as it was, and the overview says why it failed.
 - **A step that did not change stays as it is**, with your marks and conversations. Only its line
   numbers are new. Claude writes one again only if the new code made something in it untrue.
-- **In a step that changed**, an item stays done if it shows the same lines and says the same about
-  them. Each step that Claude wrote again says what changed, and has **Updated** beside its title,
-  or **New**, until you are done with it. If all its items were done already and still are, it says
-  so until you have looked at it.
+- **In a step that changed**, an item stays done if the code it shows has not changed, even if Claude
+  now says something else about it. Each step that Claude wrote again says what changed, and has
+  **Updated** beside its title, or **New**, until you are done with it. If all its items were done
+  already and still are, it says so until you have looked at it.
 - **The step you had open** is the one the guide opens at, even if its number is another now. If the
   step is gone, the guide opens at the overview.
 - **What you asked about a step that changed** stays under its lines if they are still in the guide.
