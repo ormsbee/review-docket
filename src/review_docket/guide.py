@@ -504,9 +504,9 @@ Rules for the guide:
   it so. Never give a person's reason that you cannot point to.
 - Name people. Whenever you say what someone asked, answered, decided, or wrote, give their @username as the conversation
   has it: "@dana asked whether this could be cached, and @lee said no", never "a maintainer asked" or "the reviewer
-  pointed out". The pull request's author is @{author}: write that, and not "the author". Where several people raised one
-  thing, name each. What the conversation settled is often the why, so say who settled it.
-- The reader sees none of your material, so the numbers of its threads and comments, and the hashes of commits, tell them
+  pointed out". Where several people raised one thing, name each. What the conversation settled is often the why, so say
+  who settled it. {author}
+{reader}- The reader sees none of your material, so the numbers of its threads and comments, and the hashes of commits, tell them
   nothing. Those belong in "sources" and "ref" alone, which the app turns into links. In your words say what the thing is:
   not "Thread 2 relies on that" but "@dana's thread about stale entries relies on that", and not "since commit 6111980"
   but "since @lee gave both callers one code path". Give each thread, comment, and commit you speak of as a source, right
@@ -524,6 +524,20 @@ Rules for the guide:
 
 When the files are written, reply with one line saying so.
 """
+AUTHOR = """The pull request's author is @{author}: write that, and not "the author"."""
+OWN = """The pull request is the reader's own, so its author is "you" as well, and not "the author"."""
+# Who "you" is. A question of the guide's can become a review comment on GitHub, where "you" is whoever reads it there.
+READER = """\
+- The reader is @{reader}. Speak to them as "you", and call nobody else that: "you asked whether this could be cached, and
+  @lee said no", never "@{reader} asked" or "the reader asked". {but}
+"""
+BUT = """The exceptions are the "question" of a "why" and the "text"
+  in "ask_author". The reader can post those on GitHub, where "you" would be someone else, so name them there as you name others.
+  The "answer" under such a "question" is for the reader alone, and says "you"."""
+BUT_OWN = """The exception is the "question" of a "why". The reader can
+  post that on GitHub, where "you" would be someone else, so name them there as you name others. The "answer" under it is for
+  the reader alone, and says "you". What is in "ask_author" is for the reader to answer, so ask them as "you"."""
+ASKER = """ The one who asks is @{reader}: speak to them as "you", never by that name, and call nobody else "you"."""
 YOURS = "\nThe reader adds this, about how they want their guides:\n\n{instructions}\n"
 REPAIR = """\
 The app checked the guide against the pull request, and these things in it do not hold:
@@ -535,13 +549,22 @@ done, reply with one line saying so.
 """
 
 
-def guide_prompt(checkout: Path, author: str, instructions: str = "", *, fetch_from: Sequence[str] = ()) -> str:
-    """What to send Claude. `fetch_from` has the owners whose repositories it can ask for, and is empty if it can ask for nothing."""
+def guide_prompt(checkout: Path, author: str, instructions: str = "", *, reader: str = "", fetch_from: Sequence[str] = ()) -> str:
+    """What to send Claude. `reader` is your login on GitHub, so that it says "you" where it would name you. `fetch_from` has
+    the owners whose repositories it can ask for, and is empty if it can ask for nothing."""
     offer = outside.offer(fetch_from, "the guide", when=(
         "See whether it does once you have read the diff and before you write guide/outline.json. Most changes can be explained without."
     )) if fetch_from else ""
-    prompt = PROMPT.format(checkout=checkout, author=author, outside=offer and f"\n{offer}")
+    own = is_you(author, reader)
+    prompt = PROMPT.format(
+        checkout=checkout, author=OWN if own else AUTHOR.format(author=author),
+        reader=READER.format(reader=reader, but=BUT_OWN if own else BUT) if reader else "", outside=offer and f"\n{offer}",
+    )
     return prompt + YOURS.format(instructions=instructions.strip()) if instructions.strip() else prompt
+
+
+def is_you(login: str, reader: str) -> bool:
+    return bool(reader) and login.lower() == reader.lower()
 
 
 # What Claude is asked when you put a question about a guide to it, in the session that made the guide.
@@ -559,7 +582,7 @@ Rules for the answer:
   headings, lists, tables, bold, or blocks of code: they would show as they are typed.
 - Say what is so and how you know, and word it so where it is your own reasoning. If neither the code nor the
   conversation settles it, say that.
-- Name people by their @username. Write plain American English in short sentences.
+- Name people by their @username.{reader} Write plain American English in short sentences.
 - The reader sees none of your material. Never write "thread 1", "comment 2", or a commit's hash in the answer: say who said
   the thing and what it was about, or what the commit did. The numbers and hashes go in the "From:" line alone, which the
   app turns into links. Name there each thread, comment, and commit you speak of.
@@ -586,15 +609,20 @@ def as_asked(question: str) -> str:
     return _spoken(question, 4_000)
 
 
-def question_prompt(about: dict, question: str, *, moved: str = "", fetch_from: Sequence[str] = (), given: Sequence[outside.Given] = ()) -> str:
+def question_prompt(
+    about: dict, question: str, *, reader: str = "", moved: str = "", fetch_from: Sequence[str] = (), given: Sequence[outside.Given] = (),
+) -> str:
     """What to send Claude. `about` is asked_about's, and `moved` says what has become of the checkout since, if anything.
-    `fetch_from` is as for guide_prompt, and `given` is what the session has had from there."""
+    `reader` and `fetch_from` are as for guide_prompt, and `given` is what the session has had from there."""
     offer = outside.offer(fetch_from, "the answer", given=given) if fetch_from else ""
     lines = "".join(f"\n    {row[2] if row[2] is not None else row[1]:>5} {row[0]} {row[3]}" for row in about["rows"])
     what = f"{about['path']}, {about['words']}" if about["path"] else "the step as a whole"
     if about["why"]:
         lines += f"\n\nThey are following up on this, which the guide asks and answers there:\n\n{about['asked']}\n\n{about['answered']}"
-    return ASK.format(n=about["n"], title=about["title"], what=what, lines=lines and lines + "\n", question=question, moved=moved, outside=offer and f"\n{offer}")
+    return ASK.format(
+        n=about["n"], title=about["title"], what=what, lines=lines and lines + "\n", question=question, moved=moved,
+        reader=ASKER.format(reader=reader) if reader else "", outside=offer and f"\n{offer}",
+    )
 
 
 # ------------------------------------------------- checking what Claude wrote
@@ -1533,12 +1561,12 @@ def whole_file(kept: dict, item: str, files: Files, *, repo: str) -> dict | None
     }
 
 
-def shown(kept: dict, marked: Marks, *, repo: str, number: int, files: Files | None = None, to=None) -> dict:
+def shown(kept: dict, marked: Marks, *, repo: str, number: int, reader: str = "", files: Files | None = None, to=None) -> dict:
     """A guide as its page's template takes it: words as text ready for a page, and addresses for its links.
 
     With `files`, code is colored by the whole of the files it is from. A guide kept by a version of the app that did not
     note what its lines are inside of has that worked out from them, too. `to` says where GitHub shows the lines of a place
-    (see guide_github.Places), and without it they are taken to be in the diff as it is.
+    (see guide_github.Places), and without it they are taken to be in the diff as it is. `reader` is your login on GitHub.
 
     `kept` is as_kept's. A step that is not written yet is there with `ready` false, by its title. Raises KeyError,
     TypeError or ValueError for a kept file that is not as this app wrote it.
@@ -1548,7 +1576,7 @@ def shown(kept: dict, marked: Marks, *, repo: str, number: int, files: Files | N
     written, fresh = {*update.get("again", ()), *update.get("new", ())}, {step["n"]: step for step in fresh_steps(kept, marked)}
 
     def sources(found: list) -> list[dict]:
-        return _linked(kept, found, repo, number)
+        return _linked(kept, found, repo, number, reader)
 
     def why(item: dict) -> dict:
         mark = why_mark(item)
@@ -1634,9 +1662,11 @@ def changed_files(kept: dict) -> set[str]:
     return {str(item["path"]) for item in lines} | {str(path) for path in outline["generated"]}
 
 
-def _linked(kept: dict, found: list, repo: str, number: int) -> list[dict]:
+def _linked(kept: dict, found: list, repo: str, number: int, reader: str) -> list[dict]:
     """Sources as a page shows them."""
-    links = [source_link(source, repo, number, str(kept["head"]), kept["threads"], kept["comments"], kept.get("where", ())) for source in found]
+    links = [
+        source_link(source, repo, number, str(kept["head"]), kept["threads"], kept["comments"], kept.get("where", ()), reader=reader) for source in found
+    ]
     return [
         {"words": words, "href": href, "on_pr": bool(href) and "/blob/" not in href and "/commit/" not in href and not source.get("outside"),
          "ours": href is None and not source.get("outside")} for source, (words, href) in zip(found, links, strict=True)
@@ -1652,7 +1682,7 @@ def talk_key(entry: dict) -> str:
     )
 
 
-def talks(kept: dict, entries: list[dict], *, repo: str, number: int, marked: Marks | None = None) -> list[dict]:
+def talks(kept: dict, entries: list[dict], *, repo: str, number: int, reader: str = "", marked: Marks | None = None) -> list[dict]:
     """What you asked about a guide, as its page's template takes it: a conversation for each step or lines you asked about,
     in the order you first did. A question Claude is still answering is there with neither an answer nor an error.
 
@@ -1669,7 +1699,7 @@ def talks(kept: dict, entries: list[dict], *, repo: str, number: int, marked: Ma
             error = str(entry.get("error") or "")
             turn = {
                 "id": str(entry["id"]), "question": str(entry["question"]), "answer": paragraphs(str(entry.get("answer") or "")), "error": error,
-                "sources": _linked(kept, entry.get("sources") or [], repo, number), "diagram": entry.get("diagram"),
+                "sources": _linked(kept, entry.get("sources") or [], repo, number, reader), "diagram": entry.get("diagram"),
                 "waiting": not error and "answer" not in entry, "took": _took(entry.get("asked_at"), entry.get("answered_at")), "cost": entry.get("cost"),
                 "before": bool(entry.get("before")), **_interactive(entry),
             }
@@ -1789,9 +1819,11 @@ def file_on_github(repo: str, commit: str, path: str, start: int, end: int) -> s
     return f"https://github.com/{repo}/blob/{commit}/{quote(path)}#L{int(start)}-L{int(end)}"
 
 
-def source_link(source: dict, repo: str, number: int, head: str, threads: list, comments: list, where: Iterable[str] = ()) -> tuple[str, str | None]:
+def source_link(
+    source: dict, repo: str, number: int, head: str, threads: list, comments: list, where: Iterable[str] = (), *, reader: str = "",
+) -> tuple[str, str | None]:
     """A source in words, and where it is. The address is put together here, from what was checked, and checked again:
-    a kept guide is a file, and can have come from another machine."""
+    a kept guide is a file, and can have come from another machine. What `reader` wrote is by "you"."""
     kind, ref = source.get("kind"), source.get("ref")
     if kind in ("comment", "code") and source.get("outside"):
         words, address = outside.link(source["outside"], str(ref), source["line"] if _is_number(source.get("line")) else 0)
@@ -1801,7 +1833,7 @@ def source_link(source: dict, repo: str, number: int, head: str, threads: list, 
 
     def said(places: list) -> tuple[str, str | None]:
         address, who = places[ref - 1] if 1 <= ref <= len(places) else ("", "")
-        return who, address if page and str(address).startswith(f"{page}#") else page
+        return "you" if is_you(who, reader) else who and f"@{who}", address if page and str(address).startswith(f"{page}#") else page
 
     if kind == "commit" and re.fullmatch(r"[0-9a-f]{7,40}", str(ref)):
         # One that a force push took out of the pull request is no longer among its own pages, but GitHub still has it.
@@ -1809,10 +1841,10 @@ def source_link(source: dict, repo: str, number: int, head: str, threads: list, 
     if kind == "thread" and _is_number(ref):
         who, address = said(threads)
         on = dict(enumerate(where, start=1)).get(ref)          # which tells one person's threads apart
-        return (f"review thread by @{who}" if who else f"review thread {ref}") + (f", {on}" if on else ""), address
+        return (f"review thread by {who}" if who else f"review thread {ref}") + (f", {on}" if on else ""), address
     if kind == "conversation" and _is_number(ref):
         who, address = said(comments)
-        return f"comment by @{who}" if who else "the conversation", address
+        return f"comment by {who}" if who else "the conversation", address
     if kind in ("description", "conversation"):
         return f"the {kind}", page
     if kind in ("comment", "code") and isinstance(ref, str) and _is_number(source.get("line")) and re.fullmatch(r"[0-9a-f]{40}", head):

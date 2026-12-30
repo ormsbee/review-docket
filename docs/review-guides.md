@@ -53,6 +53,9 @@ when that is what explains it.
   description, a comment in the code, or the code itself. Each of those is a link. A thread or a
   comment says whose it is, and a thread which lines it is on. **Claude's inference**, in a
   dotted outline, means that nobody wrote the reason down, and Claude worked it out.
+- **You are "you"**, and everyone else goes by username. Only a question that you could post as a
+  [review comment](#commenting-on-the-pull-request) has your username in it, since "you" would be
+  someone else there.
 - **Why** something is the way it is comes under the code, as questions with Claude's answers.
   They start closed, each to its question: click one to read the answer. You can ask a
   follow-up there. What you ask yourself starts open, and closes to its first line in the same

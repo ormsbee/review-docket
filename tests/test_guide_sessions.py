@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from review_docket import guide, interactive, outside
+from review_docket import db, guide, interactive, outside
 from review_docket.checkout import Checkout, CheckoutError
 from review_docket.sessions import GUIDE, SessionError, SessionStore, describe, draft_of, for_tab, foremost
 
@@ -181,6 +181,22 @@ def test_the_model_and_effort_are_your_settings_or_what_you_choose(tmp_path):
         world.manager.start_guide(PR, model="--evil")
     with pytest.raises(SessionError, match="Effort must be one of"):
         world.manager.start_guide(PR, effort="utmost")
+
+
+def test_claude_is_told_who_you_are_by_the_name_the_last_sync_found(world):
+    made = world.guided()
+    world.ask(made)
+    assert "The reader is @" not in world.launched[0]["prompt"] and "The one who asks" not in world.launched[-1]["prompt"]
+    world.answered(made)
+    conn = db.connect(world.config.cache_db_path)
+    db.set_meta(conn, "viewer", "dana")
+    conn.commit()
+    conn.close()
+    world.ask(made)
+    assert "The one who asks is @dana" in world.launched[-1]["prompt"]
+    world.answered(made)
+    world.guided()
+    assert "The reader is @dana." in world.launched[-1]["prompt"]
 
 
 def test_a_finished_guide_is_kept_beside_your_notes(world):

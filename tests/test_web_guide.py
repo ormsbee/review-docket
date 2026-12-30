@@ -237,8 +237,8 @@ def test_people_are_named_and_a_source_goes_to_what_they_said(site):
 
     finished(client, world, change=change)
     step = section(page(client), "step-2")
-    assert "@me pointed out that it grew forever, and @alice chose 500." in step
-    assert ">review thread by @me, cache.py 6</a>" in step and ">comment by @alice</a>" in step
+    assert "You pointed out that it grew forever, and @alice chose 500." in step
+    assert ">review thread by you, cache.py 6</a>" in step and ">comment by @alice</a>" in step and "@me" not in step
 
 
 def test_code_from_outside_the_repository_is_named_and_linked_where_it_is_from(site, tmp_path):
@@ -370,7 +370,7 @@ def test_an_answer_whose_sources_could_not_be_read_when_it_came_shows_them_once_
     assert "From: thread 1" in asked_part(page(client))
     del world.manager._take_apart
     part = asked_part(page(client))
-    assert "From: thread 1" not in part and "review thread by @me" in part and "cache.py 12" in part
+    assert "From: thread 1" not in part and "review thread by you" in part and "cache.py 12" in part
 
 
 def test_the_guide_you_have_goes_away_as_soon_as_a_new_one_is_begun(site):
@@ -569,7 +569,7 @@ def test_you_can_ask_about_lines_and_the_answer_is_shown_with_them(site):
     done = page(client)
     part = asked_part(done)
     assert " data-answering" not in done and f'data-item="{question["item"]}"' in part and 'data-first="2"' in part and 'data-last="3"' in part
-    assert "About lines 11 to 12" in part and "<code>move_to_end</code>" in part and "review thread by @me" in part
+    assert "About lines 11 to 12" in part and "<code>move_to_end</code>" in part and "review thread by you" in part
     assert "Moves to the end" in words(part) and "41 s, about" in words(part) and "Claude’s inference" in part
     assert "with what you marked and asked in it" in done
 
@@ -964,7 +964,7 @@ def test_what_a_guide_says_can_go_in_your_notes_with_where_it_is_from(site):
     assert note(client, session, step=step, why=folds(shown, "why")[0]).json() == {"added": True}
     assert notes_of(world) == (
         "`libraries/cache.py`, lines 9 to 17 (step 2 of the guide, “What the cache keeps, and for how long”)\n\n"
-        "> **Why is there a limit?**\n>\n> **Claude:** The first version had none. @me pointed out that it grew forever, and @alice chose 500.\n"
+        "> **Why is there a limit?**\n>\n> **Claude:** The first version had none. You pointed out that it grew forever, and @alice chose 500.\n"
     )
     assert note(client, session, step=step, ask=folds(shown, "ask")[0]).status_code == 200
     assert "`libraries/errors.py`, lines 1 to 2 (step 2" in notes_of(world) and "> **Claude, to ask the author:** A key with no library" in notes_of(world)

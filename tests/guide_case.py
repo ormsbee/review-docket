@@ -176,7 +176,7 @@ STEPS = {
             {"path": "libraries/errors.py", "side": "new", "start": 1, "end": 2, "note": "Existing code: a key with no library raises this."},
         ],
         "whys": [
-            {"question": "Why is there a limit?", "answer": "The first version had none. @me pointed out that it grew forever, and @alice chose 500.",
+            {"question": "Why is there a limit?", "answer": "The first version had none. You pointed out that it grew forever, and @alice chose 500.",
              "place": 0, "sources": [{"kind": "thread", "ref": "1"}, {"kind": "commit", "ref": "SECOND"}]},
             {"question": "Why return a copy?", "answer": "A caller that changed its library would otherwise change everyone's.",
              "place": 0, "sources": [{"kind": "code", "ref": "tests/test_cache.py:10-12"}]},
@@ -252,7 +252,7 @@ def updated(tree: Path) -> tuple[dict, dict[int, dict]]:
     step["changed"] = "The limit went from 500 to 1,000, and `forget` is new."
     step["places"].append({"path": "libraries/cache.py", "side": "new", "start": 22, "end": 24, "note": "Takes one library out."})
     step["whys"][0] = {
-        "question": "Why is there a limit?", "answer": "The first version had none, and @me pointed out that it grew forever. @alice raised it to 1,000.",
+        "question": "Why is there a limit?", "answer": "The first version had none, and you pointed out that it grew forever. @alice raised it to 1,000.",
         "place": 0, "sources": [{"kind": "thread", "ref": "1"}, {"kind": "commit", "ref": newest}],
     }
     return outline, {2: step}

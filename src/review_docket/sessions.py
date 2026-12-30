@@ -950,9 +950,21 @@ class SessionManager:
             return
         self._run_guide(
             session, folder, path,
-            guide.guide_prompt(path, guide.Talk(talk).author, self.config.guide.instructions, fetch_from=self._fetch_from(pr.repo)),
+            guide.guide_prompt(
+                path, guide.Talk(talk).author, self.config.guide.instructions, reader=self.reader(), fetch_from=self._fetch_from(pr.repo),
+            ),
             checkout=str(path), head_sha=change.head, started_at=self._now(),
         )
+
+    def reader(self) -> str:
+        """Your login on GitHub, for a guide to say "you" where it would name you. "" if no sync has found it out yet."""
+        if not self.config.cache_db_path.exists():
+            return ""
+        conn = db.connect(self.config.cache_db_path)
+        try:
+            return db.get_meta(conn, "viewer") or ""
+        finally:
+            conn.close()
 
     def _run_guide(self, session: Session, folder: Path, tree: Path, prompt: str, *, sent_as: str = ".prompt.txt", **values) -> None:
         """Have Claude make a guide, or go on with it: put right what the app found wrong in it, or go by the code it asked
@@ -1187,7 +1199,7 @@ class SessionManager:
             prompt = interactive.ask_prompt(about, question, file=f"{interactive.WRITTEN}/{entry['id']}.html", moved=how["moved"], outside=offer)
             interactive.written(Path(session.cwd), entry["id"]).unlink(missing_ok=True)
         else:
-            prompt = guide.question_prompt(about, question, **how)
+            prompt = guide.question_prompt(about, question, reader=self.reader(), **how)
         self._begin(session, folder, entry, prompt)
 
     def change_interactive(self, session_id: str, folder: Path, name: str, words: str) -> None:

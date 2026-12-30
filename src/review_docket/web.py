@@ -1014,6 +1014,7 @@ def create_app(
         kept = sessions.guide_so_far(making) if making is not None and updating is None else guides.kept_guide(folder)
         shown, files, about, since = None, None, None, None
         finished = finished_refusal(pr_id, "") is not None
+        reader = sessions.reader()
         if kept is not None:
             files = sessions.guide_files(kept, row["repo"], row["number"])
             try:
@@ -1028,7 +1029,9 @@ def create_app(
                         if since is not None and since.known and since.since is None:
                             about["newer"], since = False, None     # the guide knows more than the last sync did
                 places = guide_github.Places(kept, row["repo"], row["number"], files, since.since if since is not None else None)
-                shown = guides.shown(kept, guides.marks(folder, kept["session"]), repo=row["repo"], number=row["number"], files=files, to=places)
+                shown = guides.shown(
+                    kept, guides.marks(folder, kept["session"]), repo=row["repo"], number=row["number"], reader=reader, files=files, to=places,
+                )
             except (KeyError, TypeError, ValueError):
                 kept, about, since = None, None, None        # not as this app wrote it: as good as none
         talks, why_not, later = [], "", None
@@ -1038,7 +1041,7 @@ def create_app(
             if answering is not None:                # in the place it had, if you are asking it again
                 asked = [answering if each.get("id") == answering["id"] else each for each in asked]
                 asked += [] if answering in asked else [answering]
-            talks = guides.talks(kept, asked, repo=row["repo"], number=row["number"], marked=guides.marks(folder, shown["session"]))
+            talks = guides.talks(kept, asked, repo=row["repo"], number=row["number"], reader=reader, marked=guides.marks(folder, shown["session"]))
             # While the guide is being brought up to date, you can write a question, and ask it once that is done.
             why_not = "" if updating is not None else sessions.why_not_ask(shown["session"])
             later = None if why_not or updating is not None else sessions.asking_later(shown["session"])

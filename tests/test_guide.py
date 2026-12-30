@@ -126,6 +126,19 @@ def test_the_prompt_names_the_checkout_and_adds_your_instructions(tmp_path):
     assert guide.guide_prompt(tmp_path, "alice", "Say less about {tests}.\n").endswith("want their guides:\n\nSay less about {tests}.\n")
 
 
+def test_the_prompt_says_which_of_the_people_is_you(tmp_path):
+    prompt = " ".join(guide.guide_prompt(tmp_path, "alice", reader="me").split())
+    assert 'The reader is @me. Speak to them as "you"' in prompt and "The pull request's author is @alice: write that" in prompt
+    # Those two can be posted on GitHub, where someone else is "you".
+    assert 'The exceptions are the "question" of a "why" and the "text" in "ask_author".' in prompt
+    assert 'The "answer" under such a "question" is for the reader alone, and says "you".' in prompt
+    own = " ".join(guide.guide_prompt(tmp_path, "Me", reader="me").split())
+    assert 'The pull request is the reader\'s own, so its author is "you" as well' in own and "author is @" not in own
+    assert 'The exception is the "question" of a "why".' in own and 'so ask them as "you"' in own and 'so ask them as "you"' not in prompt
+    # Without a sync yet, nobody knows. Everyone goes by name then.
+    assert "The reader is @" not in guide.guide_prompt(tmp_path, "alice") and "The reader is @" not in guide.guide_prompt(tmp_path, "")
+
+
 # -------------------------------------------------- checking what it wrote
 
 
@@ -453,12 +466,15 @@ def test_links_are_put_together_here():
     head = "a" * 40
     where = "https://github.com/acme/widgets/pull/7"
 
-    def link(source, threads=((f"{where}#discussion_r2", "me"),), comments=((f"{where}#issuecomment-1", "alice"),)):
-        return guide.source_link(source, "acme/widgets", 7, head, list(threads), list(comments))
+    def link(source, threads=((f"{where}#discussion_r2", "me"),), comments=((f"{where}#issuecomment-1", "alice"),), **more):
+        return guide.source_link(source, "acme/widgets", 7, head, list(threads), list(comments), **more)
 
     assert link({"kind": "commit", "ref": "0123456789"}) == ("commit 0123456", f"{where}/commits/0123456789")
     assert link({"kind": "thread", "ref": 1}) == ("review thread by @me", f"{where}#discussion_r2")
     assert link({"kind": "conversation", "ref": 1}) == ("comment by @alice", f"{where}#issuecomment-1")
+    assert link({"kind": "thread", "ref": 1}, reader="Me") == ("review thread by you", f"{where}#discussion_r2")
+    assert link({"kind": "conversation", "ref": 1}, reader="me")[0] == "comment by @alice"
+    assert link({"kind": "conversation", "ref": 9}, reader="me") == ("the conversation", where)
     assert link({"kind": "conversation", "ref": ""}) == ("the conversation", where)
     assert link({"kind": "comment", "ref": "a b/c.py", "line": 3}) == (
         "code comment, c.py 3", f"https://github.com/acme/widgets/blob/{head}/a%20b/c.py#L3",
@@ -520,6 +536,8 @@ def test_claude_is_sent_the_lines_and_your_question(tmp_path):
     assert '"rows": [{"label": "Before"' in prompt and "other commits" not in prompt
     whole = guide.question_prompt(guide.asked_about(kept, step), "What next?", moved=guide.MOVED.format(head="abc"))
     assert "asks about the step as a whole.\n\nTheir question:" in whole and "was at abc" in whole
+    assert "The one who asks" not in prompt and "by their @username. Write plain" in prompt
+    assert 'The one who asks is @me: speak to them as "you"' in guide.question_prompt(guide.asked_about(kept, step), "What next?", reader="me")
 
 
 def test_an_answer_is_taken_apart_and_its_sources_checked(tmp_path):
