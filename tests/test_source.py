@@ -129,6 +129,22 @@ def test_a_template_has_named_blocks_and_the_functions_of_its_scripts():
     assert inside("a.html", django, 3) == ["{% block body %}"] and inside("a.html", django, 6) == []
 
 
+def names(path, text, whole=True):
+    return list(source.names_on(path, enumerate(text.split("\n"), 1), text if whole else None).values())
+
+
+def test_functions_and_classes_have_the_names_they_are_begun_with():
+    # A setting that runs over several lines is there, too. What only looks like a function, in a string, is not.
+    assert names("a.py", PYTHON) == ["SETTINGS", "Backend", "Status", "CHOICES", "save", "inner", "after"]
+    assert "not_a_function" in names("a.py", PYTHON, whole=False)             # with no file to go by, a line goes by its shape
+    assert names("a.ts", JAVASCRIPT) == ["Loader", "size", "retry", "the loader", "loads"]
+    assert names("a.go", "func (s *Store) Get(key string) (string, error) {\n\treturn s.m[key], nil\n}\nfunc main() {\n}\n") == ["Get", "main"]
+    assert names("a.html", '<%block name="content">\n<script>\n  function go() {\n  }\n</script>\n</%block>\n{% macro row(x) %}\n') == ["content", "go", "row"]
+    # What has no name of its own is not called what it is, and what is no code has no functions.
+    assert names("a.js", "$(function () {\n  go();\n});\nif (x) {\n}\n") == []
+    assert names("a.scss", ".card {\n}\n") == names("a.md", "# Title\n") == names("a.yml", "jobs:\n  test:\n") == []
+
+
 def test_a_document_goes_by_its_headings():
     rst = "Title\n=====\n\nText.\n\nDecision\n--------\n\nWe will.\n\nOther\n-----\n"
     assert inside("adr.rst", rst, 9) == ["Title", "Decision"] and inside("adr.rst", rst, 4) == ["Title"]

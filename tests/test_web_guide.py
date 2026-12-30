@@ -523,6 +523,11 @@ def test_the_bar_has_a_list_of_the_steps_by_name_with_what_there_is_to_know_of_e
     line = summary.split('<span class="guide-pr" hidden>')[1].split('<span class="guide-at">')[0]
     assert f'title="openedx/openedx-core#2: {title}"' in summary and words(line) == f"openedx/ openedx-core #2 · {title}"
     assert words(re.sub(r'<span class="[^"]*guide-wide">.*?</span>', "", line)) == "openedx-core #2"
+    # The list has a box over it to find a file or a function with, which each step has the names of.
+    assert re.search(r'<input id="step-find" type="search"[^>]*>', shown) and '<div id="guide-find" class="guide-find" role="search" hidden>' in shown
+    held = [json.loads(html_text.unescape(each)) for each in re.findall(r'data-held="([^"]*)"', shown)]
+    assert [[path for path, _ in each["files"]] for each in held] == [["libraries/lookup.py"], ["libraries/cache.py", "libraries/errors.py"]]
+    assert [name for name, *_ in held[1]["names"]] == ["remembered", "find_once", "LibraryNotFound"] and held[1]["names"][0][2] in marks(shown, 2)
     # The bar's own words for where you are are guide.js's. Until it has said them, they are right for the overview.
     assert '<span class="guide-at">Overview</span>' in shown and 'aria-label="Previous step" aria-keyshortcuts="ArrowLeft"' in shown and 'aria-label="Next step" aria-keyshortcuts="ArrowRight"' in shown
 

@@ -14,7 +14,7 @@ from __future__ import annotations
 import ast
 import re
 import warnings
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
@@ -201,6 +201,43 @@ def _under_headings(lines: list[str], *, rst: bool) -> list[Scope]:
             open_ones.append((level, number))
     found += [Scope(began, began, len(lines)) for _, began in open_ones]
     return sorted(found, key=lambda scope: (scope.line, -scope.last))
+
+
+# ------------------------------------------- what functions and classes are called
+
+_NAMED = (
+    re.compile(r"func\s+\([^)]*\)\s*(?P<name>\w+)"),                                      # a method in Go, after what it is of
+    re.compile(r"(?:[\w()]+\s+)*?(?:function|class|interface|enum|namespace|module|trait|struct|impl|fn|func|def|sub|object)\b[\s*]+(?P<name>[\w$]+)"),
+    re.compile(r"(?:export\s+|declare\s+)*(?:const|let|var)\s+(?P<name>[\w$]+)"),
+    re.compile(r"(?:[\w$]+\.)*(?P<name>[\w$]+)\s*[:=]\s*(?:async\s*)?function\b"),
+    re.compile(r"(?:describe|context|it|test|suite)(?:\.\w+)*\s*\(\s*([\"'`])(?P<name>.+?)\1"),       # a test, by what it says
+    re.compile(r"<%(?:def|block)\b[^>]*\bname=[\"'](?P<name>\w+)|\{%-?\s*(?:block|macro)\s+(?P<block>\w+)"),
+    re.compile(r"[^(=]*?(?P<name>[\w$#]+)\s*\("),                                           # a method, by what is before its arguments
+    re.compile(r"(?P<name>\w+)\s*(?::[^=]+)?="),                                            # a setting of several lines, in Python
+)
+_BEGINS_PYTHON = re.compile(r"(?:async\s+)?(?:def|class)\s+\w")
+_NOT_CODE = (*_STYLES, ".yml", ".yaml", ".toml", ".ini", ".cfg", ".json", ".lock", ".txt", ".md", ".markdown", ".rst", ".xml", ".svg", ".po", ".csv")
+
+
+def names_on(path: str, lines: Iterable[tuple[int, str]], text: str | None = None) -> dict[int, str]:
+    """What the functions and classes are called that some lines of a file begin, by the number of the line.
+
+    `text` is the whole file, by which Python is read right, a string that looks like code and all. Without it, and in other
+    languages, a line goes by its shape. A file that is no code has none: its headings and settings are not functions.
+    """
+    kind = PurePosixPath(path).suffix.lower()
+    if kind in _NOT_CODE:
+        return {}
+    begun = {scope.line for scope in scopes(path, text)} if kind in (".py", ".pyi") and text is not None else None
+    found = {}
+    for number, line in lines:
+        said = line.strip()
+        begins = number in begun if begun is not None else (_BEGINS_PYTHON if kind in (".py", ".pyi") else _BEGINS).match(said) or _BLOCK.search(said)
+        match = next(filter(None, (each.match(said) for each in _NAMED)), None) if begins else None
+        name = match and (match["name"] or match.groupdict().get("block"))
+        if name and re.search(r"\w", name) and name not in ("function", "class", "async", "default"):      # or it has none of its own
+            found[number] = name
+    return found
 
 
 # --------------------------------------------------------- the colors of code

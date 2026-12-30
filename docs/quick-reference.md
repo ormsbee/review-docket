@@ -139,7 +139,8 @@ box to the first pull request it found.
 | `F5` or `Ctrl` `R` | `⌘` `R` | Reload that panel |
 | `Alt` `Home` | `⇧` `⌘` `H` | Take that panel back to the pull request's own page |
 | `Ctrl` `L` | `⌘` `L` | Go to that panel's address, to type one in |
-| `Ctrl` `F` | `⌘` `F` | Find in that panel's page |
+| `Ctrl` `F` | `⌘` `F` | Find in that panel's page, or in the guide you are in |
+| | `⌘` `G`, `⇧` `⌘` `G` | Go to the next match there, or the one before |
 | `Ctrl` `D` | `⌘` `D` | Bookmark that panel's page, or rename or remove its bookmark |
 | `Ctrl` `S` | `⌘` `S` | In your notes: save at once |
 | | `⌘` `,` | Open your configuration file |
@@ -149,10 +150,12 @@ box to the first pull request it found.
 | Linux | Mac | What it does |
 |---|---|---|
 | `←` `→` | `←` `→` | Go to the step before, or the step after. In code you have clicked in that is too wide to see all of: scroll it sideways |
+| `Ctrl` `F` | `⌘` `F` | Find in all of the guide. `Enter` goes to the next match, and `Shift` `Enter` to the one before |
+| `↑` `↓`, `Enter` | `↑` `↓`, `Enter` | In the box over the list of steps: go up and down the list, and to the step, file, or function that is filled in |
 | `Enter` | `Enter` | In the box for a question: ask it |
 | `Shift` `Enter` | `Shift` `Enter` | There: start a new line |
 | `Ctrl` `Enter` | `⌘` `Enter` | In the box for a review comment: add it to your pending review |
-| `Esc` | `Esc` | Close the list of steps, the box you opened under some lines, or the whole file |
+| `Esc` | `Esc` | Close the find box, the list of steps, the box you opened under some lines, or the whole file |
 
 ### In a Claude terminal
 

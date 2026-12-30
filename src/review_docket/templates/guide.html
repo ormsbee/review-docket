@@ -16,6 +16,14 @@
 <p id="told" class="visually-hidden" role="status"></p>
 <main id="guide" data-id="{{ page.id }}">
 {% include "_guide.html" %}
+{# Finds in the guide, as the find box of the window's GitHub panel does in a page there. guide.js opens it, with Ctrl+F or ⌘F. #}
+<div id="guide-find" class="guide-find" role="search" hidden>
+  <input type="text" placeholder="Find in guide" aria-label="Find in guide" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <output role="status"></output>
+  <button type="button" data-find="-1" aria-label="Previous match" title="Previous match (Shift+Enter)" disabled><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M3.5 10.25 8 5.75l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+  <button type="button" data-find="1" aria-label="Next match" title="Next match (Enter)" disabled><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M3.5 5.75 8 10.25l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+  <button type="button" data-find-close aria-label="Close" title="Close (Escape)"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+</div>
 <dialog id="whole-file" class="file-dialog" aria-labelledby="whole-file-title"></dialog>
 <dialog id="larger" class="file-dialog" aria-labelledby="larger-title"><div class="file-view">
   <header><h2 id="larger-title"></h2><form method="dialog"><button type="submit" class="dialog-close" aria-label="Close" title="Close (Esc)">{{ icon("close") }}</button></form></header>

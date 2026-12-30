@@ -611,6 +611,36 @@ def test_a_place_says_what_its_lines_are_inside_of(tmp_path):
     assert alone["within"] == [] and alone["mark"] == shown["mark"]
 
 
+def test_a_step_has_the_functions_and_files_it_shows_by_name(tmp_path):
+    """For the list of the steps to go to them: each with its file, the item it is in, and which of the item's rows says so."""
+    kept, _, step, item = kept_with(tmp_path)
+    files = files_of(tmp_path, kept)
+
+    def held():
+        return [step["held"] for step in guide.shown(kept, guide.Marks(), repo="acme/widgets", number=7, files=files)["steps"]]
+
+    first, second = held()
+    lookup, cache, errors = kept["steps"][0]["places"][0], *kept["steps"][1]["places"]
+    assert first["files"] == [["libraries/lookup.py", guide.place_mark(lookup)]]
+    assert first["names"] == [["find", "libraries/lookup.py", guide.place_mark(lookup), 5]] and lookup["rows"][5][3] == "def find(key):"
+    assert second["files"] == [["libraries/cache.py", guide.place_mark(cache)], ["libraries/errors.py", guide.place_mark(errors)]]
+    assert second["names"] == [
+        ["remembered", "libraries/cache.py", guide.place_mark(cache), 0], ["find_once", "libraries/cache.py", guide.place_mark(cache), 1],
+        ["LibraryNotFound", "libraries/errors.py", guide.place_mark(errors), 0],
+    ]
+    # An item that begins in the middle of a function is found by it, in the lines over its code. An item that shows where the
+    # function begins goes first, wherever it comes.
+    inner = {**cache, "start": 14, "end": 17, "rows": cache["rows"][5:], "note": "The limit.", "within": [[9, "def remembered(find):"], [10, "    def find_once(key):"]]}
+    kept["steps"][1]["places"] = [inner]
+    assert held()[1]["names"] == [["remembered", "libraries/cache.py", guide.place_mark(inner), 0], ["find_once", "libraries/cache.py", guide.place_mark(inner), 1]]
+    kept["steps"][1]["places"] = [inner, cache]
+    assert {name: mark for name, _, mark, _ in held()[1]["names"]} == {"remembered": guide.place_mark(cache), "find_once": guide.place_mark(cache)}
+    # Without the files, as on a machine with no clone, a line goes by its shape. A step that is not written yet has nothing.
+    kept["steps"][0] = None
+    alone = guide.shown(kept, guide.Marks(), repo="acme/widgets", number=7)["steps"]
+    assert alone[0]["held"] == {"names": [], "files": []} and [name for name, *_ in alone[1]["held"]["names"]] == ["remembered", "find_once"]
+
+
 def test_code_is_colored_and_still_only_text(tmp_path):
     kept, *_ = kept_with(tmp_path)
     place = kept["steps"][1]["places"][0]

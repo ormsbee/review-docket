@@ -4913,12 +4913,12 @@ class DocketWindow(QMainWindow):
         # The tab you are in, given a place of its own to the right, as dragging it there does: see split_right.
         self.split_action = command("Split right", "Put this tab in a place of its own to the right", self.split_right, "split right")
         # Chrome's keys for finding in the page and for typing an address. They are a browser panel's only while the
-        # keyboard is in it, as the page is all they are for.
+        # keyboard is in it, as the page is all they are for. Finding is a guide's as well: see _guide_you_are_in.
         self.find_action = command("Find", "Find in this page", self.open_find, "find")
         self.address_action = command("Address", "Type an address to go to", self.edit_address, "address")
         # So is Chrome's key for bookmarking the page, as the star in the address does.
         self.bookmark_action = command("Bookmark", "Bookmark this page", self.bookmark_page, "bookmark")
-        self._panel_keys = (self.find_action, self.address_action, self.bookmark_action)
+        self._panel_keys = (self.address_action, self.bookmark_action)
         self._finding_again: tuple[QAction, ...] = ()       # a Mac's Find Next and the rest: see _mac_menus
 
     def _browser_panel(self, panel: str) -> Browser:
@@ -4980,9 +4980,8 @@ class DocketWindow(QMainWindow):
         self.reload.setEnabled(browsing)
         self.home.setEnabled(browsing and bool(view.property("home")))
         self.outside.setEnabled(browsing)
-        self.find_action.setEnabled(browsing)
-        for made in self._finding_again:
-            made.setEnabled(browsing)
+        for made in (self.find_action, *self._finding_again):
+            made.setEnabled(browsing or self._guide_you_are_in() is not None)
         self.address_action.setEnabled(browsing)
         self.bookmark_action.setEnabled(self.browser().can_bookmark())
         self.close_panels_action.setEnabled(self.current is not None)
@@ -5004,8 +5003,8 @@ class DocketWindow(QMainWindow):
         The one is the key that splits a tab off to the right, since Claude's is a tab often wanted beside another,
         and Claude Code has no use for the key. The details, the guide and the notes are each one page of this app, with
         nothing to go back to or reload; there Shift+F9 still puts the panels away, Ctrl+T opens a new tab, and
-        the tab can be split off. Ctrl+F, Ctrl+L, and Ctrl+D are a browser panel's only while the keyboard is in
-        it: its page, its address, or its find box.
+        the tab can be split off. Ctrl+L and Ctrl+D are a browser panel's only while the keyboard is in
+        it: its page, its address, or its find box. So is Ctrl+F, which is the guide's too while that has the keyboard.
         Ctrl+W is a tab of your own's only while the keyboard is in it: anywhere else it is nothing's,
         so that a hand used to closing a browser's tab with it does nothing it did not mean to.
         The strips' buttons work whatever has the keyboard.
@@ -5015,10 +5014,8 @@ class DocketWindow(QMainWindow):
         ⇧⌃⌘S puts the panels away from it.
         """
         focused = QApplication.focusWidget()
-        side = None
-        for panel, slot in self.slots.items():
-            if focused is not None and slot.isAncestorOf(focused):
-                side = self.stacks[panel].currentWidget().property("side")
+        inside = self._pane_you_are_in()
+        side = inside.property("side") if inside is not None else None
         in_terminal = side == "claude"
         # The details, the guide or the notes, or a Claude panel with no review; or a tab's name being typed: the keys are
         # the page's, and some are for typing.
@@ -5029,6 +5026,8 @@ class DocketWindow(QMainWindow):
                 off = self._own_tab_in() is None
             elif action in self._panel_keys:
                 off = side != "github"
+            elif action is self.find_action or action in self._finding_again:
+                off = side not in ("github", "guide")
             elif in_terminal and not MAC:
                 off = action is not self.split_action
             else:
@@ -5036,6 +5035,27 @@ class DocketWindow(QMainWindow):
             wanted = [] if off else keys
             if action.shortcuts() != wanted:
                 action.setShortcuts(wanted)
+
+    def _pane_you_are_in(self) -> QWidget | None:
+        """What is on show in the panel that has the keyboard: a pane, or what a panel has with none. None outside of them all."""
+        focused = QApplication.focusWidget()
+        for panel, slot in self.slots.items():
+            if focused is not None and slot.isAncestorOf(focused):
+                return self.stacks[panel].currentWidget()
+        return None
+
+    def _guide_you_are_in(self) -> QWebEngineView | None:
+        """The guide that has the keyboard, if one has. It finds by itself, in a box of its own that is as the GitHub panel's:
+        a page's own find would see only the step that is on show, and nothing that is closed in it. See guide.js."""
+        inside = self._pane_you_are_in()
+        return inside if isinstance(inside, QWebEngineView) and inside.property("side") == "guide" else None
+
+    def _find_in_guide(self, what: str) -> bool:
+        """Have the guide you are in find: "open", "next", "previous", or "selection". False if you are in none."""
+        guide = self._guide_you_are_in()
+        if guide is not None:
+            guide.page().runJavaScript(f"window.reviewDocketFind && window.reviewDocketFind({json.dumps(what)})")
+        return guide is not None
 
     def go_home(self) -> None:
         """Take the browser panel you are in back to its pull request's own page, wherever it has wandered."""
@@ -5075,7 +5095,10 @@ class DocketWindow(QMainWindow):
         self._name_tabs()
 
     def open_find(self) -> None:
-        """Open the find box over the page of the browser panel you are in, or take the keyboard back to it if it is open."""
+        """Open the find box over the page of the browser panel you are in, or the guide's own if you are in that, or take the
+        keyboard back to it if it is open."""
+        if self._find_in_guide("open"):
+            return
         browser = self.browser()
         if browser.view() is not None:
             browser.finder.open_on(browser.view())
@@ -5084,6 +5107,8 @@ class DocketWindow(QMainWindow):
         """Go to the next match in the page of the browser panel you are in of what was last looked for, or the one
         before: ⌘G and ⇧⌘G on a Mac. With the find box closed, it opens again, and finds its words on the page from the
         top. With nothing looked for yet, it opens, to type in."""
+        if self._find_in_guide("previous" if backward else "next"):
+            return
         browser = self.browser()
         view, finder = browser.view(), browser.finder
         if view is None:
@@ -5094,7 +5119,9 @@ class DocketWindow(QMainWindow):
             finder.find(backward=backward)
 
     def use_selection_for_find(self) -> None:
-        """Look for the words picked out in the page of the browser panel you are in, as ⌘E does on a Mac: ⌘G then goes to the next."""
+        """Look for the words picked out in the page of the browser panel you are in, or in the guide, as ⌘E does on a Mac: ⌘G then goes to the next."""
+        if self._find_in_guide("selection"):
+            return
         browser = self.browser()
         view = browser.view()
         picked = view.selectedText().strip() if view is not None else ""
@@ -5150,7 +5177,7 @@ class DocketWindow(QMainWindow):
             edit.addAction(self.edits[how])
         edit.addSeparator()
         edit.addAction(self.find_action)
-        # A Mac's keys for finding again: the GitHub panel's, as Find is, only while the keyboard is in it.
+        # A Mac's keys for finding again: the GitHub panel's and the guide's, as Find is, only while the keyboard is in one.
         self._finding_again = (
             self._command("Find Next", lambda: self.find_again(), "find next"),
             self._command("Find Previous", lambda: self.find_again(backward=True), "find previous"),
@@ -5159,7 +5186,6 @@ class DocketWindow(QMainWindow):
         for made in self._finding_again:
             self._keys.append((made, made.shortcuts()))
             edit.addAction(made)
-        self._panel_keys = (*self._panel_keys, *self._finding_again)
 
         view = bar.addMenu("View")
         view.addActions([self.list_key, self.split_action])

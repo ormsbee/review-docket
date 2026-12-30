@@ -35,6 +35,9 @@
   --hl-class: #953800;
   --hl-tag: #0550ae;
   --hl-heading: #0550ae;
+  /* What is found in a guide, and the one you are at: a browser's own marks, which are the same light or dark. */
+  --found: #ffe45c;
+  --found-now: #ff9632;
   --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans", "Helvetica Neue", sans-serif;
   --rail: 15.5rem;
   /* How tall the bar across the top is. What stays put beneath it as the page scrolls starts
@@ -1257,6 +1260,25 @@ a.history-title:hover { text-decoration: underline; }
 .step-what { flex: 1; min-width: 0; padding-top: 0.12rem; overflow-wrap: anywhere; }
 .step-choice .icon-map, .step-menu > summary > .icon-map { flex: none; width: 1.15rem; height: 1.15rem; margin: 0.27rem; color: var(--ink-2); }
 .step-choice > .fine { padding-top: 0.12rem; }
+.step-choice[hidden] { display: none; }
+/* The box over the list, which stays there as a long list scrolls. As you type, the list is of what has that in its name:
+   steps, as they always are, and under each its functions and files. */
+.step-find { position: sticky; top: -0.4rem; z-index: 1; max-width: none; margin: -0.4rem -0.4rem 0; padding: 0.5rem 0.5rem 0.4rem; background: var(--surface); }
+.step-find .search-icon { left: 1.15rem; top: calc(50% + 0.05rem); }
+.step-find input { background: var(--paper); }
+.step-name {
+  display: flex; align-items: baseline; gap: 0.7rem; width: 100%; padding: 0.25rem 0.65rem 0.25rem 3.05rem; border: 0; background: none; text-align: left;
+}
+.step-name:hover { background: var(--paper); }
+.step-name > :first-child { flex: 1; min-width: 0; font: 0.93rem/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+.step-name > :not(:first-child) { flex: none; color: var(--ink-3); font-size: 0.9rem; }
+.step-name > .is-done { color: var(--green); }
+.step-none { padding: 0.45rem 0.65rem; color: var(--ink-2); }
+/* While you look for something, the row that Enter goes to is the one that is filled, and not the step you are at. */
+.is-looking .step-choice[aria-current]:not(.is-picked) { --on: var(--surface); background: none; }
+.is-looking .step-choice[aria-current]:not(.is-picked):hover { --on: var(--paper); background: var(--paper); }
+.step-choice.is-picked { --on: var(--iris-wash); background: var(--iris-wash); }
+.step-name.is-picked { background: var(--iris-wash); }
 /* What there is to know of a step, on one line under its name. */
 .step-about { display: block; color: var(--ink-3); font-size: 0.9rem; font-weight: 400; }
 .step-choice[aria-current] .step-about { color: var(--ink-2); }
@@ -1265,11 +1287,15 @@ a.history-title:hover { text-decoration: underline; }
 
 /* Along the foot of the bar, a stretch for each step, which fills as you go: all of the guide at a glance. */
 .guide-strip { position: absolute; left: 0; right: 0; bottom: -1px; display: flex; align-items: flex-end; gap: 3px; pointer-events: none; }
-.guide-strip > span { --rest: var(--rule); flex: 1; height: 3px; background: linear-gradient(to right, var(--green) var(--part, 0%), var(--rest) 0); }
+.guide-strip > span { --rest: var(--rule); position: relative; flex: 1; height: 3px; background: linear-gradient(to right, var(--green) var(--part, 0%), var(--rest) 0); }
 .guide-strip > [aria-current] { --rest: var(--ink-3); height: 5px; }
 .guide-strip > .is-fresh:not(.is-done) { --rest: var(--amber); }
 .guide-strip > .is-changed, .guide-strip > .is-unseen { --rest: var(--amber); }
 .guide-strip > .is-done:is(.is-changed, .is-unseen) { background: var(--amber); }
+/* Standing on it while you find in the guide: a mark for each match in a step, and a taller one for the one you are at. */
+.guide-ticks { position: absolute; left: 0; right: 0; bottom: 100%; display: flex; align-items: flex-end; justify-content: space-evenly; }
+.guide-ticks i { width: 3px; height: 7px; border-radius: 1px 1px 0 0; background: #b58a00; }
+.guide-ticks .is-now { height: 11px; background: #d9620b; }
 
 /* A step's number in a circle: hollow until you have read it, then a tick; filled where you are. */
 .guide-n {
@@ -1329,6 +1355,25 @@ a.history-title:hover { text-decoration: underline; }
 .guide-sources a, .guide-sources span + span, .guide-sources a + span { border: 1px solid var(--rule); border-radius: 1em; padding: 0 0.6em; color: var(--ink-2); text-decoration: none; overflow-wrap: anywhere; }
 .guide-sources a:hover { border-color: var(--ink-3); color: var(--ink); }
 .guide-sources .is-ours { border: 1px dotted var(--ink-3); }
+
+/* Finding in the guide, by Ctrl+F: a box over the top right of the page, as the window's GitHub panel has. It is under the bar,
+   which says which step you are at as it takes you from one to the next. */
+.guide-find {
+  position: fixed; z-index: 3; top: calc(2 * var(--bar) + 6px); right: 20px; display: flex; align-items: center; width: min(380px, calc(100vw - 40px));
+  padding: 3px 4px 3px 12px; background: var(--surface); border: 1px solid color-mix(in srgb, var(--ink-3) 45%, var(--rule)); border-radius: 8px; box-shadow: 0 2px 10px rgb(0 0 0 / 0.18);
+}
+.in-desktop .guide-find { top: calc(var(--bar) + 6px); }
+.guide-find[hidden] { display: none; }
+.guide-find input { flex: 1; min-width: 60px; padding: 4px 0; border: 0; background: none; }
+.guide-find input:focus-visible { outline: none; }
+.guide-find:focus-within { border-color: var(--iris); }
+.guide-find output { flex: none; padding: 0 6px 0 8px; color: var(--ink-3); font-size: 0.93rem; white-space: nowrap; }
+.guide-find output + button { margin-left: 4px; }
+.guide-find button { flex: none; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; background: none; }
+.guide-find button:not([disabled]):hover { background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.guide-find button[disabled] { opacity: 0.4; cursor: default; }
+::highlight(guide-found), ::highlight(guide-named) { background-color: var(--found); color: #17202b; }
+::highlight(guide-found-now), ::highlight(guide-landed) { background-color: var(--found-now); color: #17202b; }
 
 /* The items of a step: lines of code, with what to see in them above and why they are so below, or a why about the step
    as a whole. Each closes to its heading and the line that says what it is. The heading stays under the bar while the

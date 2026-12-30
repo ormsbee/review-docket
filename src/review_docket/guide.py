@@ -1518,6 +1518,39 @@ def _in_colors(path: str, rows: Iterable, files: Files | None) -> list[Markup]:
     return found
 
 
+def _named(place: dict, inside: Iterable, files: Files | None) -> list[tuple[str, int]]:
+    """The functions and classes that an item shows the beginning of, or is inside of. Each has which of its rows says so,
+    from 0 for the first of the lines over its code. One the pull request takes out is there too, but if it is there after
+    all, as when it only moved, it goes by where it is now."""
+    side = "old" if place["side"] == "old" else "new"
+    rows = [(side, line, said) for line, said in inside]
+    rows += [(_side(row), row[1] if _side(row) == "old" else row[2], row[3]) for row in place["rows"]]
+    found: dict[str, int] = {}
+    for each in ("new", "old"):
+        names = sources_of.names_on(
+            place["path"], [(line, said) for of, line, said in rows if of == each],
+            files.text(place["path"], each) if files and any(of == each for of, _, _ in rows) else None,
+        )
+        for index, (of, line, _) in enumerate(rows):
+            if of == each and line in names:
+                found.setdefault(names[line], index)
+    return list(found.items())
+
+
+def _held(places: Iterable[dict]) -> dict:
+    """What there is to go to in a step by its name: its functions and classes, and its files. Each has the item it is in, and a
+    function has the row, as _named says. One that is in several items goes by the one it begins in, or by the first."""
+    names: dict[tuple[str, str], tuple[bool, list]] = {}
+    files: dict[str, str] = {}
+    for place in places:
+        files.setdefault(place["path"], place["mark"])
+        for name, row in place["named"]:
+            begins, key = row >= len(place["within"]), (place["path"], name)
+            if key not in names or (begins and not names[key][0]):
+                names[key] = (begins, [name, place["path"], place["mark"], row])
+    return {"names": [entry for _, entry in names.values()], "files": [list(each) for each in files.items()]}
+
+
 def _side(row) -> str:
     return "old" if row[0] == "-" or row[2] is None else "new"
 
@@ -1599,7 +1632,7 @@ def shown(kept: dict, marked: Marks, *, repo: str, number: int, reader: str = ""
             "tag": about["tag"], "mark": str(about["mark"]), "done": about["mark"] in marked.read, "ready": step is not None, "related": [],
             "fresh": fresh[about["n"]]["how"] if about["n"] in fresh else "", "news": fresh[about["n"]]["news"] if about["n"] in fresh else "",
             "was": (update.get("was") or {}).get(str(about["n"]), ""),
-            "changed": in_words(step["changed"]) if step and step.get("changed") and about["n"] in written else "",
+            "changed": in_words(step["changed"]) if step and step.get("changed") and about["n"] in written else "", "held": _held(()),
             "size": " ".join(filter(None, (f"+{added:,}" if added else "", f"−{removed:,}" if removed else ""))),
             "files": ", ".join(names) if len(names) < 4 else f"{len(names)} files", "all_files": ", ".join(names), "asks": 0,
         }
@@ -1628,13 +1661,13 @@ def shown(kept: dict, marked: Marks, *, repo: str, number: int, reader: str = ""
                         for row, code in zip(place["rows"], _in_colors(place["path"], place["rows"], files), strict=True)
                     ],
                     "whys": [why(item) for item in step["whys"] if item["place"] == index],
-                    "asks": asks,
+                    "asks": asks, "named": _named(place, inside, files),
                 })
             view.update(
                 explain=paragraphs(step["explain"]), sources=sources(step["sources"]), diagram=step["diagram"], places=places,
                 done=all(place["done"] for place in places) if places else view["done"],
                 whys=[why(item) for item in step["whys"] if item["place"] is None],
-                whole=[ask(item) for item in step["asks"] if item["place"] is None], asks=len(step["asks"]),
+                whole=[ask(item) for item in step["asks"] if item["place"] is None], asks=len(step["asks"]), held=_held(places),
             )
         steps.append(view)
     for view in steps:

@@ -194,7 +194,8 @@ other row with panes kept open carries a fainter one.
   Shift+Enter (or the box's arrows) go to the next match and the one before, and Escape
   closes it. Ctrl+F and Ctrl+L belong to the GitHub panel only while the keyboard is in it
   (or to a tab of your own, while it is there), so they do nothing in the list, a terminal,
-  or the details. Moving to another pull request closes the find box.
+  or the details. Moving to another pull request closes the find box. A guide has a find box
+  like it, which finds in all of the guide's steps: see [Finding in one](review-guides.md#finding-in-one).
 - **A GitHub panel opens again on the page you left it on** once its pane is gone: closed to
   make room for others, or gone with the window. Leave a pull request on its files, say, and
   that is where its GitHub panel opens next time, even after a restart. The page loads
@@ -369,7 +370,7 @@ on Linux; see [Setup](../README.md#setup).)
   launcher` makes (see [In your list of applications](#in-your-list-of-applications) above):
   its name and icon are in the Dock and the app switcher. Started from a terminal, those say
   "python", though the menu bar still says Review Docket.
-- **Finding is a Mac's.** In the GitHub panel, ⌘G and ⇧⌘G go to the next match and the one
+- **Finding is a Mac's.** In the GitHub panel, and in a guide, ⌘G and ⇧⌘G go to the next match and the one
   before, opening the find box again with its words if it was closed, and ⌘E looks for what
   you picked out on the page.
 - **The GitHub panel's strip is Safari's.** Its address leaves out `https://` until you

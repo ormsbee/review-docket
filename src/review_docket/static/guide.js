@@ -15,6 +15,9 @@
 // A guide can be brought up to date with new commits. The one you have stays until that is done. Then this takes in the steps
 // that changed, and leaves you where you were, by the step and the line, even if steps have other numbers now.
 //
+// Ctrl+F, or ⌘F on a Mac, finds in all of the guide, the steps that are not on show and what is closed among them. The list of
+// the steps finds a file or a function by its name.
+//
 // Nothing here makes markup of what Claude wrote. The server escapes it, and the map is drawn out of text and lines. The one page
 // that Claude does write, an interactive you asked for, is shown in a frame that can do nothing to this page (see interactive.py).
 (() => {
@@ -193,10 +196,21 @@
   function pick(choice) {
     choice.closest(".step-menu").open = false;
     picked = true;
-    go(Number(choice.dataset.go));
+    if (choice.dataset.item) goAnd(Number(choice.dataset.go), () => land(choice.dataset));
+    else go(Number(choice.dataset.go));
   }
 
-  window.addEventListener("hashchange", () => show({ top: true }));
+  // Go to a step, unless you are at it, and do something there once it is on show.
+  function goAnd(number, then) {
+    if (wanted() === number) return then();
+    window.addEventListener("hashchange", () => setTimeout(then, 0), { once: true });
+    go(number);
+  }
+
+  window.addEventListener("hashchange", () => {
+    show({ top: true });
+    wentElsewhere();
+  });
 
   // The left and right arrows are the bar's two, as they go from day to day in History. Where they do something already they
   // are left to it: in a box you write in, in a dialog, and in code with more to its side than you can see.
@@ -224,7 +238,7 @@
     const inside = event.target.closest(".guide-within");
     if (inside && window.getSelection().isCollapsed) return openFile(inside.closest(".guide-item"));
     const button = event.target.closest("button");
-    if (!button) return;
+    if (!button || button.closest(".guide-find")) return;
     if (button.closest(".step-choices")) pick(button);
     else if (button.dataset.go) go(Number(button.dataset.go));
     else if (button.dataset.turn) go(wanted() + Number(button.dataset.turn));
@@ -346,6 +360,7 @@
     if (done) item.dataset.done = "";
     else delete item.dataset.done;
     delete item.dataset.reopened;
+    delete item.dataset.found;
     item.querySelector("[data-tick]").setAttribute("aria-pressed", String(done));
     setItem(item, done);
   }
@@ -399,8 +414,14 @@
   function toggle(item) {
     const closed = !("closed" in item.dataset);
     keepingHeading(item, () => setItem(item, closed));
-    delete item.dataset.reopened;            // you have said how you want this one, so the questions leave it so
-    send(`${address}/marks`, { session: guide.dataset.session, item: item.dataset.item, closed: closed ? "1" : "0" });
+    keepSo(item);
+  }
+
+  // You have said how you want this one, so the questions leave it so, and so does what you find.
+  function keepSo(item) {
+    delete item.dataset.reopened;
+    delete item.dataset.found;
+    send(`${address}/marks`, { session: guide.dataset.session, item: item.dataset.item, closed: "closed" in item.dataset ? "1" : "0" });
   }
 
   function keepingHeading(item, change) {
@@ -413,10 +434,19 @@
   // Open a question in an item, or close it to its first line: one Claude answered as it made the guide, one for the author,
   // or what you asked. Those of Claude's own begin closed, so it is the ones you opened that are kept track of.
   function toggleFold(fold) {
-    const closed = !("closed" in fold.dataset);
+    setFold(fold, !("closed" in fold.dataset));
+    keepFoldSo(fold);
+  }
+
+  function setFold(fold, closed) {
     if (closed) fold.dataset.closed = "";
     else delete fold.dataset.closed;
     fold.querySelector("[data-open-fold]").setAttribute("aria-expanded", String(!closed));
+  }
+
+  function keepFoldSo(fold) {
+    delete fold.dataset.found;
+    const closed = "closed" in fold.dataset;
     const how = "beginsClosed" in fold.dataset ? { opened: closed ? "0" : "1" } : { closed: closed ? "1" : "0" };
     send(`${address}/marks`, { session: guide.dataset.session, item: fold.dataset.fold, ...how });
   }
@@ -437,6 +467,7 @@
   // you had closed that has a question opens, since the question would not be seen otherwise, and closes again as the
   // questions go. The others stay as you left them.
   function switchQuestions(button) {
+    openFor(null);                           // what is open for a match is not open by itself, and is opened again after this
     const steady = topmost("[data-ask], [data-reopened] .guide-inside");
     const on = !("questions" in guide.dataset);
     holding(steady, () => {
@@ -450,6 +481,7 @@
     });
     button.setAttribute("aria-pressed", String(on));
     send(`${address}/marks`, { session: guide.dataset.session, questions: on ? "1" : "0" });
+    findAgain();
   }
 
   // ------------------------------------- choosing lines, to ask about or comment on
@@ -1237,17 +1269,13 @@
   function goToQuestion(question) {
     const exchange = exchangeOf(question);
     if (!exchange) return;
-    const show = () => {
+    goAnd(Number(exchange.closest(".guide-talk").dataset.n), () => {
       const item = exchange.closest(".guide-item");
       if (item && "closed" in item.dataset) toggle(item);
       const talk = exchange.closest(".guide-fold");
       if ("closed" in talk.dataset) toggleFold(talk);
       exchange.scrollIntoView({ block: "center" });
-    };
-    const number = Number(exchange.closest(".guide-talk").dataset.n);
-    if (wanted() === number) return show();
-    window.addEventListener("hashchange", () => setTimeout(show, 0), { once: true });
-    go(number);
+    });
   }
 
   // The bar says that Claude is answering, and then that it has, until you have the answer in front of you: by then you may
@@ -1300,6 +1328,7 @@
     was.part.replaceWith(part);
     parts.set("guide-asked", { part, sent });
     placeTalks();
+    findAgain();
     if (answered) {
       seen = "";                             // it is news on its row, unless you have the keyboard here
       noteSeen();
@@ -1443,14 +1472,129 @@
   // that Claude has written.
   function whatChoosing() {
     const menu = guide.querySelector(".step-menu[open]");
-    return menu && { menu, on: menu.contains(document.activeElement) ? document.activeElement.dataset.go ?? "" : null };
+    if (!menu) return null;
+    const field = menu.querySelector("input");
+    const typing = field === document.activeElement ? [field.selectionStart, field.selectionEnd] : null;
+    return { menu, words: field.value, typing, on: menu.contains(document.activeElement) ? document.activeElement.dataset.go ?? "" : null };
   }
 
-  function goOnChoosing({ menu, on }) {
+  function goOnChoosing({ menu, words, typing, on }) {
     if (menu.isConnected) return;
     const now = guide.querySelector(".step-menu");
+    const field = now.querySelector("input");
+    now.dataset.goesOn = "";                 // you had it open already: see where it is opened
     now.open = true;
-    if (on !== null) (on ? choiceOf(on) : now.querySelector("summary"))?.focus({ preventScroll: true });
+    field.value = words;
+    narrow(now);
+    if (typing) {
+      field.focus({ preventScroll: true });
+      field.setSelectionRange(...typing);
+    } else if (on !== null) (on ? choiceOf(on) : now.querySelector("summary"))?.focus({ preventScroll: true });
+  }
+
+  // ---------------------------------------- a file or a function, by its name
+
+  // The box over the list of the steps. The list is as it always is until you type in it. Then it is of the steps that have
+  // that in their own names or in those of the functions and files they show, which are under them. The keyboard stays in
+  // the box: the arrows go up and down the list, and Enter goes to the row that is filled.
+  let filled = null;           // that row
+
+  function fill(row) {
+    filled?.classList.remove("is-picked");
+    filled = row ?? null;
+    filled?.classList.add("is-picked");
+  }
+
+  function narrow(menu) {
+    const words = plain(menu.querySelector("input").value.trim());
+    const has = (text) => Boolean(words) && plain(text).includes(words);
+    const marked = [];
+    const mark = (place) => {
+      const { text, nodes } = textIn(place);
+      if (has(text)) marked.push(rangeIn(nodes, plain(text).indexOf(words), words.length));
+    };
+    let first = null;
+    for (const old of menu.querySelectorAll(".step-name")) old.remove();
+    menu.querySelector(".step-choices").classList.toggle("is-looking", Boolean(words));
+    for (const choice of menu.querySelectorAll(".step-choice")) {
+      const { names, files } = JSON.parse(choice.dataset.held ?? '{"names": [], "files": []}');
+      const under = [
+        ...names.filter(([name]) => has(name)).map(([name, path, item, row]) => namedRow(choice, { name, path, item, row, where: path.split("/").at(-1) })),
+        ...files.filter(([path]) => has(path)).map(([path, item]) => namedRow(choice, { name: path, path, item, where: "file" })),
+      ];
+      const own = has(choice.dataset.title);
+      choice.hidden = Boolean(words) && !own && !under.length;
+      choice.after(...under);
+      mark(choice.querySelector(".step-what"));
+      for (const row of under) mark(row.firstElementChild);
+      first ??= own ? choice : under[0];
+    }
+    menu.querySelector(".step-none").hidden = !words || Boolean(first);
+    fill(first);
+    paintRanges("guide-named", marked);
+  }
+
+  function namedRow(choice, { name, path, item, row, where }) {
+    const there = guide.querySelector(`.guide-page[data-step="${choice.dataset.go}"] .guide-item[data-item="${item}"]`);
+    const done = there && "done" in there.dataset ? [element("span", "is-done", "Done")] : [];
+    const made = element("button", "step-name", element("span", "", name), ...done, element("span", "", where));
+    made.type = "button";
+    made.title = path;
+    Object.assign(made.dataset, { go: choice.dataset.go, item }, row === undefined ? {} : { row, name });
+    return made;
+  }
+
+  root.addEventListener("input", (event) => {
+    const menu = event.target.closest(".step-menu");
+    if (menu) narrow(menu);
+  });
+
+  // Opened, it has the keyboard in the box. Closed, it is put back to the whole list, for the next time.
+  root.addEventListener("toggle", (event) => {
+    const menu = event.target;
+    if (!menu.matches(".step-menu")) return;
+    const field = menu.querySelector("input");
+    if (!menu.open) {
+      field.value = "";
+      narrow(menu);
+    } else if ("goesOn" in menu.dataset) delete menu.dataset.goesOn;
+    else field.focus({ preventScroll: true });
+  }, true);
+
+  root.addEventListener("keydown", (event) => {
+    if (!event.target.closest(".step-find input") || event.isComposing) return;
+    const menu = event.target.closest(".step-menu");
+    if (event.key === "Escape" && event.target.value) {
+      event.preventDefault();
+      event.stopPropagation();               // or the list would close: what you typed goes first
+      event.target.value = "";
+      narrow(menu);
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      filled?.click();
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const rows = [...menu.querySelectorAll(".step-choice:not([hidden]), .step-name")];
+      if (!rows.length) return;
+      const from = filled ? rows.indexOf(filled) : rows.findIndex((row) => row.hasAttribute("aria-current"));
+      fill(rows[Math.max(0, Math.min(rows.length - 1, from + (event.key === "ArrowDown" ? 1 : -1)))]);
+      filled.scrollIntoView({ block: "nearest" });
+      document.getElementById("told").textContent = filled.getAttribute("aria-label") ?? [...filled.children].map((part) => part.textContent).join(", ");
+    }
+  });
+
+  // What you have gone to by its name: an item, at the top of the page, or a function, by the line of the item that begins it
+  // or says that the item is inside of it. Its name is marked there until you go to another step or find something.
+  function land({ item: mark, row, name }) {
+    const item = here().querySelector(`.guide-item[data-item="${mark}"]`);
+    if (!item) return;
+    if ("closed" in item.dataset) toggle(item);
+    const line = row === undefined ? null : [...item.querySelectorAll(".guide-code .guide-within"), ...rowsOf(item)][Number(row)];
+    const { text, nodes } = line ? textIn(line.cells[2]) : { text: "", nodes: [] };
+    if (!line || !text.includes(name)) return window.scrollBy(0, item.getBoundingClientRect().top - underBar() - 12);
+    const range = rangeIn(nodes, text.indexOf(name), name.length);
+    paintRanges("guide-landed", [range]);
+    bring(range, line.cells[2]);
   }
 
   // What you have written about a step, or after a question in it, and not sent yet, for when the step is drawn anew.
@@ -1701,6 +1845,304 @@
     scroller.focus({ preventScroll: true });
   }
 
+  // ------------------------------------------------------------- finding
+
+  // Ctrl+F, or ⌘F on a Mac. The box is as the window's GitHub panel has it: it finds as you type, says which match you are at
+  // and of how many, and Enter and Shift+Enter go from one to the next. A browser's own find would see only the step that is
+  // on show, and nothing that is closed in it, so this one has the words of the whole guide, and goes from step to step.
+  //
+  // A match in something closed opens that, and it closes again as you go on to the next, unless you have pressed or typed in
+  // it by then. What you are at as you close the box stays open, since that is what you were looking for. None of this
+  // changes what you are done with.
+  //
+  // The matches are marked with no change to the page: they are ranges of its text, and the stylesheet has their colors.
+  const finder = document.getElementById("guide-find");
+  const sought = finder.querySelector("input");
+  const isMac = /mac/i.test(navigator.platform);
+  const MOST_TICKS = 24;       // over a step's stretch of the bar, where more would run together
+  // What there is to read in a guide, piece by piece. What its buttons say is not, nor is what is in the boxes you write in.
+  // The map is a picture of the steps, and says nothing that they do not.
+  const PASSAGES = [
+    "h1", ".guide-prose > p", ".guide-because", ".guide-note", ".guide-latest", ".guide-what > b", ".guide-why-here",
+    ".guide-diagram h2", ".guide-flow > p", ".guide-flow li > span", ".guide-sources > a", ".guide-sources > :is(a, span) + span",
+    ".guide-path", ".guide-see", ".guide-within > td:nth-child(3)", ".guide-code [data-row] > td:nth-child(3)",
+    ".guide-why > h3 .guide-name > span:first-child", ".guide-folded > p:not(.guide-sources, .guide-after, .fine)",
+    "[data-said]", "div.guide-said > p:not(.guide-sources, .guide-after, .guide-waiting, .session-error, .fine)", ".guide-box > header > b",
+  ].join();
+  let matches = [];            // each has the passage it is in, where in what that says, and the number of the step
+  let at = -1;                 // the one you are at, of those
+  let turned = false;          // whether finding has taken you to another step since you opened the box
+
+  // Text as it is looked for: without its case, any space a plain one, and quotation marks straight. It is as long as it was, so
+  // that a place in it is the same place in the text.
+  function plain(text) {
+    let low = text.toLowerCase();
+    if (low.length !== text.length) low = text.replace(/[^]/gu, (each) => (each.toLowerCase().length === each.length ? each.toLowerCase() : each));
+    return low.replace(/\s/g, " ").replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"');
+  }
+
+  // What a part of the page says, and the pieces of text that say it, each with where in that it begins. The tags on it, such as
+  // Updated, are not of it, and nor is what the list of the steps says under a step's name.
+  function textIn(place) {
+    const nodes = [];
+    let text = "";
+    const kept = (node) => {
+      if (node.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT;
+      return node.matches(".tag, .step-about") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
+    };
+    const walk = document.createTreeWalker(place, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, kept);
+    while (walk.nextNode()) {
+      nodes.push([walk.currentNode, text.length]);
+      text += walk.currentNode.data;
+    }
+    return { text, nodes };
+  }
+
+  function rangeIn(nodes, from, length) {
+    const [first, firstAt] = nodes.findLast(([, begins]) => begins <= from);
+    const [last, lastAt] = nodes.findLast(([, begins]) => begins < from + length);
+    const range = document.createRange();
+    range.setStart(first, from - firstAt);
+    range.setEnd(last, from + length - lastAt);
+    return range;
+  }
+
+  // Color some text. A browser too old to do that goes to a match without marking it.
+  function paintRanges(name, ranges) {
+    if (!window.Highlight) return;
+    const all = new Highlight();
+    for (const range of ranges) all.add(range);
+    CSS.highlights.set(name, all);
+  }
+
+  // Made when it is first needed. There can be thousands of matches, as for one letter, and only those of the step on show need it.
+  const rangeOf = (match) => (match.range ??= rangeIn(match.nodes, match.from, match.length));
+
+  function seek() {
+    const words = plain(sought.value);
+    matches = [];
+    if (!words.trim()) return;
+    const asking = "questions" in guide.dataset;
+    for (const section of sections()) {
+      for (const place of section.querySelectorAll(PASSAGES)) {
+        if (!plain(place.textContent).includes(words) || (!asking && place.closest("[data-ask]"))) continue;
+        const { text, nodes } = textIn(place);
+        const said = plain(text);
+        for (let from = said.indexOf(words); from >= 0; from = said.indexOf(words, from + words.length)) {
+          matches.push({ place, text, nodes, from, length: words.length, step: Number(section.dataset.step) });
+        }
+      }
+    }
+  }
+
+  // What has to be open for a match to be seen: its item, unless it is in the item's heading or the line under that, and the
+  // question that it is the answer to.
+  const holders = ({ place }) => [place.closest(".guide-inside")?.closest(".guide-item"), place.closest(".guide-folded")?.closest(".guide-fold")].filter(Boolean);
+  const setPart = (part, closed) => (part.matches(".guide-item") ? setItem(part, closed) : setFold(part, closed));
+  const foundOpen = () => [...guide.querySelectorAll("[data-found]")];
+
+  // Open what a match is in, and close what was opened for another. With no match, only close. What you are looking at stays
+  // where it is on the screen.
+  function openFor(match) {
+    const needed = match ? holders(match) : [];
+    const closed = needed.filter((part) => "closed" in part.dataset);
+    for (const part of closed) {
+      setPart(part, false);
+      part.dataset.found = "";
+    }
+    const over = foundOpen().filter((part) => !needed.includes(part));
+    if (over.length) {
+      holding(match ? match.place : topmost("[data-found] > .guide-inside, [data-found] > .guide-folded"), () => {
+        for (const part of over) {
+          setPart(part, true);
+          delete part.dataset.found;
+        }
+      });
+    }
+    if (wanted() && (closed.length || over.length)) widen(here());
+  }
+
+  // Something that was opened for a match is as if you had opened it, once you do anything in it.
+  const keepOpen = (part) => (part.matches(".guide-item") ? keepSo(part) : keepFoldSo(part));
+  for (const doing of ["pointerdown", "focusin"]) {
+    root.addEventListener(doing, (event) => {
+      for (const part of foundOpen()) if (part.querySelector(":scope > .guide-inside, :scope > .guide-folded").contains(event.target)) keepOpen(part);
+    });
+  }
+
+  // Scroll to some text if it is out of sight, or behind the bar or the box. A long line of code scrolls sideways to it, too.
+  function bring(range, place) {
+    const code = place.matches("td") && place.closest(".guide-code");
+    if (code) {
+      const [words, edge] = [range.getBoundingClientRect(), code.getBoundingClientRect()];
+      if (words.left < edge.left || words.right > edge.right) code.scrollLeft += words.left - edge.left - code.clientWidth / 3;
+    }
+    finder.style.translate = "";
+    const words = range.getBoundingClientRect();
+    const top = Math.max(underBar() + 44, finder.hidden ? 0 : finder.getBoundingClientRect().bottom + 8);      // an item's heading is under the bar
+    const bottom = document.documentElement.clientHeight - 24;
+    if (words.top < top || words.bottom > bottom) window.scrollBy(0, words.top - top - (bottom - top) / 3);
+    // At the top of the page there is no scrolling text out from behind the box, so the box makes way.
+    const [now, box] = [range.getBoundingClientRect(), finder.getBoundingClientRect()];
+    if (now.bottom > box.top && now.top < box.bottom && now.right > box.left) finder.style.translate = `0 ${now.bottom + 8 - box.top}px`;
+  }
+
+  function goToMatch(index) {
+    at = index;
+    const match = matches[at];
+    if (match.step !== wanted()) {
+      // At once, since it has to be on show to be scrolled to. A browser's Back goes to where you were before you looked, however
+      // many steps this has taken you through since.
+      history[turned ? "replaceState" : "pushState"](null, "", `#at-${match.step}`);
+      turned = true;
+      show({ top: true });
+    }
+    openFor(match);
+    bring(rangeOf(match), match.place);
+    sayFound();
+  }
+
+  function sayFound() {
+    const step = wanted();
+    const mine = matches.filter((match) => match.step === step);
+    const said = at >= 0 || !matches.length ? `${at + 1}/${matches.length}` : mine.length ? `${mine.length} of ${matches.length} here` : `${matches.length} in other steps`;
+    finder.querySelector("output").textContent = sought.value.trim() ? said : "";
+    if (at < 0) finder.style.translate = "";
+    for (const button of finder.querySelectorAll("[data-find]")) button.disabled = !matches.length;
+    paintRanges("guide-found", mine.filter((match) => match !== matches[at]).map(rangeOf));
+    paintRanges("guide-found-now", at < 0 ? [] : [rangeOf(matches[at])]);
+    for (const stretch of guide.querySelectorAll("[data-strip]")) {
+      const there = matches.flatMap((match, index) => (match.step === Number(stretch.dataset.strip) ? [index] : []));
+      const count = Math.min(there.length, MOST_TICKS);
+      const now = there.includes(at) ? Math.floor(there.indexOf(at) * count / there.length) : -1;
+      const ticks = Array.from({ length: count }, (_, index) => element("i", index === now ? "is-now" : ""));
+      stretch.replaceChildren(...(count ? [element("span", "guide-ticks", ...ticks)] : []));
+    }
+  }
+
+  // The first match in this step from where you are: from the one you were at, if you are typing more of it, or else from the
+  // top of what you can see. If there is none after that, it is the first in the step, and -1 if the step has none.
+  function nearest(from) {
+    const step = wanted();
+    const mine = matches.flatMap((match, index) => (match.step === step ? [index] : []));
+    const isAfter = (match) => {
+      if (!from?.place.isConnected || from.step !== match.step) {
+        const seen = [...holders(match), match.place].findLast((part) => part.offsetParent) ?? match.place;      // or what it is closed in
+        return seen.getBoundingClientRect().bottom > underBar();
+      }
+      return from.place === match.place ? match.from >= from.from : Boolean(from.place.compareDocumentPosition(match.place) & Node.DOCUMENT_POSITION_FOLLOWING);
+    };
+    return mine.find((index) => isAfter(matches[index])) ?? mine[0] ?? -1;
+  }
+
+  // As you type, which never takes you to another step. If this one has none, the box says how many the others have, and Enter
+  // goes to them.
+  function lookFor() {
+    const was = matches[at];
+    seek();
+    const to = nearest(was);
+    if (to >= 0) return goToMatch(to);
+    at = -1;
+    openFor(null);
+    sayFound();
+  }
+
+  function findNext(by) {
+    if (!matches.length) return;
+    if (at >= 0) return goToMatch((at + by + matches.length) % matches.length);
+    // There is none in this step, or you have come to it by yourself.
+    const step = wanted();
+    const near = by > 0 ? nearest() : matches.findLastIndex((match) => match.step <= step);
+    const next = by > 0 ? Math.max(0, matches.findIndex((match) => match.step > step)) : matches.length - 1;
+    goToMatch(near >= 0 ? near : next);
+  }
+
+  // With the words you looked for before, picked out to type over. Not over a dialog, which has the page to itself.
+  function openFind() {
+    if (!sections().length || document.querySelector("dialog[open]")) return false;
+    const menu = guide.querySelector(".step-menu[open]");
+    if (menu) menu.open = false;
+    paintRanges("guide-landed", []);
+    if (finder.hidden) {
+      finder.hidden = false;
+      turned = false;
+      lookFor();
+    }
+    sought.focus({ preventScroll: true });
+    sought.select();
+    return true;
+  }
+
+  function closeFind() {
+    for (const part of foundOpen()) keepOpen(part);
+    matches = [];
+    at = -1;
+    sayFound();
+    finder.hidden = true;
+  }
+
+  // You have gone to another step by yourself. What was opened in the one you left closes, and the next match is from here.
+  function wentElsewhere() {
+    paintRanges("guide-landed", []);
+    if (finder.hidden) return;
+    openFor(null);
+    at = -1;
+    sayFound();
+  }
+
+  // Some of the page has been drawn anew, or it shows more or less than it did. Find it all again, and stay at the match you
+  // were at if it is still there.
+  function findAgain() {
+    if (finder.hidden) return;
+    if (!sections().length) return closeFind();
+    const was = matches[at];
+    seek();
+    const itemOf = ({ place }) => place.closest(".guide-item")?.dataset.item;
+    const same = (match) => match.from === was.from && (match.place === was.place || (!was.place.isConnected && match.text === was.text && itemOf(match) === itemOf(was)));
+    at = was ? matches.findIndex(same) : -1;
+    openFor(matches[at]);
+    sayFound();
+  }
+
+  sought.addEventListener("input", lookFor);
+  finder.addEventListener("keydown", (event) => {
+    if (event.isComposing) return;
+    if (event.key === "Enter" && event.target === sought) findNext(event.shiftKey ? -1 : 1);
+    else if (event.key === "Escape") closeFind();
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  finder.addEventListener("pointerdown", (event) => { if (event.target !== sought) event.preventDefault(); });      // the keyboard stays in the box
+  finder.addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (button?.dataset.find) findNext(Number(button.dataset.find));
+    else if (button) closeFind();
+  });
+
+  // In a browser, the same keys again, with the box already open, are for the browser's own find.
+  document.addEventListener("keydown", (event) => {
+    if (event.altKey || !(isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)) return;
+    const key = event.key.toLowerCase();
+    if (key === "f" && !event.shiftKey && (inDesktop || document.activeElement !== sought) && openFind()) event.preventDefault();
+    else if (key === "g" && isMac && !finder.hidden) {
+      event.preventDefault();
+      findNext(event.shiftKey ? -1 : 1);
+    }
+  });
+
+  // The window has those keys before the page does, and a Mac's Edit menu has them by name (see DocketWindow.open_find). With
+  // nothing looked for yet, or the box closed, the next match is a matter of opening it.
+  window.reviewDocketFind = (what) => {
+    if (what === "selection") {
+      const words = window.getSelection().toString().trim();
+      if (!words) return;
+      sought.value = words;
+      if (!finder.hidden) lookFor();
+    } else if (what === "open" || finder.hidden || !sought.value) openFind();
+    else findNext(what === "previous" ? -1 : 1);
+  };
+
   // ------------------------------------------------------------- the map
 
   function element(name, className, ...children) {
@@ -1843,6 +2285,7 @@
     goOnWhereLeft();
     show();
     if (sections().length) placeTalks();
+    findAgain();
     noteSeen();
   }
 

@@ -92,7 +92,7 @@ at. Rest the pointer there for the pull request's whole title. The arrows go to 
 and the step after, and so do the left and right arrow keys. Click the step's name for a list of
 them all, and the overview, to go to any of them. The list says which is the hardest part, how
 much of each you have done, which ones new commits changed, and which have something to ask the
-author.
+author. The box over the list finds a file or a function: see [Finding in one](#finding-in-one).
 
 **How far you are** shows as you mark items done. The ring around a step's number fills, and once
 all of its items are done, the number is a check. The line along the foot of the bar has a stretch
@@ -113,6 +113,34 @@ want to form your own view first. It is in the bar only at a step that has any, 
 Turn it on and each question shows right under the lines it is about, and what you are looking at does
 not move. An item you had closed opens if it has a question, and closes again when you turn the
 questions off. The switch stays as you leave it for that guide.
+
+## Finding in one
+
+**Ctrl+F** (⌘F on a Mac) finds in the whole guide, in a box at the top right, as it does in a GitHub
+panel. A browser's own find would see only the step on show, and nothing that is closed in it.
+
+- **It goes from step to step.** The box finds as you type, ignoring case, and says which match you are
+  at and how many there are. Enter and Shift+Enter, or the box's arrows, go to the next and the one
+  before, in whatever step that is. Typing never takes you to another step: if this one has no match, the
+  box says how many the others have, and Enter goes to them. The marks that stand on the line along the
+  foot of the bar are where the matches are.
+- **It opens what a match is in.** That can be an item you closed or are done with, or a question with its
+  answer. It closes again as you go on to the next match, unless you have clicked in it. The one you are at
+  stays open when you press Esc, which closes the box. An item you are done with is still done.
+- **What it looks through** is what there is to read: the explanations, the code, the questions and
+  their answers, where each comes from, and what you asked. It leaves out the drawing on the overview, and
+  the inside of an interactive. **Questions to ask** are found only while they show.
+- **In a browser**, press the keys again with the box open for the browser's own find. The browser's find is
+  also the one that looks through a whole file that **Show in file** opened.
+
+**To go to a file or a function**, click the step's name in the bar and type part of its name. The list is
+as it always is until you do. Then it shows the steps that have that in their titles, or in the files and
+functions they show, with those under each step. The arrow keys go up and down the list, and Enter goes to the row
+that is filled in. A function's name is marked where you arrive. Esc brings the whole list back, and then
+closes it.
+
+It finds the functions, classes, and tests that a step shows the beginning of, or shows some lines from the
+inside of. The rest of the pull request's are not in the guide, so they are not in the list.
 
 ## Asking about it
 

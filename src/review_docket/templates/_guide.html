@@ -230,6 +230,9 @@
 {% if news and step.n in news.steps %} <span class="tag guide-hard">Changed since</span>{% elif step.fresh %} <span class="tag guide-hard guide-fresh">{{ step.fresh }}</span>{% endif %}
 {%- endmacro %}
 
+{# What each step has that can be gone to by name, for the box over the list of them. guide.js makes the rows of it. #}
+{% macro holds(step) %}{{ step.held | tojson | forceescape }}{% endmacro %}
+
 {# How a step stands, as the classes that say so wherever it has its number. #}
 {% macro standing(step) -%}
 {% if step.done %} is-done{% endif %}{% if not step.ready %} is-coming{% endif %}{% if news and step.n in news.steps %} is-changed{% elif step.fresh %} is-fresh{% if step.news %} is-unseen{% endif %}{% endif %}
@@ -280,10 +283,16 @@
     <details class="step-menu">
       <summary data-pr="{{ page.ref }}" title="{{ page.ref }}{% if page.title %}: {{ page.title }}{% endif %}"><span class="guide-n"><span data-here-n></span></span>{{ icon("map") }}<span class="guide-here"><span class="guide-pr" hidden><span class="guide-repo"><span class="guide-wide">{{ owner }}/</span>{{ repo }}</span><span>#{{ number }}</span>{% if page.title %}<span class="guide-title guide-wide">· {{ page.title }}</span>{% endif %}</span><span class="guide-at">Overview</span></span><span class="guide-of"></span>{{ icon("caret") }}</summary>
       <div class="step-choices" role="group" aria-label="Go to">
+        <div class="search step-find" role="search">
+          <label class="visually-hidden" for="step-find">Find a file or function</label>
+          <svg class="search-icon" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><circle cx="6.75" cy="6.75" r="4.6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M10.3 10.3 14 14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          <input id="step-find" type="search" placeholder="Find a file or function" autocomplete="off" spellcheck="false">
+        </div>
         <button type="button" class="step-choice" data-go="0" data-title="Overview">{{ icon("map") }}<span class="step-what">Overview</span><span class="fine" data-done-count>{{ guide.done }} of {{ guide.steps | length }} done</span></button>
         {% for step in guide.steps %}
-        <button type="button" class="step-choice{{ standing(step) }}" data-go="{{ step.n }}" data-title="{{ step.plain }}"><span class="guide-n"><span>{{ step.n }}</span></span><span class="step-what">{{ step.title }}<span class="step-about">{% if step.tag %}<span>{{ step.tag }}</span>{% endif %}{% if not step.ready %}<span>{{ "Not written yet" if making and making.id == guide.session else "Not written" }}</span>{% endif %}<span data-part hidden></span>{% if news and step.n in news.steps %}<span class="step-news">Changed by new commits</span>{% elif step.fresh %}<span class="step-news guide-fresh">{{ "Updated for new commits" if step.fresh == "Updated" else step.fresh }}</span>{% endif %}{% if step.asks %}<span>{{ step.asks }} question{{ "" if step.asks == 1 else "s" }} to ask</span>{% endif %}</span></span></button>
+        <button type="button" class="step-choice{{ standing(step) }}" data-go="{{ step.n }}" data-title="{{ step.plain }}" data-held="{{ holds(step) }}"><span class="guide-n"><span>{{ step.n }}</span></span><span class="step-what">{{ step.title }}<span class="step-about">{% if step.tag %}<span>{{ step.tag }}</span>{% endif %}{% if not step.ready %}<span>{{ "Not written yet" if making and making.id == guide.session else "Not written" }}</span>{% endif %}<span data-part hidden></span>{% if news and step.n in news.steps %}<span class="step-news">Changed by new commits</span>{% elif step.fresh %}<span class="step-news guide-fresh">{{ "Updated for new commits" if step.fresh == "Updated" else step.fresh }}</span>{% endif %}{% if step.asks %}<span>{{ step.asks }} question{{ "" if step.asks == 1 else "s" }} to ask</span>{% endif %}</span></span></button>
         {% endfor %}
+        <p class="step-none" role="status" hidden>No step, file, or function here has that in its name.</p>
       </div>
     </details>
     <button type="button" class="guide-news" data-news hidden></button>
