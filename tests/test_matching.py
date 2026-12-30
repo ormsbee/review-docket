@@ -232,12 +232,13 @@ def test_a_session_matched_as_work_does_not_move_a_pull_request_into_your_turn(t
     manager = SessionManager(config)
     manager.connect(matching.tracked_pulls(conn)[0], THREE, found_in=WORKED)        # PR2, which nobody has begun to review
     state = StateStore(config.state_dir, config.local_state_dir)
+    now = datetime(2026, 12, 3, tzinfo=timezone.utc)         # the day after PR2 last changed: by the real clock it would have stalled
 
     def lane_of(pr_id: str) -> str:
-        board = build_board(conn, config, state, Filters(), sessions=manager.store.by_pr())
+        board = build_board(conn, config, state, Filters(), now=now, sessions=manager.store.by_pr())
         return next(lane.key for lane in board.lanes for group in lane.groups + lane.snoozed for row in group.rows if row.id == pr_id)
 
-    manager.store.update(THREE, finished_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))     # worked in just now
+    manager.store.update(THREE, finished_at=now.strftime("%Y-%m-%dT%H:%M:%SZ"))     # worked in just now
     assert lane_of("PR2") == "not_started"
     manager.store.relink(THREE, "PR2", MATCHED)
     assert lane_of("PR2") == "your_turn"

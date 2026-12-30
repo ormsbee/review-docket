@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from review_docket import db
+from review_docket import db, mentions
 from review_docket.config import ConfigError, parse_config
 from review_docket.mentions import excerpt, find_mention, mentions_in, plain_text
 from review_docket.state import PrState, StateStore
@@ -21,6 +21,13 @@ CORE = "openedx/openedx-core"
 ADVISORY = "openedx/openedx-core-ghsa-1234-abcd"
 NOW = datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc)
 FETCH = {"X-Requested-With": "fetch"}
+
+
+@pytest.fixture(autouse=True)
+def the_list_goes_back_from_then(monkeypatch):
+    """A sync goes by the real clock for how far back to look, and by that one all that is mentioned here gets too old."""
+    window_start = mentions.window_start
+    monkeypatch.setattr(mentions, "window_start", lambda config, now=None: window_start(config, now or NOW))
 
 
 # ----------------------------------------------------------- finding them
