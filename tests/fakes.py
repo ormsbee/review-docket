@@ -155,6 +155,8 @@ class FakeGitHub:
         self.review_requests: list[tuple[str, str]] = []   # (pull request, user) asked for by the app
         self.rest_calls: list[tuple[str, str, dict | None]] = []
         self.refuse: str | None = None               # a message to refuse every mutation with
+        self.named: list[str] = []                   # every pull request asked about by name, from the search box
+        self.renamed: dict[str, str] = {}            # a repository's old name, in lower case, and the one it has now
         # Whether an issue's closing pull requests include those merged or closed, as the epic query asks GitHub not to.
         self.epics_list_closed = False
 
@@ -297,6 +299,15 @@ class FakeGitHub:
                     match = stub_of(pr)
             data[f"r{index}"] = {"issueOrPullRequest": match}
         return data
+
+    def _Named(self, document, variables):
+        self.named.append(f"{variables['owner']}/{variables['name']}#{variables['number']}")
+        asked = f"{variables['owner']}/{variables['name']}".lower()
+        repo = self.renamed.get(asked, asked).lower()
+        for thread in (*self.prs.values(), *self.issues.values()):
+            if thread["repository"]["nameWithOwner"].lower() == repo and thread["number"] == variables["number"]:
+                return {"repository": {"issueOrPullRequest": thread}}
+        return {"repository": None}
 
     def _Branches(self, document, variables):
         data = {}

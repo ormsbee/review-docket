@@ -25,8 +25,11 @@ sensitive pull request is on the list, the eye that masks their names or shows t
 [Sensitive pull requests](data-and-privacy.md#sensitive-pull-requests)).
 
 The search box narrows the list as you type. It only looks through the local cache, so
-it costs nothing and never calls GitHub. A row is kept when every word you type is
-somewhere in its title, its repository and number, its author, or its sentence.
+it costs nothing and never calls GitHub, except to look up a pull request that you name
+there and that is not on your list (see [Watching any pull
+request](#watching-any-pull-request)). A row is kept when every word you type is
+somewhere in its title, its repository and number, its author, or its sentence. A link to
+a pull request finds the row of that one alone.
 
 **The filters down the left** narrow the list to the rows that share one thing:
 
@@ -91,7 +94,8 @@ browser), `d` shows its details, `u` shows the [guide](review-guides.md) to it, 
 have one made, `n` shows your notes on it, `e` opens its checkout in your
 editor, `p` pins it, `s` snoozes it (or
 wakes a snoozed one), `m` opens the list of lanes to move it to, `@` opens the list of
-mentions, `h` opens History, and `/` jumps to the search box. In a browser `Esc` closes the
+mentions, `h` opens History, and `/` jumps to the search box, to find a pull request or to
+paste the link of one to watch. In a browser `Esc` closes the
 details panel. Press `?` for the full list on screen.
 [Quick reference](quick-reference.md) has the keys in a table.
 
@@ -99,8 +103,8 @@ details panel. Press `?` for the full list on screen.
 
 - **Tracked pull requests**: open ones where a review is requested from you or a team you
   are on, ones you have reviewed or commented on, ones you wrote, everything in the
-  repositories and epics you watch, and the ones you chose to watch from the list of
-  mentions.
+  repositories and epics you watch, and the ones you chose to watch, from the search box or
+  the list of mentions.
 - **Epics**: an epic is any issue that has sub-issues, whatever its labels. A pull request
   belongs to an epic when an issue it is linked to sits under that epic. Formal links
   ("Closes #12", the Development sidebar) are preferred; mentions in either direction are
@@ -119,6 +123,35 @@ details panel. Press `?` for the full list on screen.
 **Group by**, above the lanes, gathers each lane's rows under any of these, or by label or
 repository. Grouped by advisory, a fix and its backports sit together under the advisory's
 ID and the repository it is for, and everything that is not security work comes after.
+
+## Watching any pull request
+
+To put a pull request on your list that nothing else puts there, paste its link in the
+search box. Any page of it will do, such as its files or one of its comments. If it is on
+your list already, the list shows its row. If it is not, the app looks it up on GitHub at
+once, and shows its title and author, and whether it is open, in place of the rows.
+
+- **Watch**, or `Enter`, keeps it on your list as one you watch, without telling GitHub
+  anything. A sync starts, and when it is done the box is cleared and the new row is
+  selected, in whatever lane the rules give a pull request you watch. It stays while it is
+  open. Press `Enter` right after you paste, and it is watched as soon as GitHub has said
+  that it is open.
+- **Stop watching** takes it off again: there until the sync is done, and from then on in
+  its lane marker's list (see [Pull requests you only
+  watch](lanes.md#pull-requests-you-only-watch)).
+- **GitHub** opens it there: in your usual browser from the desktop window, and in the
+  window kept for GitHub from a browser.
+
+Nothing is watched until you say so, and looking one up changes nothing on GitHub. Only an
+open pull request can be watched. One that has merged or closed has the link to GitHub and
+nothing else, and so has an issue, or a pull request in a repository that your configuration
+leaves out (`exclude_repos` under `[track]`).
+
+A short name works too: `openedx/openedx-core#12`, or `openedx-core#12` when a repository of
+that name is on your list. It can be an issue's as well as a pull request's, and it narrows
+the list as you type it, so it is looked up only when you press `Enter` and nothing on your
+list matches it. A second `Enter` watches it. A link typed by hand is looked up once you
+pause. What GitHub said is kept for five minutes, and is asked for again after that.
 
 ## Syncing
 

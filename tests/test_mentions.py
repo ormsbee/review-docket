@@ -484,13 +484,13 @@ def test_the_list_of_mentions_agrees_that_a_row_you_stopped_tracking_has_gone(tm
 def test_a_row_you_only_watch_has_binoculars_before_its_sentence_and_says_why(tmp_path):
     client, *_ = an_app(tmp_path, followed=[(6, ())], track={"watch_repos": ["openedx/watched"]})
     page = client.get("/").text
-    assert 'title="Watching. You chose to watch it, from the list of mentions."' in board_row(page, "PR6")
+    assert 'title="Watching. You chose to watch it."' in board_row(page, "PR6")
     assert "icon-binoculars" in board_row(page, "PR6") and "icon-binoculars" not in board_row(page, "PR1")
     # The binoculars say you only watch it, so its sentence does not say so again.
     assert "</span>Open, but no reviewer has been asked.</p>" in board_row(page, "PR6") and "follow" not in board_row(page, "PR6").split('class="reason"')[1].split("</p>")[0].split("</span>")[-1]
     # The details say so too, and so does the status the desktop window's strip shows.
     assert 'class="standing-reason"><span class="watching"' in client.get("/pr/PR6?partial=1").text
-    assert client.get("/pr/PR6/status").json()["watching"] == "You chose to watch it, from the list of mentions."
+    assert client.get("/pr/PR6/status").json()["watching"] == "You chose to watch it."
     assert client.get("/pr/PR1/status").json()["watching"] == ""
 
 

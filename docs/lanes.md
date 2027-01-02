@@ -125,7 +125,7 @@ there is nothing to go back to. `Esc` closes the list.
 
 **Binoculars before a row's sentence** mean you only watch it: you are neither its author
 nor one of its reviewers, and it is on your list because you stepped back from reviewing it,
-chose to watch it from the list of mentions, or watch its repository or an epic it is under.
+chose to watch it yourself, or watch its repository or an epic it is under.
 Rest the pointer on them to see which. They are there whatever the sentence says, so a lane
 can be scanned for them, and the rail's **Watching**, under "Your part", lists just those
 rows.
@@ -155,8 +155,11 @@ you off its reviewers again. If you had stepped back from reviewing it, that is 
 you watch it by hand, you still do: **Stop watching** is in the same list. If GitHub
 refuses, the notice says why, and nothing changes.
 
-**To take off a pull request you chose to watch** (with Watch, from the list of mentions),
-choose **Stop watching** at the foot of the same list. The row goes at once, and the notice
+**To watch a pull request that is not on your list**, paste its link in the search box: see
+[Watching any pull request](using.md#watching-any-pull-request). One that mentions you has
+**Watch** in the list of mentions too.
+
+**To take off a pull request you chose to watch**, choose **Stop watching** at the foot of the same list. The row goes at once, and the notice
 under the top bar offers **Undo** for a few seconds. If something else also puts the pull
 request on your list (you have commented on it, say), the list says so under **Stop
 watching**, and the row stays. A pull request on your list only because you watch its

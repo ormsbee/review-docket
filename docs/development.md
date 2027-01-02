@@ -57,12 +57,13 @@ checks a pull request's commit messages (`.github/workflows/commitlint.yml`).
 | Module | Job |
 |---|---|
 | `sync.py`, `queries.py`, `github.py` | Fetch from GitHub into the cache (`db.py`) |
-| `refs.py`, `grouping.py` | Find references in text; work out epics, stacks, and security advisories |
+| `refs.py`, `grouping.py` | Find references in text, and read what the search box names; work out epics, stacks, and security advisories |
 | `status.py` | The lane rules, and how far a reading may change them |
 | `effort.py` | How much there is to read in a pull request, and which are marked as quick to review or large |
 | `finished.py` | Recently finished: which merged and closed pull requests stay on the list, and until when |
 | `ai.py` | What Claude is shown, how it is asked, and the pass that keeps readings current |
 | `state.py` | Pins, lane changes, pull requests tracked by hand, and finished ones cleared, split between the shared and local stores |
+| `lookup.py` | A pull request named in the search box that is not on your list: ask GitHub what it is, and offer to watch it |
 | `mentions.py` | Find mentions of you in what people wrote, and build the list of them |
 | `history.py` | History: notice where each pull request moved and who moved it, write that down, and build the dialog's days |
 | `checkout.py` | Check a pull request out without touching your own clones |

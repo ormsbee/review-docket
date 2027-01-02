@@ -238,7 +238,7 @@ The list is made to be worked from the keyboard:
 | `p` | Pin it to the top of its lane |
 | `s` | Snooze it: set it aside for a week, or until someone next acts on it |
 | `m` | Move it to another lane, which holds until someone next acts on it |
-| `/` | Go to the search box |
+| `/` | Go to the search box, to find a pull request on your list, or to paste the link of one to watch |
 | `@` | Show where you were mentioned lately, on pull requests and on issues |
 | `h` | Show History: what happened to your pull requests, one day at a time |
 | `?` | Show every key |

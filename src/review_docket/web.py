@@ -39,6 +39,7 @@ from .checkout import CheckoutError
 from .config import EFFORTS, Config
 from .github import GitHubClient, GitHubError, find_token
 from .history import Recorder, build_history, listed_ids, note_reading, seen_url, spent_today
+from .lookup import Answer, Lookups, ask, build_offer, from_form, is_sensitive, refusal
 from .mentions import build_mentions, count_new
 from .notes import NotesChanged, add_to_notes, read_notes, write_notes
 from .sessions import BLANK, GUIDE, Looked, PullRequest, SessionError, SessionManager, describe, editor_name
@@ -424,6 +425,8 @@ def create_app(
     # The pull requests you asked for your own review on from the list of mentions, while this app has run: the
     # list says so until the next sync brings them onto your list, and offers to take the request back.
     requested_here: set[str] = set()
+    # What GitHub said of the pull requests you named in the search box, these last few minutes.
+    lookups = Lookups()
     sessions = session_manager or SessionManager(config)
     terminals = terminal_manager or TerminalManager(sessions, holders_dir(config.data_dir))
     sessions.has_keyboard = terminals.has_keyboard      # a turn that ends in the terminal you are typing in is not news
@@ -586,12 +589,15 @@ def create_app(
                 conn, config, store, filters,
                 show_sensitive=wants_sensitive(request), sessions=sessions.store.by_pr(),
                 in_terminal=terminals.live(), now=clock() if clock else None, used=sessions.store.used(),
+                called_now=called_now,
             )
             mentions_new = count_new(conn, config, store, clock() if clock else None)
             state = manager.snapshot(data.last_sync)
             synced = None if partial else sync_view(conn, state)
         finally:
             conn.close()
+        answer = lookups.get(data.named, now()) if data.named else None
+        offer = build_offer(data, answer, config, store, syncing=state["running"], now=now())
 
         def link(**changes) -> str:
             params = filters.params(**changes)
@@ -602,6 +608,7 @@ def create_app(
             "_board.html" if partial else "board.html",
             {
                 "board": data,
+                "offer": offer,
                 "filters": filters,
                 "link": link,
                 "groupings": GROUPINGS,
@@ -616,6 +623,53 @@ def create_app(
                 "usage": build_view(usage) if usage.on else None,
             },
         )
+
+    def called_now(asked) -> str | None:
+        """What GitHub calls a pull request that you named, if it has been asked about it lately."""
+        answer = lookups.get(asked, now())
+        return answer.key if answer is not None and answer.repo else None
+
+    def look_up(asked):
+        """Ask GitHub about a pull request that the search box names, and keep what it says."""
+        try:
+            with connect_github() as client:
+                answer = ask(client, asked, now())
+        except GitHubError as error:          # no token to ask with
+            answer = Answer("failed", now(), message=str(error))
+        lookups.keep(asked, answer)
+        return answer
+
+    @app.post("/look-up")
+    async def look_up_named(request: Request):
+        """Ask GitHub about the pull request that the search box names. The list, drawn again, says what came of it."""
+        asked = from_form(await _form(request))
+        if asked is None:
+            return PlainTextResponse("Name a pull request by its repository and number.", status_code=400)
+        await run_in_threadpool(look_up, asked)
+        return _done(request)
+
+    @app.post("/watch")
+    async def watch_named(request: Request):
+        """Track the pull request that the search box names, by hand, or stop (`followed=0`). It joins your list with
+        the next sync, which starts now. GitHub is asked about it first, unless it was a moment ago: whether it is
+        open, and whether it is sensitive, which says where your choice may be kept."""
+        form = await _form(request)
+        asked, followed = from_form(form), form.get("followed") == "1"
+        if asked is None:
+            return PlainTextResponse("Name a pull request by its repository and number.", status_code=400)
+        answer = lookups.get(asked, now())
+        if answer is None or answer.kind == "failed":
+            answer = await run_in_threadpool(look_up, asked)
+        if answer.kind == "failed":
+            return PlainTextResponse(f"GitHub could not be asked about it. {answer.message}", status_code=502)
+        if answer.kind == "nothing":
+            return PlainTextResponse("GitHub has no pull request there that you can read.", status_code=404)
+        why_not = refusal(answer, config, now()) if followed or answer.kind != "pr" else ""
+        if why_not:
+            return PlainTextResponse(why_not, status_code=409)
+        store.set_followed(answer.repo, answer.number, sensitive=is_sensitive(answer, config), followed=followed)
+        manager.start(again=True)
+        return _done(request)
 
     def load_detail(request: Request, pr_id: str):
         conn = open_db()

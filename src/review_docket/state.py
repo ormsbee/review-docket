@@ -37,7 +37,7 @@ class PrState:
     pinned: bool = False
     lane: str | None = None          # a lane the user chose by hand
     lane_set_at: str | None = None
-    followed: bool = False           # tracked by hand, from the list of mentions, whatever the searches find
+    followed: bool = False           # tracked by hand, from the search box or the list of mentions
     # When you took yourself off its reviewers from here, to watch it instead: see status.stepped_back.
     stepped_back_at: str | None = None
     snoozed_at: str | None = None    # when you set it aside, in its lane, until someone next acts on it

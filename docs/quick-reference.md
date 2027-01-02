@@ -112,7 +112,8 @@ box.
 | `p` | Pin it to the top of its lane, or unpin it |
 | `s` | Snooze it, or wake a snoozed one |
 | `m` | Move it to another lane |
-| `/` | Go to the search box |
+| `/` | Go to the search box, to find a pull request on your list, or to paste the link of one to watch |
+| `Enter` | In the search box, with a pull request there that is not on your list: watch it |
 | `w` | Hide why each pull request is in its lane, or show it again |
 | `@` | Show where you were mentioned |
 | `h` | Show History |

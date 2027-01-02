@@ -263,6 +263,29 @@ query EpicLevel($ids: [ID!]!) {{
 """
 
 
+# One pull request or issue that you name in the list's search box, to say what it is before you watch it (lookup.py).
+NAMED = f"""
+query Named($owner: String!, $name: String!, $number: Int!) {{
+  repository(owner: $owner, name: $name) {{
+    issueOrPullRequest(number: $number) {{
+      __typename
+      ... on Issue {{
+        id number title url issueState: state closedAt
+        author {{ login }}
+        repository {{ nameWithOwner isPrivate }}
+      }}
+      ... on PullRequest {{
+        id number title url prState: state isDraft closedAt mergedAt
+        author {{ login }}
+        repository {{ nameWithOwner isPrivate }}
+      }}
+    }}
+  }}
+  {RATE_LIMIT}
+}}
+"""
+
+
 def issue_or_pr_lookup(refs: list[tuple[str, str, int]]) -> str:
     """Build a query that says, for each (owner, name, number), whether it is an issue or a pull request."""
     parts = []

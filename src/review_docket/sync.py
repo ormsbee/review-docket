@@ -280,7 +280,7 @@ class Syncer:
         return found
 
     def _discover_followed(self, found: dict[str, Found]) -> None:
-        """Track the open pull requests you chose to track by hand, from the list of mentions."""
+        """Track the open pull requests you chose to track by hand, from the search box or the list of mentions."""
         wanted = self.store.followed()
         for batch in _chunks(wanted, LOOKUP_BATCH):
             refs = [(*repo.split("/", 1), number) for repo, number in batch]

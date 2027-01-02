@@ -1,12 +1,14 @@
 """Find references to issues and pull requests in free text.
 
 GitHub records formal links ("Closes #12") itself. This module finds the informal
-ones: a description that says "part of #12" or "depends on openedx/other#34".
+ones: a description that says "part of #12" or "depends on openedx/other#34". It also reads
+what the list's search box names, when that is one pull request (see lookup.py).
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 MAX_REFS = 30
@@ -35,6 +37,18 @@ _DEPENDENCY_PHRASE = re.compile(
     r"|\bfollow[- ]?up (?:to|of|on|for)|\bfollows(?: up on)?|\bmerged? after|\brebased? on(?:to)?)$",
     re.IGNORECASE,
 )
+
+
+# What the search box names: a link, a name with its owner, or one without.
+_OWNER = r"[A-Za-z0-9][A-Za-z0-9-]*"
+_NAME = r"[A-Za-z0-9_.-]+"
+# Nine digits at most: GitHub's numbers are 32-bit, and a longer one is no pull request's.
+_NUMBER = r"[1-9][0-9]{0,8}"
+_LINK = re.compile(
+    rf"(?:https?://)?(?:www\.)?github\.com/({_OWNER}/{_NAME})/(pull|issues)/({_NUMBER})(?:[/?#]\S*)?", re.IGNORECASE
+)
+_SHORT = re.compile(rf"({_OWNER}/{_NAME})#({_NUMBER})")
+_SHORTER = re.compile(rf"({_NAME})#({_NUMBER})")
 
 
 @dataclass(frozen=True)
@@ -117,3 +131,42 @@ def _is_dependency(text: str, start: int) -> bool:
             return bool(_DEPENDENCY_PHRASE.search(line))
         position = previous_start
     return False
+
+
+@dataclass(frozen=True)
+class Named:
+    """A pull request or an issue, as the search box names it."""
+
+    repo: str
+    number: int
+    kind: str          # 'pull' or 'issue', as its link says, or 'short' for a name that does not say which it is
+
+    @property
+    def ref(self) -> str:
+        return f"{self.repo}#{self.number}"
+
+    @property
+    def key(self) -> str:
+        return self.ref.lower()
+
+    @property
+    def url(self) -> str:
+        """Its page on GitHub, which goes on from an issue's address to a pull request's where that is what it is."""
+        return f"https://github.com/{self.repo}/{'pull' if self.kind == 'pull' else 'issues'}/{self.number}"
+
+
+def named(text: str | None, repos: Iterable[str] = ()) -> Named | None:
+    """What `text` names, when a name is all there is in it.
+
+    `repos` are the repositories on your list: one goes by its name alone, as in openedx-core#12, if no other there has it.
+    """
+    text = (text or "").strip()
+    if found := _LINK.fullmatch(text):
+        return Named(found[1], int(found[3]), "pull" if found[2].lower() == "pull" else "issue")
+    if found := _SHORT.fullmatch(text):
+        return Named(found[1], int(found[2]), "short")
+    if found := _SHORTER.fullmatch(text):
+        whole = {repo for repo in repos if repo.partition("/")[2].lower() == found[1].lower()}
+        if len(whole) == 1:
+            return Named(whole.pop(), int(found[2]), "short")
+    return None

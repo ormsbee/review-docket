@@ -10,7 +10,7 @@
     {% for name, value in filters.params(q=None).items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
     <label class="visually-hidden" for="q">Find a pull request</label>
     <svg class="search-icon" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><circle cx="6.75" cy="6.75" r="4.6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M10.3 10.3 14 14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
-    <input id="q" type="search" name="q" value="{{ filters.query or '' }}" placeholder="Find by title, repository, or person" autocomplete="off" spellcheck="false">
+    <input id="q" type="search" name="q" value="{{ filters.query or '' }}" placeholder="Find, or paste a pull request to watch" autocomplete="off" spellcheck="false">
   </form>
   <div class="sync" id="sync" data-last="{{ sync.last_sync or '' }}" data-running="{{ 'true' if sync.running else 'false' }}" data-generation="{{ sync.generation }}" data-changes="{{ sync.changes }}" data-failed="{{ synced.failed or '' }}" data-stale-after="{{ stale_after }}" data-level="{{ synced.bar.level }}">
     {# How old the list is, in a word: "now", "4m". It says more only when something needs you: the list has gone
@@ -92,7 +92,7 @@
     <dt><kbd>p</kbd></dt><dd>Pin it to the top of its lane, or unpin it</dd>
     <dt><kbd>s</kbd></dt><dd>Snooze it, or wake a snoozed one</dd>
     <dt><kbd>m</kbd></dt><dd>Move it to another lane</dd>
-    <dt><kbd>/</kbd></dt><dd>Go to the search box</dd>
+    <dt><kbd>/</kbd></dt><dd>Go to the search box, to find pull requests on your list, or to paste the link of one to watch</dd>
     <dt><kbd>w</kbd></dt><dd>Hide why each pull request is in its lane, to fit more on the screen, or show it again</dd>
     {% if mentions_on %}<dt><kbd>@</kbd></dt><dd>Show where you were mentioned. In that list, <kbd>j</kbd> and <kbd>k</kbd> move between them</dd>{% endif %}
     <dt><kbd>h</kbd></dt><dd>Show History: what happened to your pull requests, one day at a time. In it, <kbd>j</kbd> and <kbd>k</kbd> move between them, <kbd>←</kbd> and <kbd>→</kbd> go to the days before and after, and <kbd>/</kbd> goes to its search box</dd>

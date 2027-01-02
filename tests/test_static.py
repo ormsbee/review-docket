@@ -455,10 +455,11 @@ def test_showing_a_pull_request_in_the_list_clears_what_hides_it_and_opens_what_
     show = MENTIONS.split("async function showInList(id, dialog = mentionsDialog) {")[1].split("\n  }\n")[0]
     assert show.index("dialog.close();") < show.index("rowOf(id)")
     assert 'address.search = group ? new URLSearchParams({ group }).toString() : "";' in show
-    assert 'row.closest("details")' in show and "details.open = true;" in show and "setCursor(row, false);" in show
-    assert 'row.scrollIntoView({ block: "center" });' in show
+    point = MENTIONS.split("function pointOut(row) {")[1].split("\n  }\n")[0]
+    assert 'row.closest("details")' in point and "details.open = true;" in point and "setCursor(row, false);" in point
+    assert 'row.scrollIntoView({ block: "center" });' in point
     # And opened, as its title opens it: beside the list in the desktop window, in the drawer in a browser.
-    assert show.index("setCursor(row, false);") < show.index("follow(title, id);")
+    assert show.index("pointOut(row);") < show.index("follow(title, id);")
 
 
 def test_what_is_not_on_your_list_opens_in_your_browser_from_the_desktop_window():

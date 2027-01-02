@@ -67,8 +67,12 @@
       </div>
     </div>
 
-    {% if not board.last_sync %}
+    {% if offer %}
+    {% include "_offer.html" %}
+    {% elif not board.last_sync %}
     <p class="empty-state">Nothing has been fetched yet. Choose Sync now, the two arrows at the top, to load your pull requests from GitHub.</p>
+    {% elif board.named_id and board.shown == 0 and board.finished_shown == 0 %}
+    <p class="empty-state">That pull request is on your list, but the other filters leave it out. <a href="{{ link(role=None, state=None, repo=None, label=None, epic=None, author=None, type=None, pinned=None, session=None) }}">Show it</a></p>
     {% elif board.shown == 0 and board.finished_shown == 0 %}
     <p class="empty-state">No pull requests match these filters. <a href="/">Show everything</a></p>
     {% endif %}
@@ -88,7 +92,8 @@
       {% endfor %}
     {% endmacro %}
 
-    {% for lane in board.lanes %}
+    {# An offer stands alone: every lane is empty then, and seven of them would only push it out of mind. #}
+    {% for lane in board.lanes if not offer %}
     {% if not lane.count %}
     <section class="lane lane-{{ lane.key }} lane-empty" aria-labelledby="lane-{{ lane.key }}">
       <header class="lane-head">

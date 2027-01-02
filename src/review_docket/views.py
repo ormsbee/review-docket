@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from urllib.parse import quote
@@ -12,6 +13,7 @@ from urllib.parse import quote
 from . import ai, db, effort, finished, grouping
 from .config import EFFORTS, Config, Environment, Profile
 from .finished import Finish
+from .refs import Named, named
 from .sessions import Session, SessionView, describe, for_tab, foremost, total_cost
 from .state import PrState, StateStore
 from .status import (
@@ -77,7 +79,7 @@ KEPT_BY = (
 # reviewing, with Watch instead of reviewing, says so before any of them.
 STEPPED_BACK_WORDS = "You stepped back from reviewing it."
 WATCHED_BY = (
-    ("followed", "You chose to watch it, from the list of mentions."),
+    ("followed", "You chose to watch it."),
     ("watched_repo", "You watch its repository."),
     ("watched_epic", "You watch an epic it is under."),
 )
@@ -177,7 +179,7 @@ class PrView:
     # The security advisory whose private fork it is in. As much a secret as the repository's
     # name: nothing may show it while the row is hidden.
     advisory: grouping.Advisory | None = None
-    followed: bool = False                # you track it by hand, from the list of mentions
+    followed: bool = False                # you track it by hand, from the search box or the list of mentions
     # Why it is on your list when you only watch it, neither its author nor a reviewer: said by the binoculars
     # before its sentence. Empty for any other row.
     watching: str = ""
@@ -279,6 +281,10 @@ class Board:
     with_session: int = 0
     session_summary: str = ""
     finished_shown: int = 0      # the rows in Recently finished that the filters let through
+    # The one pull request that the search box names, if that is what is in it, and its ID if it is on your list,
+    # whether or not the other filters let it through. One that is not can be looked up and watched: see lookup.py.
+    named: Named | None = None
+    named_id: str | None = None
 
 
 def launch_options(config: Config) -> Launch:
@@ -314,7 +320,10 @@ def build_board(
     sessions: dict[str, list[Session]] | None = None,
     in_terminal: frozenset[str] = frozenset(),
     used: dict[str, str] | None = None,
+    called_now: Callable[[Named], str | None] | None = None,
 ) -> Board:
+    """The list, as its page shows it. `called_now` gives what GitHub calls the pull request that the search box names, as
+    "owner/repo#12" in lower case, if it has been asked: a link to a repository's old name finds its row by that."""
     now = now or datetime.now(timezone.utc)
     viewer = db.get_meta(conn, "viewer") or ""
     last_sync = db.get_meta(conn, "last_sync")
@@ -323,7 +332,9 @@ def build_board(
     # The open pull requests on your list are what it counts: what you have to do. Those in Recently finished are
     # there to look back at, and their lane counts them. Search and the filters go through both.
     still_open = [view for view in everything if not view.finished]
-    shown = [view for view in everything if _matches(view, filters)]
+    asked = named(filters.query, {view.repo for view in everything if not view.hidden})
+    named_id = _named_on_list(conn, views, asked, called_now) if asked else None
+    shown = [view for view in everything if _matches(view, filters, asked, named_id)]
 
     def grouped(rows: list[PrView]) -> list[Group]:
         return _group(rows, filters.group_by, groups, conn, views, show_sensitive)
@@ -354,6 +365,8 @@ def build_board(
         with_session=sum(1 for view in still_open if view.session),
         session_summary=_session_summary([view.session for view in everything if view.session]),
         finished_shown=len(ended),
+        named=asked,
+        named_id=named_id,
     )
 
 
@@ -600,7 +613,24 @@ def place(
     return chosen, by
 
 
-def _matches(view: PrView, filters: Filters) -> bool:
+def _named_on_list(
+    conn: sqlite3.Connection, views: dict[str, PrView], asked: Named, called_now: Callable[[Named], str | None] | None,
+) -> str | None:
+    """The ID of the pull request that the search box names, if it is on your list.
+
+    A masked row is found by its name too. You gave the name, and the row still does not say it.
+    """
+    for key in (asked.key, called_now(asked) if called_now else None):
+        repo, _, number = (key or "").partition("#")
+        for row in conn.execute("SELECT id FROM pull_requests WHERE repo = ? COLLATE NOCASE AND number = ?", (repo, number)):
+            if row["id"] in views:
+                return row["id"]
+    return None
+
+
+def _matches(view: PrView, filters: Filters, asked: Named | None = None, named_id: str | None = None) -> bool:
+    """Whether the filters let a row through. `asked` is the pull request that the search box names, and `named_id` the
+    row's that is that one: a link finds it alone, and a short name finds what its words do as well."""
     if filters.pinned and not view.pinned:
         return False
     if filters.session and not view.session:
@@ -620,7 +650,9 @@ def _matches(view: PrView, filters: Filters) -> bool:
         return False
     if filters.kind and title_type(view.title) != filters.kind:
         return False
-    if filters.query:
+    if filters.query and view.id != named_id:
+        if asked is not None and asked.kind != "short":
+            return False
         haystack = f"{view.ref} {view.title} {view.author or ''} {view.status.reason}".lower()
         if not all(word in haystack for word in filters.query.lower().split()):
             return False

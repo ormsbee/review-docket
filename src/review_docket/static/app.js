@@ -30,11 +30,13 @@
   // ------------------------------------------------------------- board
 
   let boardAsked = 0;
+  let drawnFor = searched();      // the search that the rows on the page are for, which a change to the box gets ahead of
 
   async function refreshBoard() {
     if (!board) return;
     const mine = ++boardAsked;
     const cursor = document.querySelector(".row.is-cursor")?.dataset.id;
+    const words = searched();
     const html = await partial(location.href);
     await released();
     if (mine !== boardAsked) return;      // a newer request is on its way; its answer is the one to show
@@ -45,6 +47,7 @@
     const kind = open?.classList.contains("move-menu") ? ".move-menu" : ".review-menu";
     const ticked = [...(open?.querySelectorAll("input[type=checkbox]:checked") ?? [])].map((box) => box.value);
     const grouping = document.querySelector(".group-menu[open]") !== null;     // and so does Group by's
+    drawnFor = words;
     board.innerHTML = html;
     redrawMask();
     redrawMentionsButton();
@@ -59,6 +62,7 @@
     markBeside();
     tellReview();
     if (cursor) setCursor(rowOf(cursor), false);
+    tendOffer();
     if (mentionsDialog?.open) await loadMentions(true);      // what the list of mentions says may have changed too
     if (historyDialog?.open) await loadHistory(true);        // and History, which looks whenever the list changes
   }
@@ -165,7 +169,8 @@
 
   // ------------------------------------------------------------ search
 
-  // Search only looks through what is already on this machine, so it can answer as you type.
+  // Search only looks through what is already on this machine, so it can answer as you type. The one thing it asks
+  // GitHub about is a pull request that the box names and the list does not have: see below.
   const search = document.getElementById("q");
   let searchTimer = null;
 
@@ -173,7 +178,10 @@
     clearTimeout(searchTimer);
     const address = new URL(location.href);
     const words = search.value.trim();
-    if (words === (address.searchParams.get("q") || "")) return;
+    if (words === (address.searchParams.get("q") || "")) {
+      tendOffer();
+      return;
+    }
     if (words) address.searchParams.set("q", words);
     else address.searchParams.delete("q");
     history.replaceState(null, "", address);
@@ -181,15 +189,127 @@
   }
 
   if (search && board) {
-    search.addEventListener("input", () => {
+    search.addEventListener("input", (event) => {
       clearTimeout(searchTimer);
-      searchTimer = setTimeout(applySearch, 80);
+      clearTimeout(lookTimer);
+      entered = null;
+      typing = !["insertFromPaste", "insertFromDrop"].includes(event.inputType);
+      if (typing) searchTimer = setTimeout(applySearch, 80);
+      else applySearch();
     });
     search.form.addEventListener("submit", (event) => {
       event.preventDefault();
+      typing = false;
+      entered = { words: search.value.trim(), asked: false };
       applySearch();
     });
   }
+
+  // ------------------------------------------ a pull request the box names
+
+  // For a pull request that the search box names and that is not on your list, the server draws an offer where the rows
+  // would be, at whatever stage it has got to: see lookup.Offer. This sees it from one to the next. A link is looked
+  // up on GitHub with no key pressed, at once if it was pasted. One that is typed waits for a pause, or each digit of
+  // its number would be looked up in turn. Enter does what the offer's button does. Pressed before GitHub has answered
+  // about a link, it counts once it has, so that pasting and pressing Enter is enough.
+  const TYPING_PAUSE = 500;
+  const looking = new Set();      // what GitHub is being asked about now, by what was in the box
+  let lookTimer = null;
+  let typing = false;             // the box was last changed a key at a time, not by pasting
+  let entered = null;             // the words Enter was pressed on and has yet to act on, and whether GitHub was asked since
+  let joining = null;             // what is watched and not on the list yet, to show there once a sync brings it
+
+  // What is being searched for, as the address has it.
+  function searched() {
+    return (new URL(location.href).searchParams.get("q") || "").trim();
+  }
+
+  function tendOffer() {
+    clearTimeout(lookTimer);
+    const words = searched();
+    if (drawnFor !== words) return;      // the list is on its way for what is in the box now, and comes through here again
+    const offer = board?.querySelector(".offer");
+    if (joining && joining.words !== words) joining = null;
+    if (joining && rowOf(joining.id)) {
+      land(joining.id);
+      return;
+    }
+    const stage = offer?.dataset.stage;
+    const enter = entered?.words === words ? entered : null;
+    if (stage === "watching") joining = { id: offer.dataset.id, words };      // the page was opened, or opened again, at it
+    if (looking.has(words)) {
+      if (enter) enter.asked = true;
+      sayLooking(offer);
+    } else if (stage === "finding") {
+      lookTimer = setTimeout(() => lookUp(offer, words), typing && !enter ? TYPING_PAUSE : 0);
+      if (enter) sayLooking(offer);
+    } else if (enter) {
+      entered = null;
+      if (stage === "found") offer.querySelector("[data-watch]").requestSubmit();
+      else if (stage === "short" || (stage === "failed" && !enter.asked)) lookUp(offer, words);
+    }
+  }
+
+  function sayLooking(offer) {
+    const note = offer?.querySelector("[data-note]");
+    if (!note) return;
+    note.textContent = entered ? "Looking it up on GitHub, to watch it…" : "Looking it up on GitHub…";
+    for (const button of offer.querySelectorAll("[data-look-up] button")) button.disabled = true;
+  }
+
+  async function lookUp(offer, words) {
+    if (looking.has(words)) return;
+    looking.add(words);
+    if (entered) entered.asked = true;
+    sayLooking(offer);
+    let answered;
+    try {
+      answered = await post(offer.querySelector("[data-look-up]"));
+    } finally {
+      looking.delete(words);
+    }
+    // That GitHub could not be asked is an answer too, which the offer gives. Without one the app itself is at fault, and
+    // post() has said so: drawing the list again would only have this asked again, over and over.
+    if (answered) {
+      await refreshBoard();
+      return;
+    }
+    offer.querySelector("[data-note]").textContent = "It could not be looked up.";
+    for (const button of offer.querySelectorAll("[data-look-up] button")) button.disabled = false;
+  }
+
+  // One you chose to watch has joined the list: the box is cleared, and its row is selected, where it is in its lane.
+  async function land(id) {
+    joining = null;
+    const address = new URL(location.href);
+    address.searchParams.delete("q");
+    history.replaceState(null, "", address);
+    if (search) {
+      search.value = "";
+      if (document.activeElement === search) search.blur();      // the keys go to the list
+    }
+    await refreshBoard();
+    pointOut(rowOf(id));
+  }
+
+  board?.addEventListener("submit", (event) => {
+    const offer = event.target.closest(".offer");
+    if (event.target.matches("[data-look-up]")) {
+      event.preventDefault();
+      lookUp(offer, searched());
+    } else if (event.target.matches("[data-watch]")) {
+      joining = { id: offer.dataset.id, words: searched() };      // now, since a quick sync has it on the list by the next redraw
+    } else if (event.target.matches("[data-stop]")) {
+      joining = null;
+    }
+  });
+
+  board?.addEventListener("click", (event) => {
+    const link = event.target.closest?.(".offer a[data-out]");
+    if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    openOutside(link.href);
+  });
 
   // ---------------------------------------------------- beside the list
 
@@ -1037,6 +1157,14 @@
       say("That pull request is not on your list any more.");
       return;
     }
+    pointOut(row);
+    const title = row.querySelector("a.title");
+    if (title) follow(title, id);
+  }
+
+  // Select a row, in view and lit for a moment, with the lane, group or fold it is in opened.
+  function pointOut(row) {
+    if (!row) return;
     for (let details = row.closest("details"); details; details = details.parentElement?.closest("details")) {
       details.open = true;
     }
@@ -1045,8 +1173,6 @@
     row.classList.remove("is-found");
     void row.offsetWidth;             // so that the light comes on again for a row found twice
     row.classList.add("is-found");
-    const title = row.querySelector("a.title");
-    if (title) follow(title, id);
   }
 
   // An issue or pull request that is not on your list, or one of its comments: in your usual browser from the
@@ -1433,6 +1559,7 @@
     }
   });
 
+  if (board) tendOffer();
   restoreGroups();
   markExplainSwitch();
   markBeside();

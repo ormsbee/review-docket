@@ -1,0 +1,44 @@
+{# What the search box names, when it is a pull request that is not on your list, in place of the rows: what GitHub says of
+   it, and a button to watch it if it can be (lookup.build_offer). The page's script has a link looked up with no button
+   pressed, and redraws the list with what came of it. Without the script, that takes a button too. An issue, and what
+   cannot be watched, has a link to GitHub and nothing else. #}
+{% from "_parts.html" import icon %}
+{% set state_words = {
+  "pr-open": "Open pull request", "pr-draft": "Draft pull request", "pr-merged": "Merged pull request",
+  "pr-closed": "Closed pull request", "issue-open": "Issue", "issue-closed": "Closed issue",
+} %}
+{% macro names() %}<input type="hidden" name="repo" value="{{ offer.asked.repo }}"><input type="hidden" name="number" value="{{ offer.asked.number }}">{% endmacro %}
+<section class="mention offer" data-stage="{{ offer.stage }}" data-id="{{ offer.id }}" role="status">
+  {% if offer.icon %}
+  <span class="thread-state state-{{ offer.icon }}" role="img" aria-label="{{ state_words[offer.icon] }}" title="{{ state_words[offer.icon] }}">{{ icon(offer.icon) }}</span>
+  {% else %}
+  <span class="thread-state">{{ icon("binoculars-off" if offer.stage == "nothing" else "binoculars", "offer") }}</span>
+  {% endif %}
+  <div class="mention-what">
+    <p class="mention-headline"><span class="mention-title{% if offer.hidden %} is-masked{% endif %}">{{ offer.title }}</span></p>
+    {% if offer.ref %}<p class="mention-sub"><span class="ref">{{ offer.ref }}</span>{% if offer.author %}<span>@{{ offer.author }}</span>{% endif %}</p>{% endif %}
+    <p class="offer-note" data-note>{{ offer.note }}</p>
+  </div>
+  <div class="mention-acts">
+    {% if offer.stage in ("short", "finding", "failed") %}
+    <form method="post" action="/look-up" data-look-up>
+      {{ names() }}
+      {% if offer.stage == "finding" %}<noscript><button type="submit">Look it up</button></noscript>
+      {% else %}<button type="submit" class="primary">{{ "Look it up" if offer.stage == "short" else "Try again" }}</button>{% endif %}
+    </form>
+    {% elif offer.stage == "found" %}
+    <form method="post" action="/watch" data-async data-syncs data-watch>
+      {{ names() }}<input type="hidden" name="followed" value="1">
+      <button type="submit" class="primary">{{ icon("binoculars") }}Watch</button>
+    </form>
+    {% endif %}
+    <a class="button" href="{{ offer.url }}" target="_blank" rel="noopener" data-out>{{ icon("external") }}GitHub</a>
+    {% if offer.stage == "watching" %}
+    <form method="post" action="/watch" data-async data-syncs data-stop>
+      {{ names() }}<input type="hidden" name="followed" value="0">
+      <button type="submit" class="quiet" title="Stop watching it, before it joins your list">{{ icon("binoculars-off", "offer") }}Stop watching</button>
+    </form>
+    {% endif %}
+    {% if offer.stage in ("short", "found") %}<span class="offer-key"><kbd>Enter</kbd> {{ "to watch" if offer.stage == "found" else "to look it up" }}</span>{% endif %}
+  </div>
+</section>

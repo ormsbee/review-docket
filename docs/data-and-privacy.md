@@ -40,7 +40,8 @@ instead, `review-docket-<your user ID>/`.
 
 ## What is sent to GitHub
 
-The app reads from GitHub when it syncs, and when you open something that needs the latest. It
+The app reads from GitHub when it syncs, when you open something that needs the latest, and when you
+paste a pull request's link in the search box that is not on your list, to say what it is. It
 changes something there only when you press a button for it: to ask for your own review or take
 yourself off a pull request's reviewers, and to put comments in your pending review. The one
 exception is the review that a Claude first pass drafted, which goes there as a pending review once
@@ -82,6 +83,11 @@ in the cache like the rest, but while names are masked its row says only "Sensit
 request, masked" (or issue): no repository, no title, no file, and none of what was said.
 Its links go by way of this app (`/mentions/<id>/github`), as a masked row's do. With
 `track = false` under `[sensitive]`, mentions there are not fetched at all.
+
+So does the search box. A sensitive pull request that you look up there shows no title while
+names are masked. A link to one on your list finds its row, which stays masked. If you watch
+one, that choice is kept on this machine only, as all your choices about sensitive pull
+requests are.
 
 History keeps to the same rule. It records sensitive pull requests like the rest, in
 `data_dir`, but while names are masked their entries say only "Sensitive pull request,

@@ -928,6 +928,18 @@ a.mention-title:hover { text-decoration: underline; }
 }
 .mention-acts .icon { width: 14px; height: 14px; }
 
+/* A pull request named in the search box that is not on your list, in place of the rows: laid out as a mention is, on a
+   card of its own, with its buttons in a line under what it says. */
+.mention.offer {
+  grid-template-columns: 1.3rem minmax(0, 1fr); row-gap: 0.7rem;
+  margin: 1.1rem 0 1.5rem; padding: 0.85rem 1rem; border: 1px solid var(--rule); border-radius: 8px; background: var(--surface);
+}
+.offer .thread-state:not([role]) { color: var(--ink-2); }
+.offer .thread-state .icon { width: 1.15rem; height: 1.15rem; }
+.offer .mention-acts { grid-column: 2; flex-direction: row; flex-wrap: wrap; align-items: center; }
+.offer-note { margin-top: 0.25rem; max-width: 60ch; color: var(--ink-2); overflow-wrap: anywhere; }
+.offer-key { margin-left: 0.5rem; color: var(--ink-3); font-size: 0.93rem; }
+
 /* --------------------------------------------------------------- history */
 
 /* The day's head stays at the top of the sheet while its pull requests scroll under it: its date between the
