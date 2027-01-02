@@ -58,7 +58,8 @@ Rest the pointer on the mark for the figures. The first is an estimate of the li
 are to read: under 50 is quick, and 500 or more is large. It counts a line of a test as half
 a line and a removed line as a quarter, and leaves out what nobody reads, such as lock files,
 pinned requirements, and translations. The lines added and removed after it are GitHub's own
-count.
+count. To draw the lines elsewhere, set `quick_under` and `large_from` under `[status]` in
+`config.toml`, and start the window or `serve` again; `quick_under = 0` marks none as quick.
 
 Labels that say nothing to you, such as those a bot puts on every pull request, can be left
 out with `hidden_labels` under `[status]` in `config.toml`: glob patterns, with case

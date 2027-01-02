@@ -1269,6 +1269,14 @@ def test_a_row_marks_a_quick_review_with_a_bolt_and_a_large_one_with_a_mountain(
     assert "finished-mark is-merged" in ended and 'class="size"' not in ended
 
 
+def test_what_is_quick_and_what_is_large_go_by_your_configuration(tmp_path):
+    client, _ = some_sizes(tmp_path, status={"quick_under": 10, "large_from": 200}, sessions={"notes_dir": "notes"})
+    html = client.get("/").text
+    # The quick one is neither now, and the middling one is large, and so offers a guide.
+    assert 'class="size"' not in row_of(html, "PR1")
+    assert 'aria-label="Large: about 220 lines to read"' in row_of(html, "PR2") and "make-guide" in row_of(html, "PR2")
+
+
 def test_a_large_pull_request_offers_a_guide_under_its_review_button(tmp_path):
     client, _ = some_sizes(tmp_path, sessions={"notes_dir": "notes"})
     html = client.get("/").text

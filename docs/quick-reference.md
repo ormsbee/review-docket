@@ -29,8 +29,8 @@ cell has the next move. [Lanes](lanes.md) has the rules.
 | <img src="pictures/legend/checks-fail.png" width="30" height="26" alt="A red cross."> | **Checks fail.** |
 | <img src="pictures/legend/checks-running.png" width="30" height="26" alt="A ring of dots."> | **Checks running.** |
 | <img src="pictures/legend/checks-disabled.png" width="30" height="26" alt="A circle struck through."> | **Checks disabled.** The pull request is in a security advisory's private fork, where GitHub runs no checks. |
-| <img src="pictures/legend/size-quick.png" width="30" height="26" alt="A bolt."> | **Quick to review**, after the checks: under 50 lines to read. Rest the pointer on it for the figures. |
-| <img src="pictures/legend/size-large.png" width="30" height="26" alt="A mountain."> | **Large**: 500 lines to read, or more. See [The list](using.md#the-list) for how they are counted. |
+| <img src="pictures/legend/size-quick.png" width="30" height="26" alt="A bolt."> | **Quick to review**, after the checks: under 50 lines to read (`quick_under`). Rest the pointer on it for the figures. |
+| <img src="pictures/legend/size-large.png" width="30" height="26" alt="A mountain."> | **Large**: 500 lines to read, or more (`large_from`). See [The list](using.md#the-list) for how they are counted. |
 | <img src="pictures/legend/snooze.png" width="30" height="26" alt="Zz."> | **Snooze** (`s`). Sets the row aside at the foot of its lane for a week, or until someone next acts on it. Choose it again to wake the row. |
 | <img src="pictures/legend/pin.png" width="30" height="26" alt="A pushpin."> | **Pin** (`p`). Keeps the row at the top of its lane, and out of Stalled. |
 | <img src="pictures/legend/clear.png" width="30" height="26" alt="A check."> | **Clear**, where Snooze would be on a row in Recently finished. Takes the row off the list for good. |

@@ -75,6 +75,9 @@ class StatusConfig:
     # Labels the list leaves out: off its rows, and out of the labels to filter and group by. They are still fetched
     # and kept, the details still give them, and blocked_labels still goes by them.
     hidden_labels: tuple[str, ...] = ()
+    # Which rows are marked as quick to review, and which as large, by the lines there are to read: see effort.py.
+    quick_under: int = 50          # 0 marks none as quick
+    large_from: int = 500
 
     def hides_label(self, name: str) -> bool:
         """Say whether the list leaves this label out (hidden_labels: glob patterns, case ignored)."""
@@ -456,7 +459,7 @@ def parse_config(raw: dict, base_dir: Path, *, environ: Mapping[str, str] | None
         # but a configuration that still has it is not wrong.
         {
             "stalled_after_days": int, "fold_after_days": int, "snooze_days": int, "finished_days": int,
-            "blocked_labels": list, "bots": list, "hidden_labels": list,
+            "blocked_labels": list, "bots": list, "hidden_labels": list, "quick_under": int, "large_from": int,
         },
     )
     status.pop("fold_after_days", None)
@@ -467,6 +470,15 @@ def parse_config(raw: dict, base_dir: Path, *, environ: Mapping[str, str] | None
         raise ConfigError("[status] snooze_days must be 0 (no time limit) or more")
     if status.get("finished_days", 1) < 1:
         raise ConfigError("[status] finished_days must be at least 1")
+    quick_under = status.get("quick_under", StatusConfig.quick_under)
+    large_from = status.get("large_from", StatusConfig.large_from)
+    if quick_under < 0:
+        raise ConfigError("[status] quick_under must be 0 (none is quick) or more")
+    if large_from < 1:
+        raise ConfigError("[status] large_from must be at least 1")
+    if large_from < quick_under:
+        # Either can be the default, which the file does not show: give both.
+        raise ConfigError(f"[status] large_from ({large_from}) must not be less than quick_under ({quick_under})")
     if not 1 <= server.get("port", 8642) <= 65535:
         raise ConfigError("[server] port must be between 1 and 65535")
     if server.get("sync_minutes", 0) < 0:

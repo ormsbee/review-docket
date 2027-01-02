@@ -1,8 +1,9 @@
 """How much there is to read in a pull request, and which are marked as quick to review or large."""
 
+import re
+
 import pytest
 
-from review_docket import effort
 from review_docket.effort import lines_to_read, size_of
 
 
@@ -47,6 +48,16 @@ def test_only_the_two_ends_are_marked():
     assert [kind(lines) for lines in (0, 49, 50, 499, 500, 6000)] == ["quick", "quick", None, None, "large", "large"]
 
 
+def test_the_ends_are_where_you_set_them():
+    def kind(lines, **ends):
+        size = size_of(lines, 0, 1, [("api.py", lines, 0)], **ends)
+        return size and size.kind
+
+    assert [kind(lines, quick_under=100, large_from=300) for lines in (99, 100, 299, 300)] == ["quick", None, None, "large"]
+    assert [kind(lines, quick_under=200, large_from=200) for lines in (199, 200)] == ["quick", "large"]      # none between
+    assert [kind(lines, quick_under=0) for lines in (0, 1, 500)] == [None, None, "large"]
+
+
 def test_a_large_removal_is_not_large_to_review_and_one_of_unknown_size_has_no_mark():
     assert size_of(1, 1500, 31, [("openedx/core/old.py", 1, 1500)]) is None
     assert size_of(None, None, None, []) is None
@@ -65,10 +76,19 @@ def test_the_words_give_a_rough_figure_and_then_githubs_own(added, removed, coun
     assert (size.label, size.counts) == (label, counts)
 
 
-def test_what_a_mark_says_never_contradicts_where_the_ends_are():
+@pytest.mark.parametrize("quick_under, large_from", [(50, 500), (53, 504), (98, 1040), (8, 12), (1, 1)])
+def test_what_a_mark_says_never_contradicts_where_the_ends_are(quick_under, large_from):
     # Rounding must not have a quick one say more than the most that is quick, nor a large one less than the least.
-    for lines in range(effort.QUICK_UNDER):
-        assert size_of(lines, 0, 1, []).kind == "quick"
-        said = size_of(lines, 0, 1, []).label.split("about ")[-1].split(" ")[0]
-        assert not said.isdigit() or int(said) <= effort.QUICK_UNDER
-    assert size_of(effort.LARGE_FROM, 0, 1, []).label == "Large: about 500 lines to read"
+    def said(lines, kind):
+        size = size_of(lines, 0, 1, [], quick_under=quick_under, large_from=large_from)
+        assert size.kind == kind
+        number = re.search(r"([\d,]+) lines? to read", size.label)
+        return int(number[1].replace(",", "")) if number else 0      # "next to nothing"
+
+    assert all(said(lines, "quick") <= quick_under for lines in range(quick_under))
+    assert all(said(lines, "large") >= large_from for lines in range(large_from, large_from + 200))
+
+
+def test_an_end_that_is_not_a_round_number_is_given_as_it_is():
+    assert size_of(504, 0, 1, [], large_from=504).label == "Large: about 504 lines to read"
+    assert size_of(570, 0, 1, [], large_from=504).label == "Large: about 570 lines to read"

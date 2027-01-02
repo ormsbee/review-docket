@@ -317,6 +317,25 @@ def test_a_finished_pull_request_stays_a_day_unless_told_otherwise(tmp_path):
         parse_config({"status": {"finished_days": 0}}, base_dir=tmp_path)
 
 
+def test_under_50_lines_is_quick_and_500_is_large_unless_told_otherwise(tmp_path):
+    def ends(**status):
+        found = parse_config({"status": status}, base_dir=tmp_path).status
+        return found.quick_under, found.large_from
+
+    assert ends() == (50, 500)
+    assert ends(quick_under=100, large_from=300) == (100, 300)
+    assert ends(quick_under=0) == (0, 500) and ends(quick_under=500) == (500, 500)
+    with pytest.raises(ConfigError, match="quick_under must be 0"):
+        ends(quick_under=-1)
+    with pytest.raises(ConfigError, match="large_from must be at least 1"):
+        ends(quick_under=0, large_from=0)
+    # One of the two can cross the other's default, which the file may not show.
+    with pytest.raises(ConfigError, match=r"large_from \(500\) must not be less than quick_under \(600\)"):
+        ends(quick_under=600)
+    with pytest.raises(ConfigError, match=r"large_from \(40\) must not be less than quick_under \(50\)"):
+        ends(large_from=40)
+
+
 def test_the_desktop_window_keeps_a_dozen_panes_unless_told_otherwise(tmp_path):
     assert parse_config({}, base_dir=tmp_path).desktop.keep_open == 20
     assert parse_config({"desktop": {"keep_open": 4}}, base_dir=tmp_path).desktop.keep_open == 4

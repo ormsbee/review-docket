@@ -491,7 +491,10 @@ def _load_views(
             leaves=_leaving(finish, now) if finish is not None else ("", ""),
             ended_words=_ended_words(viewer, finish, now) if finish is not None else "",
             size=(
-                effort.size_of(row["additions"], row["deletions"], row["changed_files"], files.get(pr_id, ()))
+                effort.size_of(
+                    row["additions"], row["deletions"], row["changed_files"], files.get(pr_id, ()),
+                    quick_under=config.status.quick_under, large_from=config.status.large_from,
+                )
                 if finish is None and not row["viewer_is_author"] else None
             ),
             can_guide=finish is None and not row["is_sensitive"],
